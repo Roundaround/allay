@@ -22,6 +22,8 @@ repositories {
 }
 
 dependencies {
+    implementation(libs.gson)
+
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
