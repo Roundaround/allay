@@ -62,18 +62,18 @@ Goal: every DSL element from the spec exists and is wired to a backing model —
 
 ## Phase 4 — Compilation, repositories, dependencies (§5.1–§5.3)
 
-- [ ] `CompilationConfigurator`:
+- [x] `CompilationConfigurator`:
   - Project group `= group_id`; version `= {mod_version}+{minecraft_version}`.
   - Archive base name `= mod_id`.
-  - All `JavaCompile` tasks: encoding UTF-8, `--release` from `java_version` (default 25).
+  - All `JavaCompile` tasks: encoding UTF-8, `--release` from `java_version` (default 25). (Uses `tasks.withType(...).configureEach` for lazy/cache-safe wiring; predecessor used eager `forEach`.)
   - `withSourcesJar()`.
-- [ ] Repositories registered in `afterEvaluate` (§5.2):
-  - Shared mod-author repo (always).
-  - ModMenu repo when `mod_menu_version` set.
-  - Maven Local with **exclusive content filter** (library group when `library.local`; plugin group when `allay_plugin_maven_local`).
-- [ ] Always-on dependencies: JetBrains annotations + plugin API jar on `compileOnly`/`testCompileOnly` (§5.3).
-- [ ] Conditional dependencies: loader JUnit harness, fabric-api (`+`-aware version), ModMenu (compileOnly toggle), DevLogin (§5.3).
-- [ ] **Test:** `./gradlew dependencies` shows the right configurations populated for a sample consumer.
+- [x] Repositories registered in `afterEvaluate` (§5.2):
+  - Shared mod-author repo (always). (`https://maven.rnda.dev/releases/`)
+  - ModMenu repo when `mod_menu_version` set. (`https://maven.terraformersmc.com/releases/`)
+  - Maven Local with **exclusive content filter** (library group when `library.local`; plugin group when `allay_plugin_maven_local`). (Single combined filter covers both cases.)
+- [x] Always-on dependencies: JetBrains annotations + plugin API jar on `compileOnly`/`testCompileOnly` (§5.3). (Plugin api version respects `allay_plugin_snapshot` × `allay_plugin_maven_local` matrix.)
+- [x] Conditional dependencies: loader JUnit harness, fabric-api (`+`-aware version), ModMenu (compileOnly toggle), DevLogin (§5.3). (Format helpers in `Constants`.)
+- [x] **Test:** `./gradlew dependencies` shows the right configurations populated for a sample consumer. (5-case functional suite: minimum config, all optionals, mod_menu_compile_only override, +-prefixed fabric_version pass-through, repo presence via inline printRepos task.)
 
 ## Phase 5 — Game artifact resolution (§5.15)
 
