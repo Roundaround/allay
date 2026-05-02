@@ -2,6 +2,16 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Workflow rule: commit and push after every completed step
+
+After completing a discrete unit of work (a `TASKS.md` checkbox, a bug fix, a refactor, a doc change), immediately:
+
+1. Stage the relevant files explicitly by name (never `git add -A`/`.`).
+2. Commit with a message that explains *why*, including the `Co-Authored-By` trailer.
+3. `git push` to `origin/main`.
+
+This applies even for small, intermediate changes — keep commits granular rather than batching. The exceptions are the standing safety rules: do not push force, do not skip hooks, do not commit anything that looks like a secret. If a commit or push fails, fix the root cause rather than bypassing it, and ask before doing anything destructive.
+
 ## Repository status
 
 This repo is **pre-implementation**. The only substantive file is `SPEC.md` — a 70 KB design contract for the plugin. There is no Gradle wrapper, no `build.gradle.kts`, no source tree, and no tests yet. Treat `SPEC.md` as the source of truth: any implementation work should be checked against it, and any design question is answered by reading the relevant section there before guessing.
