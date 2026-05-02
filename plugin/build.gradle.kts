@@ -75,6 +75,15 @@ tasks.named<Task>("check") {
 
 tasks.named<Test>("test") {
     useJUnitPlatform()
+    systemProperty("allay.test.expectedVersion", project.version.toString())
+}
+
+tasks.named<ProcessResources>("processResources") {
+    val versionString = project.version.toString()
+    inputs.property("version", versionString)
+    filesMatching("me/roundaround/allay/version.properties") {
+        expand("version" to versionString)
+    }
 }
 
 publishing {
