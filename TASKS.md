@@ -1,0 +1,294 @@
+# Allay — Implementation Plan
+
+This plan turns `SPEC.md` into a phased, dependency-ordered build-out. Each task references the spec section that defines it. A task is "done" only when its outputs match the spec and the configuration-cache rule (`SPEC.md` §"Architectural commitments") still holds.
+
+Two rules apply to every phase:
+
+- **No upstream mod-toolchain plugin.** Only stock Gradle + the shading plugin.
+- **All work in tasks, no I/O at configuration time.** Every file read, JAR open, or download is a task with declared `@Input`/`@Output`s. CI runs with `--configuration-cache`.
+
+Legend: `[ ]` not started · `[~]` in progress · `[x]` done.
+
+---
+
+## Phase 0 — Project bootstrap
+
+Goal: a buildable, publishable empty Gradle plugin project.
+
+- [ ] Gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/`) pinned to a current Gradle version.
+- [ ] Root `build.gradle.kts` with `java-gradle-plugin`, `maven-publish`, Kotlin DSL or Java sources (pick one and stay consistent — spec doesn't mandate).
+- [ ] Plugin descriptor: id `me.roundaround.allay`, group `me.roundaround`, artifact `allay`, implementation class wired (§2).
+- [ ] `settings.gradle.kts` with project name `allay`.
+- [ ] `gradle.properties` for the plugin's own build (its version, JVM args).
+- [ ] CI workflow that runs `./gradlew build --configuration-cache` on every PR.
+- [ ] `publishLocal` smoke test: applying the plugin in a throwaway project from Maven Local succeeds.
+
+## Phase 1 — Public API JAR (§7)
+
+Goal: the `api`-classifier JAR consumer code compiles against. Ship-blocking because every later phase wires it onto `compileOnly`/`testCompileOnly` (§5.3).
+
+- [ ] `@Entrypoint(value)` — `TYPE`/`METHOD`/`FIELD`, `CLASS` retention. String constants: `MAIN`, `CLIENT`, `SERVER`, `PRE_LAUNCH`, `MOD_MENU` (§7.1).
+- [ ] `@MixinEnv(value)` — `TYPE`, `CLASS` retention. Enum: `COMMON`, `CLIENT`, `SERVER` (§7.2).
+- [ ] `@InjectedInterface` — `TYPE` (interfaces only), `CLASS` retention (§7.3).
+- [ ] Configure `api` classifier publication.
+- [ ] ABI-stable contract test (lock the descriptors, fail CI if changed without bumping major).
+
+## Phase 2 — Plugin lifecycle and configurator framework (§2)
+
+Goal: the plugin applies cleanly, registers extensions and tasks, and reads properties — without touching the filesystem at configuration time.
+
+- [ ] `AllayPlugin.apply(Project)`:
+  - Logs Allay's own version at lifecycle level (§2.1).
+  - Logs resolved RoundaLib version after evaluation (or `(None)`).
+  - Applies `java-library`, the shading plugin; applies `maven-publish` only when Maven creds are set.
+- [ ] `Configurator` interface; sequential application of the configurator list (§2.2).
+- [ ] Required-property validation with a clear failure message: `group_id`, `mod_id`, `mod_version`, `minecraft_version`, `loader_version` (§3.1).
+- [ ] Optional-property reader with documented defaults (§3.2).
+- [ ] **Test:** an empty consumer with the five required props applies the plugin successfully under `--configuration-cache` (no cache-store warnings, no config-time I/O).
+
+## Phase 3 — DSL extension surface (§4)
+
+Goal: every DSL element from the spec exists and is wired to a backing model — even if downstream features still no-op.
+
+- [ ] `allay { }` extension and `ExtensionsConfigurator`.
+- [ ] `library { version, local, modules }` (§4.1) with `LibModule` enum + `expandIds` transitive expansion.
+- [ ] `constants { setEnabled, put, putAll, clear }` accepting only the supported primitive types (§4.2).
+- [ ] `variants { create(vararg), clear }` with `BASE`/empty filter (§4.3).
+- [ ] `annotations { entrypoints, mixins, injectedInterfaces }` parent/child enable propagation rules (§4.4).
+- [ ] `configureForLibrary()` flag (§4.5).
+- [ ] `modrinth { projectId, dependencies { required/optional/incompatible/embedded } }` (§4.6).
+- [ ] `curseforge { projectId, dependencies { … } }` (§4.7).
+- [ ] `release { descriptionFile, changelogFile, versionType, gameVersions, loaders, sourcesJar }` with default-derivation rules (§4.8).
+
+## Phase 4 — Compilation, repositories, dependencies (§5.1–§5.3)
+
+- [ ] `CompilationConfigurator`:
+  - Project group `= group_id`; version `= {mod_version}+{minecraft_version}`.
+  - Archive base name `= mod_id`.
+  - All `JavaCompile` tasks: encoding UTF-8, `--release` from `java_version` (default 25).
+  - `withSourcesJar()`.
+- [ ] Repositories registered in `afterEvaluate` (§5.2):
+  - Shared mod-author repo (always).
+  - ModMenu repo when `mod_menu_version` set.
+  - Maven Local with **exclusive content filter** (library group when `library.local`; plugin group when `allay_plugin_maven_local`).
+- [ ] Always-on dependencies: JetBrains annotations + plugin API jar on `compileOnly`/`testCompileOnly` (§5.3).
+- [ ] Conditional dependencies: loader JUnit harness, fabric-api (`+`-aware version), ModMenu (compileOnly toggle), DevLogin (§5.3).
+- [ ] **Test:** `./gradlew dependencies` shows the right configurations populated for a sample consumer.
+
+## Phase 5 — Game artifact resolution (§5.15)
+
+Goal: replace the upstream toolchain. Every download is its own task with hash-verified inputs.
+
+- [ ] `fetchVersionManifest` — Mojang `version_manifest_v2.json`, ETag-cached at `{gameCache}/version_manifest_v2.json`.
+- [ ] `fetchVersionMetadata` — per-version JSON, SHA-1 verified, at `{gameCache}/versions/{version}/version.json`.
+- [ ] `fetchGameJars` — `client.jar`, `server.jar`, SHA-1 verified.
+- [ ] `resolveGameLibraries` — parse `libraries[]` with `os`/`arch` rule filtering; wire onto `runtimeOnly`. Native archives feed `extractNatives`.
+- [ ] `fetchAssetIndex` — `{gameCache}/assets/indexes/{indexId}.json`.
+- [ ] `fetchAssets` — Worker API parallel downloads, hash-verified, Mojang-conventional `objects/{2-char}/{full-hash}` layout.
+- [ ] `extractNatives` — per-platform extraction to `{gameCache}/natives/{version}/{platform}/`.
+- [ ] `patchGameJarForInjection` (conditional) — only when loader needs the patch baked in pre-launch.
+- [ ] `GameArtifactConfigurator` wires all outputs onto the `minecraft` configuration.
+- [ ] Hash-mismatch behavior: fail loud, no silent retry/fallback.
+- [ ] `cleanGameArtifacts` task (§6) wipes `{gameCache}`.
+- [ ] **Test:** cold-cache resolution from scratch, then warm-cache UP-TO-DATE on second run; toggle network off after warmup.
+
+## Phase 6 — Run configuration generation (§5.16)
+
+- [ ] Loader catalog (loader name → main class per side; e.g. `KnotClient`/`KnotServer` for Fabric).
+- [ ] `generateRunConfigs` produces:
+  - IntelliJ XML at `.idea/runConfigurations/{name}.xml` when `.idea/` present (merge, don't clobber edits).
+  - Eclipse `.eclipse/launches/{name}.launch` when `.project` present.
+  - VS Code entries appended to `.vscode/launch.json` when `.vscode/` present.
+- [ ] `runClient`, `runServer` `JavaExec` tasks always present (canonical form), depending on `assemble`, `fetchAssets`, `extractNatives`.
+- [ ] Per-config payload: classpath (game JAR + libs + loader libs + main outputs + include-jar mods), JVM args (`-Xmx2G`, `-Djava.library.path`, mixin bootstrap, `-Dfabric.development=true`), program args (game dir, asset index, assets root, version name/type), working dir `{projectDir}/run/`.
+- [ ] DevLogin sibling: `clientWithDevLogin` when `dev_login_version` set (§5.12).
+- [ ] Per-variant siblings: `client-{variant}`, etc., set `activeVariant` (§5.16).
+
+## Phase 7 — Constants generation (§5.7)
+
+- [ ] `generateConstants` writes `{groupId}.{modId-as-dots}.generated.Constants` with the always-included keys + user-defined values; `@SuppressWarnings("unused")`, private no-arg constructor; `@NotNull` on Strings.
+- [ ] When variants > 1, also emit `Variant` enum: `BASE` carries id `""`; others carry `Util.toUpperSnakeCase(name)`; `toString()` returns `id`.
+- [ ] `Constants.ACTIVE_VARIANT` initial value driven by `activeVariant` property.
+- [ ] `@OutputDirectory` `{buildDir}/generated/sources/java/`; `srcDir(taskProvider)` wires `compileJava` lazily.
+- [ ] Disabled when `setEnabled(false)` and no variants; respect §5.7 toggles.
+
+## Phase 8 — Annotation processing (§5.6)
+
+- [ ] ASM-based class scanner (NOT the JVM annotation processor API).
+- [ ] Project class corpus: `@Entrypoint` (class/method/field reference encoding), `@Mixin` targets (string-literal targets verbatim, inner classes collapsed to outer), `@MixinEnv`, `@InjectedInterface`.
+- [ ] Game class corpus: scan only mixin-targeted classes for the loader's `@Environment`.
+- [ ] Library JAR corpus: scan every JAR on `roundalibBundle` with the same rules as project classes (folds library mixins into consumer FMJ).
+- [ ] Mixin environment auto-detection rules (§5.6): `@MixinEnv` wins → all targets agree → `mixins` (common) for disagree/missing.
+- [ ] Output serialized to `{buildDir}/allay/annotations/out.txt`.
+- [ ] `processAnnotations` task: `@InputFiles` for project classes, game JAR, library JARs; `@OutputFile` for `out.txt`. Depends on `compileJava`.
+- [ ] Skipped entirely if all annotation features disabled.
+
+## Phase 9 — Resource population (§5.5)
+
+Reads `out.txt` from Phase 8 and produces the merged resources Shadow/processResources will consume.
+
+- [ ] Lang merging: per-language sort by key, `${modId}` template expansion, output `assets/{modId}/lang/{lang}.json`.
+- [ ] FMJ patching:
+  - Merge auto-detected entrypoints; type sort order `main, client, server, preLaunch, modmenu, then alpha`.
+  - Add one mixin config per discovered package (sorted).
+  - Merge resolved injected interfaces into `custom["loom:injected_interfaces"]` (slashes for class names).
+  - Append `Built with Allay v{version}.` footer if not already present.
+  - Default `depends.minecraft = {gameVersion with patch → *}`.
+  - Default `depends.fabric-api = *` when `fabric_version` set and key missing.
+  - Fill missing top-level keys (`schemaVersion`, `id`, `version`, `icon`, `environment`); expand `${modId}`/`${version}`.
+- [ ] Mixin config generation per package containing a mixin (path-segment-named `mixin`):
+  - Read existing config if present; otherwise stub with `required: true`, `minVersion: "0.8"`.
+  - Bucket discovered mixins by environment, sort class names; key order `mixins → client → server → other (alpha)`.
+- [ ] `populateModResources` task: `@OutputDirectory` `{buildDir}/allay/resources/`. Wired into `processResources` with INCLUDE duplicate strategy.
+- [ ] Disabled when `configureForLibrary()` is set.
+
+## Phase 10 — Variant builds (§5.10)
+
+- [ ] `variantJars` consumes `jar` and `sourcesJar` outputs, produces one binary + one sources JAR per non-BASE variant under `{buildDir}/variants/`.
+- [ ] Naming rule: `{base}-{variant}.jar`, `{base}-{variant}-sources.jar`.
+- [ ] Per-JAR rewrite (zip filesystem):
+  - `fabric.mod.json`: append `({variant})` to `name`; inject `Mod variant: {variant}.` into description before the auto-added "Built with…" footer.
+  - `META-INF/MANIFEST.MF`: set `Allay-Variant: {variant}`.
+  - `Constants.class`: ASM rewrite of `<clinit>` `GETSTATIC` of `ACTIVE_VARIANT` to load the correct enum value (match by class internal-name `…Variant` and descriptor `…Variant;`). Warn but don't fail when missing (§5.10).
+  - `Constants.java` (sources JAR): textual right-hand-side replacement for `ACTIVE_VARIANT = Variant.X` → `Variant.{name}`.
+- [ ] BASE variant is unmodified input (no copy).
+- [ ] Wire `variantJars` into `assemble` and `GenerateModuleMetadata`.
+
+## Phase 11 — Library bundling and shaded JAR (§5.4, §5.9)
+
+This phase is large; split sub-tasks by concern.
+
+### 11a — Resolution
+- [ ] `roundalibBundle` configuration; non-transitive past the library's own module graph.
+- [ ] Sources JAR resolved on a separate configuration suitable for IDE attach (NOT added to any source set).
+
+### 11b — `generateBundleInfo` (§5.7)
+- [ ] Writes `me.roundaround.roundalib.gen.BundleInfo` into the consumer's main source set with `MOD_ID`, `GROUP_ID`, `VERSION`, `MINECRAFT_VERSION`, `FULL_VERSION`.
+- [ ] Same `srcDir(taskProvider)` wiring pattern as `generateConstants`.
+- [ ] Registered only when library is active.
+
+### 11c — Lang merging from library JARs (§5.4 step 4)
+- [ ] During `populateModResources`, read `assets/{libId}/lang/` from each bundled library JAR; expand `${modId}`; merge with project lang; output under `assets/{modId}/lang/`.
+- [ ] Library originals excluded from Shadow output.
+
+### 11d — Library mixin config discovery (§5.4 step 5)
+- [ ] Parse each library JAR's mod manifest; for each `mixins[]` entry: read JSON, rewrite `package` to relocated namespace, rename file with `{modId}.` prefix, write into `populateModResources` output, add the renamed path to consumer FMJ `mixins[]`.
+- [ ] Library originals excluded from Shadow output.
+
+### 11e — Shaded JAR (§5.9)
+- [ ] Disable standard `jar` task in this mode; rewire `assemble` onto the shaded JAR.
+- [ ] Include all library JAR `.class` files and non-excluded resources.
+- [ ] Relocate `me.roundaround.roundalib.*` → `{groupId}.{modId}.roundalib.*` in bytecode.
+- [ ] Resource path rewrite at copy time: `assets/roundalib/` → `assets/{modId}/`.
+- [ ] Excludes: `assets/roundalib/lang/**`, library `*.mixins.json`, library `fabric.mod.json`, library stub `BundleInfo.class`.
+- [ ] `doLast` step opens the assembled JAR as a zip filesystem and applies the relocation rule to text content of remaining `*.mixins.json` and `fabric.mod.json` entries (Shadow only rewrites bytecode).
+- [ ] Merge `META-INF/services/`.
+- [ ] Include root `LICENSE` as `LICENSE_{modId}`.
+- [ ] Set `Allay-Plugin-Version` manifest attribute.
+- [ ] Set archive classifier to `""`.
+
+### 11f — Library mode (§4.5)
+- [ ] `configureForLibrary()` disables `populateModResources`, `generateConstants`, the shaded JAR task. Library publishes a normal `jar`.
+
+## Phase 12 — Dev world preparation (§5.11)
+
+- [ ] `prepareDevWorld` task targeting `{projectDir}/run/` by default.
+- [ ] `options.txt`: known-key rewrite preserving unknown keys; defaults `overrideWidth: 1920`, `overrideHeight: 1080`, `soundCategory_master: 0.69`, `soundCategory_music: 0.0`.
+- [ ] `eula.txt`: Java `Properties` file with `eula=true`.
+- [ ] Per-property toggles: `initializeOptionsTxt`, `overwriteOptionsTxt`, `initializeEulaTxt`, plus per-value overrides.
+
+## Phase 13 — Source-tree interface-injection updater (§5.13)
+
+- [ ] `updateInterfaceInjections` task scans **source files** with simple regex (imports, package, class decl, `@Mixin(value=…)`, `implements`).
+- [ ] Resolves which interfaces inject into which target classes; writes `custom.loom:injected_interfaces` directly into source `fabric.mod.json`.
+- [ ] Invalidates the patched-game-JAR cache so the next build picks up the change.
+- [ ] Skipped if injected-interface feature disabled.
+
+## Phase 14 — Maven publishing (§5.8)
+
+- [ ] `PublishingConfigurator` registers `maven` publication with `groupId={group_id}`, `artifactId={mod_id}`, `version={fullVersion}` only when both `selfHostedMavenUser`/`Pass` are set.
+- [ ] Remote repo with `PasswordCredentials`.
+- [ ] After-evaluation primary artifact wiring:
+  - Library mode / no-library: `java` software component.
+  - Consumer bundling library: shaded JAR task.
+- [ ] Per-variant: add binary + sources JAR from `variantJars` as additional publication artifacts; classifier parsed from filename (`{variant}` / `{variant}-sources`).
+- [ ] `publishRelease`, `publishLocal` aliases (§6).
+- [ ] `openMavenLocalRepo` task (§6).
+
+## Phase 15 — Mod hosting platform publishing (§5.14)
+
+Three workflows are independently invocable. Build them separately.
+
+### 15a — Workflow 1: initial upload
+- [ ] Modrinth client (auth via `modrinth_token`); upload version with metadata.
+- [ ] CurseForge client (auth via `curseforge_token`).
+- [ ] Artifact set resolution: primary JAR (shaded if bundling), one extra per non-BASE variant from `variantJars`, optional sources JAR per `release.sourcesJar`.
+- [ ] Version metadata composition (display name `{modName} {fullVersion}`, version number, game versions, loaders, version type inference, changelog, dependencies).
+- [ ] Variant attachments: append ` ({variant})` to display name (§5.14 "Variant interaction").
+- [ ] Cache returned IDs to `{cache}/release/published-versions.json` keyed by `{platform}:{fullVersion}`.
+- [ ] Run platforms in parallel; independent failure reporting; non-zero exit on any failure.
+- [ ] Tasks: `publishToModrinth`, `publishToCurseForge` (depend on `assemble`).
+
+### 15b — Workflow 2: compatibility update
+- [ ] `updateCompatibility` task with Gradle command-line options: `--add-version` (repeatable), `--remove-version` (repeatable), `--replace`, `--version` (defaults to `fullVersion`), `--platform=modrinth|curseforge|all`.
+- [ ] Modrinth: `PATCH /v2/version/{id}` with merged `game_versions`. Resolve version ID from local cache or by querying.
+- [ ] CurseForge: when API supports patching, use it; otherwise warn with project URL and the new game-version set.
+- [ ] Surface partial successes clearly; do not depend on `assemble`.
+
+### 15c — Workflow 3: description refresh
+- [ ] `updateDescription` task; does not depend on `assemble`.
+- [ ] Source from `release.descriptionFile` (default `README.md`).
+- [ ] Token expansion: `${MOD_ID}`, `${MOD_NAME}`, `${VERSION}`, `${MINECRAFT_VERSION}`, `${FULL_VERSION}`, `${GROUP_ID}`.
+- [ ] Trim markers: `<!-- modpage:hide -->…<!-- /modpage:hide -->` stripped; `<!-- modpage:only -->…<!-- /modpage:only -->` whitelist semantics; markers themselves stripped from output.
+- [ ] Modrinth: `PATCH /v2/project/{id}` with new `body` plus current dependencies.
+- [ ] CurseForge: API path when supported; otherwise write `{buildDir}/release/curseforge-description.md` and log paste-instructions.
+
+### 15d — Combined task
+- [ ] `publishMod` chains workflow 1 + 3 across all configured platforms; depends on `assemble`. Workflow 2 deliberately excluded (it targets prior versions).
+
+## Phase 16 — Cleanup tasks (§6)
+
+- [ ] `cleanAllayCache` — wipes `{cache}` (per-project Allay cache).
+- [ ] `deleteCachedPlugin` — wipes `{gradleHome}/caches/modules-2/files-2.1/me.roundaround/allay` and the library group.
+- [ ] (`cleanGameArtifacts` already from Phase 5.)
+
+## Phase 17 — Standard task reconfiguration (§6 reconfiguration table)
+
+- [ ] `processResources`: `populateModResources` output as input source, INCLUDE duplicate strategy.
+- [ ] `jar`: include `LICENSE` as `LICENSE_{modId}`; set `Allay-Plugin-Version`. Disabled when shaded JAR active.
+- [ ] `assemble`: depends on shaded JAR (when active) and `variantJars` (when variants).
+- [ ] `compileJava`: lazy `srcDir` on `generateConstants` and (when applicable) `generateBundleInfo`.
+- [ ] `test`: JUnit Platform with working dir `run/`, when `init_loader_testing` set.
+
+## Phase 18 — Configuration cache and reproducibility validation
+
+- [ ] CI matrix runs `./gradlew build`, `./gradlew runClient` (smoke), `./gradlew publishToMavenLocal` against a sample consumer mod with `--configuration-cache --warning-mode=fail`.
+- [ ] Second consecutive run is fully `UP-TO-DATE` and reads from the configuration cache.
+- [ ] Exclusive content filter enforcement: a sample consumer with `library.local = true` must not resolve any non-library group from Maven Local.
+- [ ] Hash-mismatch test: corrupt a cached game JAR and confirm the build fails loudly.
+
+## Phase 19 — Sample consumer mod (acceptance suite)
+
+- [ ] `examples/sample-consumer/` exercising: variants, library bundling, mixins (with `@MixinEnv` overrides), injected interfaces, ModMenu, DevLogin, Modrinth + CurseForge configuration (with mocked endpoints in CI).
+- [ ] `examples/sample-library/` using `configureForLibrary()` to confirm library-mode toggles.
+- [ ] CI builds both, asserts produced JAR contents (lang merged, mixin configs renamed, relocated namespace present, library originals absent).
+
+---
+
+## Out-of-scope (do not implement)
+
+Per `SPEC.md` §1.2 and §"Target game version", these are explicitly forbidden in a 26.1+ implementation. Re-introducing any of them is a regression:
+
+- Mappings selection / deobfuscation / remapping of any kind.
+- `remapJar`, `remapSourcesJar`, `genSourcesWithVineflower`, or any name-translation task.
+- `:mappings` / `:intermediary` classifiers in any publication.
+- Per-mappings-namespace caches.
+- Access wideners or game-class visibility manipulation.
+- Multi-loader cross-compilation (roadmap, not in scope).
+- Support for Minecraft versions older than 26.1.
+
+## Roadmap (informational only — not part of v1, §11)
+
+- Richer dev-world setup: narrator, world creation, recipe unlock.
+- Multi-loader project support (common + loader-specific).
+- Cross-loader mod library integration.
