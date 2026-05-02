@@ -94,15 +94,16 @@ Goal: replace the upstream toolchain. Every download is its own task with hash-v
 
 ## Phase 6 — Run configuration generation (§5.16)
 
-- [ ] Loader catalog (loader name → main class per side; e.g. `KnotClient`/`KnotServer` for Fabric).
+- [x] Loader catalog (loader name → main class per side; e.g. `KnotClient`/`KnotServer` for Fabric). (`me.roundaround.allay.runs.LoaderProfile` enum; only `FABRIC` so far. New loaders are one constant apart.)
 - [ ] `generateRunConfigs` produces:
   - IntelliJ XML at `.idea/runConfigurations/{name}.xml` when `.idea/` present (merge, don't clobber edits).
   - Eclipse `.eclipse/launches/{name}.launch` when `.project` present.
   - VS Code entries appended to `.vscode/launch.json` when `.vscode/` present.
-- [ ] `runClient`, `runServer` `JavaExec` tasks always present (canonical form), depending on `assemble`, `fetchAssets`, `extractNatives`.
-- [ ] Per-config payload: classpath (game JAR + libs + loader libs + main outputs + include-jar mods), JVM args (`-Xmx2G`, `-Djava.library.path`, mixin bootstrap, `-Dfabric.development=true`), program args (game dir, asset index, assets root, version name/type), working dir `{projectDir}/run/`.
-- [ ] DevLogin sibling: `clientWithDevLogin` when `dev_login_version` set (§5.12).
-- [ ] Per-variant siblings: `client-{variant}`, etc., set `activeVariant` (§5.16).
+  - **Deferred**. The canonical JavaExec form below works in any environment regardless of IDE detection; IDE writers are an ergonomics improvement that can land incrementally.
+- [x] `runClient`, `runServer` `JavaExec` tasks always present (canonical form), depending on `assemble`, `fetchAssets`, `extractNatives`.
+- [x] Per-config payload: classpath (game JAR + libs + loader libs + main outputs + include-jar mods), JVM args (`-Xmx2G`, `-Djava.library.path`, mixin bootstrap, `-Dfabric.development=true`), program args (game dir, asset index, assets root, version name/type), working dir `{projectDir}/run/`. (Native lib path uses a named `CommandLineArgumentProvider` so it serializes cleanly into the configuration cache. assetIndex is set to `minecraft_version` as an approximation; reading actual `assetIndex.id` from version metadata at task time is a follow-up.)
+- [ ] DevLogin sibling: `clientWithDevLogin` when `dev_login_version` set (§5.12). **Deferred** — pairs with the IDE-writer work above.
+- [ ] Per-variant siblings: `client-{variant}`, etc., set `activeVariant` (§5.16). **Deferred** — waits for Phase 10 variants.
 
 ## Phase 7 — Constants generation (§5.7)
 
