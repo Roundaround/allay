@@ -1,5 +1,6 @@
 package me.roundaround.allay;
 
+import me.roundaround.allay.config.CompilationConfigurator;
 import me.roundaround.allay.config.Configurator;
 import me.roundaround.allay.config.CorePluginsConfigurator;
 import me.roundaround.allay.config.ExtensionsConfigurator;
@@ -19,7 +20,8 @@ public class AllayPlugin implements Plugin<Project> {
 
         List<Configurator> configurators = List.of(
                 new CorePluginsConfigurator(properties),
-                new ExtensionsConfigurator()
+                new ExtensionsConfigurator(),
+                new CompilationConfigurator(properties)
         );
         for (Configurator configurator : configurators) {
             configurator.apply(project);
