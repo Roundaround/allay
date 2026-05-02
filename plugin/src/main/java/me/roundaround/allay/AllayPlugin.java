@@ -2,6 +2,7 @@ package me.roundaround.allay;
 
 import me.roundaround.allay.config.Configurator;
 import me.roundaround.allay.config.CorePluginsConfigurator;
+import me.roundaround.allay.config.ExtensionsConfigurator;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 
@@ -17,7 +18,8 @@ public class AllayPlugin implements Plugin<Project> {
         properties.validateRequired();
 
         List<Configurator> configurators = List.of(
-                new CorePluginsConfigurator(properties)
+                new CorePluginsConfigurator(properties),
+                new ExtensionsConfigurator()
         );
         for (Configurator configurator : configurators) {
             configurator.apply(project);
