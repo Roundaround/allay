@@ -27,11 +27,11 @@ Goal: a buildable, publishable empty Gradle plugin project.
 
 Goal: the `api`-classifier JAR consumer code compiles against. Ship-blocking because every later phase wires it onto `compileOnly`/`testCompileOnly` (§5.3).
 
-- [ ] `@Entrypoint(value)` — `TYPE`/`METHOD`/`FIELD`, `CLASS` retention. String constants: `MAIN`, `CLIENT`, `SERVER`, `PRE_LAUNCH`, `MOD_MENU` (§7.1).
-- [ ] `@MixinEnv(value)` — `TYPE`, `CLASS` retention. Enum: `COMMON`, `CLIENT`, `SERVER` (§7.2).
-- [ ] `@InjectedInterface` — `TYPE` (interfaces only), `CLASS` retention (§7.3).
-- [ ] Configure `api` classifier publication.
-- [ ] ABI-stable contract test (lock the descriptors, fail CI if changed without bumping major).
+- [x] `@Entrypoint(value)` — `TYPE`/`METHOD`/`FIELD`, `CLASS` retention. String constants: `MAIN`, `CLIENT`, `SERVER`, `PRE_LAUNCH`, `MOD_MENU` (§7.1).
+- [x] `@MixinEnv(value)` — `TYPE`, `CLASS` retention. Enum: `COMMON`, `CLIENT`, `SERVER` (§7.2).
+- [x] `@InjectedInterface` — `TYPE` (interfaces only), `CLASS` retention (§7.3).
+- [x] Configure `api` classifier publication. (Custom `api` source set; published as `me.roundaround:allay:<v>:api` and `:api-sources`.)
+- [x] ABI-stable contract test (lock the descriptors, fail CI if changed without bumping major). (`ApiContractTest` reflects on `@Target`/`@Retention`/members + asserts the `@Entrypoint` constant values and `MixinEnv.Env` variant set.)
 
 ## Phase 2 — Plugin lifecycle and configurator framework (§2)
 
