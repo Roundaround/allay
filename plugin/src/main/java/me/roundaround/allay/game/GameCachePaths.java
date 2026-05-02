@@ -74,4 +74,20 @@ public final class GameCachePaths {
     public Path nativesDir(String version, String platform) {
         return root.resolve("natives").resolve(version).resolve(platform);
     }
+
+    public Path assetIndexesDir() {
+        return root.resolve("assets/indexes");
+    }
+
+    public Path assetObjectsDir() {
+        return root.resolve("assets/objects");
+    }
+
+    public Path librariesDir() {
+        return root.resolve("libraries");
+    }
+
+    public Path nativesListFile(String version) {
+        return root.resolve("versions").resolve(version).resolve("natives.txt");
+    }
 }
