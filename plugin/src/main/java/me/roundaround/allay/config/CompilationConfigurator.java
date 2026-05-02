@@ -3,23 +3,29 @@ package me.roundaround.allay.config;
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayVersion;
 import me.roundaround.allay.Constants;
+import me.roundaround.allay.dsl.AllayExtension;
+import me.roundaround.allay.dsl.LibModule;
+import me.roundaround.allay.dsl.LibraryExtension;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
+import org.gradle.api.artifacts.dsl.RepositoryHandler;
 import org.gradle.api.plugins.BasePluginExtension;
 import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.tasks.compile.JavaCompile;
 
+import java.util.Set;
+
 /**
- * Wires project group/version/archives-name, Java compile defaults, and the
- * dependencies that are always present on every Allay-applied project
- * (SPEC §5.1, §5.3).
+ * Wires project group/version/archives-name, Java compile defaults, the
+ * always-on dependencies, and (in {@code afterEvaluate}) repositories and
+ * the conditional dependency set (SPEC §5.1, §5.2, §5.3).
  *
- * <p>Repositories and conditional dependencies (Fabric API, ModMenu,
- * DevLogin, the JUnit harness) are applied separately because they're
- * gated on optional properties or DSL state that's only settled after
- * project evaluation. See SPEC §5.2 — repositories are added in
- * {@code afterEvaluate}.
+ * <p>The afterEvaluate split exists because {@link LibraryExtension#getLocal()}
+ * is set from the {@code allay { library { ... } }} DSL block, which only
+ * runs after the plugin has been applied. Repositories that need to know
+ * "should Maven Local be consulted for the library?" therefore can't be
+ * registered until evaluation finishes. SPEC §5.2 is explicit about this.
  */
 public final class CompilationConfigurator implements Configurator {
 
@@ -34,6 +40,12 @@ public final class CompilationConfigurator implements Configurator {
         configureProjectIdentity(project);
         configureJava(project);
         addBaseDependencies(project);
+
+        project.afterEvaluate(p -> {
+            AllayExtension extension = p.getExtensions().getByType(AllayExtension.class);
+            addRepositories(p, extension);
+            addConditionalDependencies(p);
+        });
     }
 
     private void configureProjectIdentity(Project project) {
@@ -69,6 +81,87 @@ public final class CompilationConfigurator implements Configurator {
         String pluginApi = Constants.pluginApiCoordinates(resolvePluginApiVersion());
         dependencies.add(JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME, pluginApi);
         dependencies.add(JavaPlugin.TEST_COMPILE_ONLY_CONFIGURATION_NAME, pluginApi);
+    }
+
+    private void addRepositories(Project project, AllayExtension extension) {
+        RepositoryHandler repositories = project.getRepositories();
+
+        repositories.maven(repo -> {
+            repo.setName(Constants.Repositories.ROUNDAROUND_NAME);
+            repo.setUrl(Constants.Repositories.ROUNDAROUND_URL);
+        });
+
+        if (properties.modMenuVersion.isPresent()) {
+            repositories.maven(repo -> {
+                repo.setName(Constants.Repositories.MOD_MENU_NAME);
+                repo.setUrl(Constants.Repositories.MOD_MENU_URL);
+            });
+        }
+
+        addOptionalMavenLocal(project, extension);
+    }
+
+    /**
+     * Add Maven Local with an exclusive content filter restricted to (a) the
+     * library's modules when {@code library.local=true}, and (b) the plugin
+     * itself + its marker when {@code allay_plugin_maven_local=true}. The
+     * exclusivity is critical: an unrestricted Maven Local would shadow
+     * every transitive dependency and break reproducibility (SPEC §5.2).
+     */
+    private void addOptionalMavenLocal(Project project, AllayExtension extension) {
+        LibraryExtension library = extension.getLibrary();
+        boolean useForLib = library.isActive() && library.getLocal().getOrElse(false);
+        boolean useForPlugin = properties.allayPluginMavenLocal.get();
+
+        if (!useForLib && !useForPlugin) {
+            return;
+        }
+
+        Set<String> libraryArtifactIds = useForLib
+                ? LibModule.expandIds(library.getModules().get())
+                : Set.of();
+
+        project.getRepositories().exclusiveContent(def -> {
+            def.forRepository(project.getRepositories()::mavenLocal);
+            def.filter(content -> {
+                for (String id : libraryArtifactIds) {
+                    content.includeModule(Constants.GROUP, id);
+                }
+                if (useForPlugin) {
+                    content.includeModule(Constants.GROUP, Constants.ARTIFACT);
+                    content.includeGroup(Constants.PLUGIN_MARKER_GROUP);
+                }
+            });
+        });
+    }
+
+    private void addConditionalDependencies(Project project) {
+        DependencyHandler dependencies = project.getDependencies();
+
+        if (properties.initLoaderTesting.get()) {
+            dependencies.add(JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME,
+                    Constants.fabricLoaderJUnitCoordinates(properties.loaderVersion.get()));
+        }
+
+        if (properties.fabricVersion.isPresent()) {
+            dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
+                    Constants.fabricApiCoordinates(
+                            properties.fabricVersion.get(),
+                            properties.minecraftVersion.get()));
+        }
+
+        if (properties.modMenuVersion.isPresent()) {
+            String configuration = properties.modMenuCompileOnly.get()
+                    ? JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME
+                    : JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME;
+            dependencies.add(configuration,
+                    Constants.modMenuCoordinates(properties.modMenuVersion.get()));
+        }
+
+        if (properties.devLoginVersion.isPresent()) {
+            dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
+                    Constants.devLoginCoordinates(properties.devLoginVersion.get()));
+        }
     }
 
     /**
