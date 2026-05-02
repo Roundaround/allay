@@ -12,6 +12,27 @@ After completing a discrete unit of work (a `TASKS.md` checkbox, a bug fix, a re
 
 This applies even for small, intermediate changes — keep commits granular rather than batching. The exceptions are the standing safety rules: do not push force, do not skip hooks, do not commit anything that looks like a secret. If a commit or push fails, fix the root cause rather than bypassing it, and ask before doing anything destructive.
 
+## Predecessor reference: `../roundalib-gradle`
+
+A working predecessor lives at `../roundalib-gradle`. It implements much of what `SPEC.md` describes, but predates the "no upstream toolchain" architectural commitment — it applies and depends on Fabric Loom for game-artifact resolution, run configs, and the Minecraft dependency wiring.
+
+**Worth copying** (architecture, patterns, utilities):
+- DSL extension shapes and the configurator-chain layout.
+- Constants / Variants source-generation logic (`configuration/ConstantsConfigurator.java`).
+- Annotation-scanner architecture (`task/ProcessAnnotationsTask.java`).
+- Resource population — lang merge, FMJ patch, mixin config emission (`task/PopulateModResourcesTask.java`, `service/resources/*`).
+- Shadow-jar relocation including the `relocateJsonResources` `doLast` that opens the JAR as a zip filesystem to rewrite mixin/FMJ text content (`configuration/TaskConfigurator.java#configureShadowJarTask`).
+- Util utilities: `toUpperSnakeCase`, `processGroovyTemplate`, `replacePatchWithWildcard`, `detectLineSeparator`, `namespaceToPath`/`pathToNamespace`, `afterSuccessfulEvaluate`.
+- Repository URLs: Roundaround Maven `https://maven.rnda.dev/releases/`, ModMenu Maven `https://maven.terraformersmc.com/releases/`.
+- Dependency-string formats for Fabric API (`+`-aware), ModMenu, DevLogin, Fabric Loader JUnit.
+
+**Do NOT copy**:
+- Anything in the Loom layer: `fabric.loom.disableObfuscation`, `LoomGradleExtension`, the Loom `MINECRAFT` configuration, `loom-cache` cleanup, the `LoomVersions.JETBRAINS_ANNOTATIONS` default. `SPEC.md` "Architectural commitments" #1 explicitly forbids the Loom dependency.
+- The eager `BuildContext` record-snapshot pattern (loaded at apply time). Allay uses `Provider<T>` chains for configuration-cache friendliness; commitment #2 makes this non-negotiable.
+- The four-phase `ProjectConfigurator` interface (`runFirst` / `afterProjectEval` / `afterLoomApply` / `runLast`). Allay's single `apply(Project)` is intentional — afterEvaluate work is opt-in per configurator, not built into the interface.
+
+`TASKS.md` carries per-phase pointers at the end of the file naming the specific predecessor files to consult when each phase comes up.
+
 ## Repository status
 
 This repo is **pre-implementation**. The only substantive file is `SPEC.md` — a 70 KB design contract for the plugin. There is no Gradle wrapper, no `build.gradle.kts`, no source tree, and no tests yet. Treat `SPEC.md` as the source of truth: any implementation work should be checked against it, and any design question is answered by reading the relevant section there before guessing.

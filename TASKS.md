@@ -275,6 +275,24 @@ Three workflows are independently invocable. Build them separately.
 
 ---
 
+## Predecessor reference per phase
+
+When implementing a phase, consult the named predecessor file at `../roundalib-gradle/src/main/java/me/roundaround/gradle/`. CLAUDE.md has the general guidance on what's safe to copy and what isn't.
+
+- **Phase 4** — `configuration/CompilationConfigurator.java`: exclusive Maven Local content filter, dep-string formatting helpers, conditional ModMenu repo. Skip Loom-coupled bits (`addLoomDependencies`, `MINECRAFT` configuration, `LoomVersions.JETBRAINS_ANNOTATIONS` reference). Repository URLs and dep formats live in `util/Constants.java#Repositories`.
+- **Phase 5–6** (game artifacts, run configs) — *no predecessor coverage*. Predecessor delegates these areas to Loom. Allay owns them per SPEC §5.15–§5.16.
+- **Phase 7** — `configuration/ConstantsConfigurator.java`: `StringBuilder`-based source generation with primitive-type switch, `Variant` enum emission with `toString` returning the id field. `util/Util.java#toUpperSnakeCase` is directly portable.
+- **Phase 8** — `task/ProcessAnnotationsTask.java`: ASM scanner pattern.
+- **Phase 9** — `task/PopulateModResourcesTask.java` and `service/resources/*`: lang merging, FMJ patching, mixin config emission. `util/Util.java#processGroovyTemplate` / `replacePatchWithWildcard` / `detectLineSeparator` are utility helpers.
+- **Phase 10** — `task/VariantJarsTask.java`: ASM rewrite of `Constants.ACTIVE_VARIANT`, FMJ name/description tweaks, manifest attribute patching.
+- **Phase 11** — `configuration/TaskConfigurator.java#configureShadowJarTask`: relocation rules + the `relocateJsonResources` `doLast` that opens the JAR as a zip filesystem to rewrite mixin/FMJ text content. ⚠ Predecessor compiles RoundaLib *sources* alongside the consumer (`task.getConfigurations().empty()`); Allay's spec mandates *binary-JAR* consumption, so that part doesn't transfer.
+- **Phase 12** — `task/PrepareDevWorldTask.java`.
+- **Phase 13** — `task/UpdateInterfaceInjectionsTask.java`: source-file regex scanner.
+- **Phase 14** — `configuration/PublishingConfigurator.java`, plus the predecessor's own `build.gradle.kts` for the multiple-publication setup pattern (release / snapshot / api / marker).
+- **Phase 15** (mod hosting platform publishing) — *no predecessor coverage*. Modrinth/CurseForge integration is new in Allay.
+
+---
+
 ## Out-of-scope (do not implement)
 
 Per `SPEC.md` §1.2 and §"Target game version", these are explicitly forbidden in a 26.1+ implementation. Re-introducing any of them is a regression:
