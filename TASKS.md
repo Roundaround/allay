@@ -79,18 +79,18 @@ Goal: every DSL element from the spec exists and is wired to a backing model —
 
 Goal: replace the upstream toolchain. Every download is its own task with hash-verified inputs.
 
-- [ ] `fetchVersionManifest` — Mojang `version_manifest_v2.json`, ETag-cached at `{gameCache}/version_manifest_v2.json`.
-- [ ] `fetchVersionMetadata` — per-version JSON, SHA-1 verified, at `{gameCache}/versions/{version}/version.json`.
-- [ ] `fetchGameJars` — `client.jar`, `server.jar`, SHA-1 verified.
-- [ ] `resolveGameLibraries` — parse `libraries[]` with `os`/`arch` rule filtering; wire onto `runtimeOnly`. Native archives feed `extractNatives`.
-- [ ] `fetchAssetIndex` — `{gameCache}/assets/indexes/{indexId}.json`.
-- [ ] `fetchAssets` — Worker API parallel downloads, hash-verified, Mojang-conventional `objects/{2-char}/{full-hash}` layout.
-- [ ] `extractNatives` — per-platform extraction to `{gameCache}/natives/{version}/{platform}/`.
-- [ ] `patchGameJarForInjection` (conditional) — only when loader needs the patch baked in pre-launch.
-- [ ] `GameArtifactConfigurator` wires all outputs onto the `minecraft` configuration.
-- [ ] Hash-mismatch behavior: fail loud, no silent retry/fallback.
-- [ ] `cleanGameArtifacts` task (§6) wipes `{gameCache}`.
-- [ ] **Test:** cold-cache resolution from scratch, then warm-cache UP-TO-DATE on second run; toggle network off after warmup.
+- [x] `fetchVersionManifest` — Mojang `version_manifest_v2.json`, ETag-cached at `{gameCache}/version_manifest_v2.json`. (Sends `If-None-Match` on subsequent runs; 304 short-circuits with mtime preserved.)
+- [x] `fetchVersionMetadata` — per-version JSON, SHA-1 verified, at `{gameCache}/versions/{version}/version.json`.
+- [x] `fetchGameJars` — `client.jar`, `server.jar`, SHA-1 verified.
+- [x] `resolveGameLibraries` — parse `libraries[]` with `os`/`arch` rule filtering; wire onto `runtimeOnly`. Native archives feed `extractNatives`. (Wired via the `minecraft` configuration that extends `runtimeOnly`. Native JARs are emitted into a sidecar list at `{gameCache}/versions/{version}/natives.txt` for `extractNatives` to consume.)
+- [x] `fetchAssetIndex` — `{gameCache}/assets/indexes/{indexId}.json`. (The output dir is a `@OutputDirectory`; the file inside is named at execution time after the parsed `assetIndex.id`, which differs from `minecraft_version` in older versions.)
+- [x] `fetchAssets` — Worker API parallel downloads, hash-verified, Mojang-conventional `objects/{2-char}/{full-hash}` layout. (One work unit per asset, `noIsolation` because these are I/O-bound; per-asset cache-hit short-circuit suppresses unnecessary network requests.)
+- [x] `extractNatives` — per-platform extraction to `{gameCache}/natives/{version}/{platform}/`. (Reads the sidecar list from `resolveGameLibraries`; skips `META-INF/` entries.)
+- [ ] `patchGameJarForInjection` (conditional) — only when loader needs the patch baked in pre-launch. **Deferred** — most loaders (including Fabric on 26.1+) apply interface injection at runtime; this task can be added when the first loader that needs pre-launch patching is supported.
+- [x] `GameArtifactConfigurator` wires all outputs onto the `minecraft` configuration. (`minecraft` config extends `compileOnly` + `runtimeOnly` in `afterEvaluate` so the game JAR is on consumer classpaths automatically.)
+- [x] Hash-mismatch behavior: fail loud, no silent retry/fallback. (Single home in `MojangDownloader.downloadVerified`; surfaces both expected and actual hashes; no file written on mismatch.)
+- [x] `cleanGameArtifacts` task (§6) wipes `{gameCache}`. (Single Delete task; one wipe clears everything for every project on the same Gradle user home.)
+- [ ] **Test:** cold-cache resolution from scratch, then warm-cache UP-TO-DATE on second run; toggle network off after warmup. **Partial** — unit tests cover every fetcher's network behavior against a localhost `HttpServer`, including cache-hit short-circuit; a true cold-→-warm end-to-end test against the real Mojang CDN is left out of CI to keep the suite hermetic and fast. A maintainer-run smoke script can exercise it manually.
 
 ## Phase 6 — Run configuration generation (§5.16)
 
