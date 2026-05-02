@@ -15,13 +15,13 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done.
 
 Goal: a buildable, publishable empty Gradle plugin project.
 
-- [ ] Gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/`) pinned to a current Gradle version.
-- [ ] Root `build.gradle.kts` with `java-gradle-plugin`, `maven-publish`, Kotlin DSL or Java sources (pick one and stay consistent — spec doesn't mandate).
-- [ ] Plugin descriptor: id `me.roundaround.allay`, group `me.roundaround`, artifact `allay`, implementation class wired (§2).
-- [ ] `settings.gradle.kts` with project name `allay`.
-- [ ] `gradle.properties` for the plugin's own build (its version, JVM args).
-- [ ] CI workflow that runs `./gradlew build --configuration-cache` on every PR.
-- [ ] `publishLocal` smoke test: applying the plugin in a throwaway project from Maven Local succeeds.
+- [x] Gradle wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/`) pinned to a current Gradle version. (Gradle 9.2.0; produced by `gradle init`.)
+- [x] Root `build.gradle.kts` with `java-gradle-plugin`, `maven-publish`, Kotlin DSL or Java sources (pick one and stay consistent — spec doesn't mandate). (Kotlin DSL, Java sources, single `plugin/` subproject.)
+- [x] Plugin descriptor: id `me.roundaround.allay`, group `me.roundaround`, artifact `allay`, implementation class wired (§2). (`base.archivesName` + publication `artifactId` override pin the coordinates.)
+- [x] `settings.gradle.kts` with project name `allay`. (Plus `foojay-resolver-convention` for toolchain auto-provisioning.)
+- [x] `gradle.properties` for the plugin's own build (its version, JVM args). (`allay_version=0.1.0-SNAPSHOT`, configuration cache + parallel + caching enabled.)
+- [x] CI workflow that runs `./gradlew build --configuration-cache` on every PR. (`.forgejo/workflows/build.yml` with `--warning-mode=fail`.)
+- [x] `publishLocal` smoke test: applying the plugin in a throwaway project from Maven Local succeeds. (Functional test applies the plugin via `plugins { id("me.roundaround.allay") }` under `--configuration-cache`; `publishToMavenLocal` produces the spec-correct coordinates and marker.)
 
 ## Phase 1 — Public API JAR (§7)
 
