@@ -1,5 +1,6 @@
 package me.roundaround.allay.dsl;
 
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -30,7 +31,9 @@ public abstract class VariantsExtension {
     }
 
     public Set<String> getNames() {
-        return Set.copyOf(names);
+        // Set.copyOf does not preserve LinkedHashSet iteration order; wrap a
+        // defensive LinkedHashSet copy so declaration order is guaranteed.
+        return Collections.unmodifiableSet(new LinkedHashSet<>(names));
     }
 
     public boolean hasUserVariants() {

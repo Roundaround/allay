@@ -1,5 +1,6 @@
 package me.roundaround.allay.dsl;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -56,7 +57,9 @@ public abstract class ConstantsExtension {
     }
 
     public Map<String, Object> getValues() {
-        return Map.copyOf(values);
+        // Map.copyOf does not preserve LinkedHashMap iteration order; wrap a
+        // defensive LinkedHashMap copy so insertion order is guaranteed.
+        return Collections.unmodifiableMap(new LinkedHashMap<>(values));
     }
 
     private static void requireSupportedType(String key, Object value) {
