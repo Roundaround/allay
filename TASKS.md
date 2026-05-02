@@ -51,7 +51,7 @@ Goal: the plugin applies cleanly, registers extensions and tasks, and reads prop
 Goal: every DSL element from the spec exists and is wired to a backing model — even if downstream features still no-op.
 
 - [x] `allay { }` extension and `ExtensionsConfigurator`. (`AllayExtension` constructs sub-blocks via `ObjectFactory.newInstance`; `ExtensionsConfigurator` registers it.)
-- [x] `library { version, local, modules }` (§4.1) with `LibModule` enum + `expandIds` transitive expansion. (Starts with CORE/GUI; Phase 11 will extend the enum.)
+- [x] `library { coordinates, version, local, perLoader, modules, moduleDependencies }` (§4.1). Library identity (`{libGroup}, {libId}`) parsed from `coordinates` (default `me.roundaround:roundalib`), threaded through every place the bundling pipeline emits a name (artifact resolution, `BundleInfo` FQN, Shadow relocation, asset rewrite, bundle configuration name). `perLoader=true` adds a loader segment to per-module artifact IDs (`{libId}-{loader}-{module}`) for libraries with a per-loader axis. `modules` is `Set<String>` and `moduleDependencies` is `Map<String, Set<String>>`; transitive expansion happens at task time. (Originally landed with a hardcoded `LibModule` enum (RoundaLib-only); refactored when ALLAY_CHANGES.md surfaced the Trove requirements.)
 - [x] `constants { setEnabled, put, putAll, clear }` accepting only the supported primitive types (§4.2). (Type validation + null/blank rejection at `put` time.)
 - [x] `variants { create(vararg), clear }` with `BASE`/empty filter (§4.3). (Case-sensitive; declaration order preserved.)
 - [x] `annotations { entrypoints, mixins, injectedInterfaces }` parent/child enable propagation rules (§4.4). (Bidirectional: parent → children disables effective state, all-children-off → parent effective off.)
@@ -159,12 +159,16 @@ Reads `out.txt` from Phase 8 and produces the merged resources Shadow/processRes
 
 This phase is large; split sub-tasks by concern.
 
+Every name below is derived from the active library's `LibraryIdentity` (parsed from `library.coordinates`). The example values in parentheses use RoundaLib (`me.roundaround:roundalib`); a different library would substitute its own `{libGroup}/{libId}` everywhere.
+
 ### 11a — Resolution
-- [ ] `roundalibBundle` configuration; non-transitive past the library's own module graph.
+- [ ] `{libId}Bundle` configuration (e.g. `roundalibBundle`, `troveBundle`); non-transitive past the library's own module graph.
+- [ ] Per-module artifact coordinates: `{libGroup}:{libId}-{module}` or `{libGroup}:{libId}-{loader}-{module}` when `library.perLoader=true`.
 - [ ] Sources JAR resolved on a separate configuration suitable for IDE attach (NOT added to any source set).
 
 ### 11b — `generateBundleInfo` (§5.7)
-- [ ] Writes `me.roundaround.roundalib.gen.BundleInfo` into the consumer's main source set with `MOD_ID`, `GROUP_ID`, `VERSION`, `MINECRAFT_VERSION`, `FULL_VERSION`.
+- [ ] Writes `{libPackagePrefix}.gen.BundleInfo` (e.g. `me.roundaround.roundalib.gen.BundleInfo`) into the consumer's main source set with `MOD_ID`, `GROUP_ID`, `VERSION`, `MINECRAFT_VERSION`, `FULL_VERSION`.
+- [ ] Output path follows `{buildDir}/generated/sources/java/{libGroup-as-path}/{libId}/gen/BundleInfo.java`.
 - [ ] Same `srcDir(taskProvider)` wiring pattern as `generateConstants`.
 - [ ] Registered only when library is active.
 
@@ -173,16 +177,16 @@ This phase is large; split sub-tasks by concern.
 - [ ] Library originals excluded from Shadow output.
 
 ### 11d — Library mixin config discovery (§5.4 step 5)
-- [ ] Parse each library JAR's mod manifest; for each `mixins[]` entry: read JSON, rewrite `package` to relocated namespace, rename file with `{modId}.` prefix, write into `populateModResources` output, add the renamed path to consumer FMJ `mixins[]`.
+- [ ] Parse each library JAR's mod manifest (FMJ for Fabric, `META-INF/neoforge.mods.toml` for NeoForge); for each `mixins[]` entry: read JSON, rewrite `package` to relocated namespace, rename file with `{modId}.` prefix, write into `populateModResources` output, add the renamed path to consumer's manifest `mixins[]`.
 - [ ] Library originals excluded from Shadow output.
 
 ### 11e — Shaded JAR (§5.9)
 - [ ] Disable standard `jar` task in this mode; rewire `assemble` onto the shaded JAR.
 - [ ] Include all library JAR `.class` files and non-excluded resources.
-- [ ] Relocate `me.roundaround.roundalib.*` → `{groupId}.{modId}.roundalib.*` in bytecode.
-- [ ] Resource path rewrite at copy time: `assets/roundalib/` → `assets/{modId}/`.
-- [ ] Excludes: `assets/roundalib/lang/**`, library `*.mixins.json`, library `fabric.mod.json`, library stub `BundleInfo.class`.
-- [ ] `doLast` step opens the assembled JAR as a zip filesystem and applies the relocation rule to text content of remaining `*.mixins.json` and `fabric.mod.json` entries (Shadow only rewrites bytecode).
+- [ ] Relocate `{libPackagePrefix}.*` → `{groupId}.{modId}.{libId}.*` in bytecode.
+- [ ] Resource path rewrite at copy time: `assets/{libId}/` → `assets/{modId}/`.
+- [ ] Excludes: `assets/{libId}/lang/**`, library `*.mixins.json`, any library mod manifest inside a bundled JAR (the exclusion check matches by manifest filename — `fabric.mod.json` / `META-INF/neoforge.mods.toml` — not by literal name), library stub `BundleInfo.class`.
+- [ ] `doLast` step opens the assembled JAR as a zip filesystem and applies the relocation rule to text content of remaining `*.mixins.json` and mod-manifest entries (Shadow only rewrites bytecode).
 - [ ] Merge `META-INF/services/`.
 - [ ] Include root `LICENSE` as `LICENSE_{modId}`.
 - [ ] Set `Allay-Plugin-Version` manifest attribute.
@@ -311,3 +315,4 @@ Per `SPEC.md` §1.2 and §"Target game version", these are explicitly forbidden 
 - Richer dev-world setup: narrator, world creation, recipe unlock.
 - Multi-loader project support (common + loader-specific).
 - Cross-loader mod library integration.
+- **First-class NeoForge support.** The `LoaderProfile` enum currently only carries Fabric. Landing NeoForge requires its main-class catalog entries (for `runClient`/`runServer`), `META-INF/neoforge.mods.toml` recognition in `populateModResources`, NeoForge mixin-config discovery (`mixinConfigs` in `neoforge.mods.toml` rather than a top-level `mixins` array), and an answer for the interface-injection mechanism (or making `updateInterfaceInjections` Fabric-only). Trove's NeoForge axis (`trove-neoforge-{module}`) is the first downstream consumer that needs this — the parameterized library identity from ALLAY_CHANGES.md unlocks the publishing layout, but the loader plumbing has to land before NeoForge consumers can actually run.

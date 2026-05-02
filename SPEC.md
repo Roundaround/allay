@@ -259,9 +259,14 @@ allay {
   configureForLibrary()                  // see §5.4
 
   library {
+    coordinates = "me.roundaround:roundalib"        // default; override for other libraries
     version = "x.y.z"
     local = true
-    modules.set(setOf(LibModule.CORE, LibModule.GUI))
+    perLoader = false                                 // default; set true for per-loader artifact axes
+    modules.set(setOf("core", "gui"))                 // module IDs as strings (suffix appended to libCoordinates)
+    moduleDependencies.set(mapOf(                     // optional: transitive module dep graph
+      "config-gui" to setOf("config", "gui")
+    ))
   }
 
   constants {
@@ -311,20 +316,47 @@ allay {
 
 ### 4.1. `library`
 
-Declares a dependency on the bundled shared library. When `version` is non-blank and
+Declares a dependency on a bundled shared library. When `version` is non-blank and
 `modules` is non-empty, the plugin treats the project as an active consumer of the
 library: it resolves the binary JAR for each module (and its transitive module-
 dependencies) onto a Shadow-bundled configuration, generates the library's contract
 class into the consumer's source set, and arranges for the library package to be
 relocated into a per-consumer private package at JAR time (see §5.4 and §5.9).
 
+- `coordinates` — Maven `group:id` prefix the library publishes under. Default
+  `me.roundaround:roundalib` (preserves the historical RoundaLib behavior). The
+  identity derived from this string is threaded through every place the library
+  surfaces (artifact resolution, generated `BundleInfo` FQN, Shadow relocation,
+  asset path rewrite, bundle configuration name) — see the derivation table below.
 - `version` — library version (without game-version suffix). Versions ending in
   `-SNAPSHOT` are treated as snapshots when forming dependency strings.
 - `local` — when `true`, Maven Local is consulted exclusively for the library's
   modules (via an *exclusive content filter* so other dependencies don't leak in).
-- `modules` — a `Set<LibModule>` of opt-in modules. Module dependencies expand
-  transitively. Default is "no modules requested" (i.e. library is inactive unless the
-  user opts in).
+- `perLoader` — when `true`, the resolved per-module artifact ID includes a loader
+  segment: `{libId}-{loader}-{moduleId}` (e.g. `trove-fabric-core`). Default
+  `false` — the historical single-axis layout (`{libId}-{moduleId}`, e.g.
+  `roundalib-core`). Use this for libraries that ship one artifact per
+  `(module, loader)` pair.
+- `modules` — `Set<String>` of opt-in module IDs (e.g. `"core"`, `"gui"`).
+  Module IDs are the suffix appended to the library identity to form per-module
+  artifact IDs. Module dependencies expand transitively per `moduleDependencies`.
+  Default is empty (i.e. library is inactive unless the user opts in).
+- `moduleDependencies` — `Map<String, Set<String>>` from module ID to the set of
+  module IDs it depends on. Used by the transitive-expansion walk that produces
+  the final resolved artifact list. Default empty (no inter-module deps).
+
+The library identity derived from `coordinates` is the single source of truth for
+every name the bundling pipeline emits:
+
+| Derived value | Rule |
+|---|---|
+| `libGroup` | Substring before the `:` (e.g. `me.roundaround`) |
+| `libId` | Substring after the `:` (e.g. `roundalib`, `trove`) |
+| `libPackagePrefix` | `{libGroup}.{libId}` (e.g. `me.roundaround.trove`) |
+| `bundleConfigurationName` | `{libId}Bundle` (e.g. `troveBundle`) |
+| `bundleInfoClass` | `{libPackagePrefix}.gen.BundleInfo` |
+| `assetNamespace` | `{libId}` → produces `assets/{libId}/` paths |
+| `moduleArtifactId(module)` | `{libId}-{module}`, or `{libId}-{loader}-{module}` when `perLoader=true` |
 
 ### 4.2. `constants`
 
@@ -479,21 +511,24 @@ mod a private, conflict-free copy of the library happen at JAR-assembly time.
 
 When `library` is active for a *consumer* project:
 
-1. **Resolution.** For each requested module (transitively expanded by `LibModule.expandIds`),
-   the plugin resolves the binary JAR on a dedicated `roundalibBundle` configuration. The
-   sources JAR is resolved separately on a configuration suitable for IDE attach, but is
-   **not** added to any source set. Resolution is non-transitive past the library's own
-   module graph — the consumer mod brings its own copy of the game, the loader, and any
-   higher-level dependencies via the standard configurations.
+1. **Resolution.** For each requested module (transitively expanded via the
+   `moduleDependencies` map), the plugin resolves the binary JAR on a dedicated
+   `{libId}Bundle` configuration (e.g. `roundalibBundle`, `troveBundle`). The
+   per-module artifact coordinate is `{libGroup}:{libId}-{module}` (or
+   `{libGroup}:{libId}-{loader}-{module}` when `perLoader=true`). The sources
+   JAR is resolved separately on a configuration suitable for IDE attach, but is
+   **not** added to any source set. Resolution is non-transitive past the library's
+   own module graph — the consumer mod brings its own copy of the game, the loader,
+   and any higher-level dependencies via the standard configurations.
 
 2. **Build-time consumer info injection.** The plugin generates a contract class in a
-   sub-package of the library's public namespace (`me.roundaround.roundalib.gen.BundleInfo`
-   in the current implementation) into the consumer's main source set. The class exposes
-   the consumer's `MOD_ID`, `GROUP_ID`, `VERSION`, `MINECRAFT_VERSION`, and `FULL_VERSION`
-   as `public static final String` fields. Library source code reads consumer mod identity
+   sub-package of the library's public namespace (`{libPackagePrefix}.gen.BundleInfo`)
+   into the consumer's main source set. The class exposes the consumer's `MOD_ID`,
+   `GROUP_ID`, `VERSION`, `MINECRAFT_VERSION`, and `FULL_VERSION` as
+   `public static final String` fields. Library source code reads consumer mod identity
    through this class. Because both the library's references to the class and the class
-   itself are in the library's namespace, Shadow's relocation rule rewrites them together
-   into the consumer-private namespace. (See §5.7.)
+   itself are in the library's namespace, Shadow's relocation rule rewrites them
+   together into the consumer-private namespace. (See §5.7.)
 
 3. **Annotation scanning.** `processAnnotations` walks the bundled library JARs alongside
    the project's compiled classes, picking up `@Mixin` classes, their target lists, any
@@ -518,16 +553,19 @@ When `library` is active for a *consumer* project:
 End-state guarantees:
 
 - **Public-name compile, private-name ship.** Consumer source code references the
-  library by its public package name (`me.roundaround.roundalib.…`); the shipped JAR
-  contains the library only at the relocated namespace (`{groupId}.{modId}.roundalib.…`).
+  library by its public package name (`{libPackagePrefix}.…`); the shipped JAR
+  contains the library only at the relocated namespace
+  (`{groupId}.{modId}.{libId}.…`).
 - **Per-consumer privacy.** No two mods that bundle different versions of the library
   collide in a shared JVM — each consumer ships its own privately-namespaced copy.
 - **Build-time host introspection.** Library code reads consumer mod identity from a
   generated, relocation-friendly contract class — without source-set wiring or
   string-template substitution at extraction time.
 - **Loader invisibility.** The library is not a mod from the loader's perspective —
-  there is no second `fabric.mod.json`, no second `mods.toml`, and no second mod entry
-  in the user's mod list.
+  there is no second mod manifest (FMJ for Fabric, `META-INF/neoforge.mods.toml` for
+  NeoForge), and no second mod entry in the user's mod list. The library-FMJ
+  exclusion check matches by manifest filename inside any JAR resolved on the
+  bundle configuration, not by literal name.
 
 A re-implementation must reproduce these properties.
 
@@ -637,12 +675,15 @@ up-to-date checks:
   `""`; others carry `Util.toUpperSnakeCase` of their name. `toString()` returns `id`.
 - **`generateBundleInfo`** — registered only when the library is active. Writes the
   library's build-time consumer-info contract class (see §5.4 step 2) at
-  `me.roundaround.roundalib.gen.BundleInfo`. Its fields restate the consumer mod
-  identity values (`MOD_ID`, `GROUP_ID`, `VERSION`, `MINECRAFT_VERSION`,
-  `FULL_VERSION`) so that library code can read them at runtime. The library ships
-  its own stub of this class with library-relevant defaults so it remains compilable
-  and runnable standalone; the plugin configures Shadow to exclude that stub from the
-  bundled JAR so the generated version is the only one shipped (see §5.9).
+  `{libPackagePrefix}.gen.BundleInfo` (e.g. `me.roundaround.roundalib.gen.BundleInfo`,
+  `me.roundaround.trove.gen.BundleInfo`) into
+  `{buildDir}/generated/sources/java/{libGroup-as-path}/{libId}/gen/BundleInfo.java`.
+  Its fields restate the consumer mod identity values (`MOD_ID`, `GROUP_ID`, `VERSION`,
+  `MINECRAFT_VERSION`, `FULL_VERSION`) so that library code can read them at runtime.
+  The library ships its own stub of this class with library-relevant defaults so it
+  remains compilable and runnable standalone; the plugin configures Shadow to exclude
+  that stub from the bundled JAR so the generated version is the only one shipped
+  (see §5.9).
 
 Both tasks declare `@OutputDirectory` of `{buildDir}/generated/sources/java/`. The
 configurator wires the directory into the main source set lazily:
@@ -688,24 +729,26 @@ re-implementation may want to make this configurable.
 
 Required only when the consumer project bundles the library. The standard `jar` task is
 **disabled**, replaced by a relocating shadow-jar task that consumes the
-`roundalibBundle` configuration and:
+`{libId}Bundle` configuration and:
 
 - **Includes** every library JAR's `.class` files and non-excluded resources.
-- **Relocates** `me.roundaround.roundalib.*` → `{groupId}.{modId}.roundalib.*` in
-  `.class` files. This catches both the library's own classes and the plugin-generated
+- **Relocates** `{libPackagePrefix}.*` → `{groupId}.{modId}.{libId}.*` in `.class`
+  files. This catches both the library's own classes and the plugin-generated
   `BundleInfo` class in the consumer's source set.
-- **Rewrites resource paths** at copy time: any entry under `assets/roundalib/` is
+- **Rewrites resource paths** at copy time: any entry under `assets/{libId}/` is
   emitted under `assets/{modId}/` instead.
 - **Excludes** files that `populateModResources` already handled, or that would
   otherwise duplicate / conflict with consumer-canonical files:
-  - `assets/roundalib/lang/**` — entries are merged into the consumer's lang files at
+  - `assets/{libId}/lang/**` — entries are merged into the consumer's lang files at
     `populateModResources` time.
   - Library `*.mixins.json` files — renamed copies with rewritten `package` fields are
     emitted by `populateModResources`.
-  - Library `fabric.mod.json` — the consumer's FMJ is canonical; the library is not a
-    separately-loaded mod.
+  - Library mod manifests inside any bundled JAR (`fabric.mod.json` for Fabric,
+    `META-INF/neoforge.mods.toml` for NeoForge — the exclusion check matches by
+    manifest filename, not by the library's literal name) — the consumer's manifest
+    is canonical; the library is not a separately-loaded mod.
   - The library's stub `BundleInfo.class` — the plugin-generated version is canonical.
-- **Rewrites text content** of any remaining `*.mixins.json` and `fabric.mod.json`
+- **Rewrites text content** of any remaining `*.mixins.json` and mod-manifest
   resource entries to apply the same package-name relocation that Shadow applies to
   `.class` files. The shading plugin only rewrites bytecode; text resources are
   rewritten by a `doLast` step that opens the assembled JAR as a zip filesystem.
@@ -1214,4 +1257,17 @@ re-shaped freely in a port.
   unlock.
 - Multi-loader (common + loader-specific) project support.
 - Optional integration with cross-loader mod libraries.
+- **First-class NeoForge support.** Today the loader catalog
+  (`me.roundaround.allay.runs.LoaderProfile`) only carries Fabric, and several spec
+  sections defer to Fabric-specific names (mod manifest filename, mixin discovery
+  conventions, the `loom:injected_interfaces` custom key). Landing NeoForge requires:
+  (a) NeoForge's mod-manifest format (`META-INF/neoforge.mods.toml`) recognized by
+  `populateModResources` and excluded from the bundled-library Shadow output;
+  (b) NeoForge's main-class catalog entries for `runClient` / `runServer`;
+  (c) NeoForge's mixin-config discovery convention (NeoForge ships mixins via
+  `mixinConfigs` in `neoforge.mods.toml`, not a top-level `mixins` array);
+  (d) NeoForge's interface-injection mechanism (or acknowledgment that
+  `updateInterfaceInjections` is Fabric-only). A library with `library.perLoader=true`
+  is the first downstream consumer that needs this — Trove ships
+  `trove-fabric-{module}` and `trove-neoforge-{module}` as parallel axes.
 
