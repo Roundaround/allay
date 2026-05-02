@@ -50,15 +50,15 @@ Goal: the plugin applies cleanly, registers extensions and tasks, and reads prop
 
 Goal: every DSL element from the spec exists and is wired to a backing model — even if downstream features still no-op.
 
-- [ ] `allay { }` extension and `ExtensionsConfigurator`.
-- [ ] `library { version, local, modules }` (§4.1) with `LibModule` enum + `expandIds` transitive expansion.
-- [ ] `constants { setEnabled, put, putAll, clear }` accepting only the supported primitive types (§4.2).
-- [ ] `variants { create(vararg), clear }` with `BASE`/empty filter (§4.3).
-- [ ] `annotations { entrypoints, mixins, injectedInterfaces }` parent/child enable propagation rules (§4.4).
-- [ ] `configureForLibrary()` flag (§4.5).
-- [ ] `modrinth { projectId, dependencies { required/optional/incompatible/embedded } }` (§4.6).
-- [ ] `curseforge { projectId, dependencies { … } }` (§4.7).
-- [ ] `release { descriptionFile, changelogFile, versionType, gameVersions, loaders, sourcesJar }` with default-derivation rules (§4.8).
+- [x] `allay { }` extension and `ExtensionsConfigurator`. (`AllayExtension` constructs sub-blocks via `ObjectFactory.newInstance`; `ExtensionsConfigurator` registers it.)
+- [x] `library { version, local, modules }` (§4.1) with `LibModule` enum + `expandIds` transitive expansion. (Starts with CORE/GUI; Phase 11 will extend the enum.)
+- [x] `constants { setEnabled, put, putAll, clear }` accepting only the supported primitive types (§4.2). (Type validation + null/blank rejection at `put` time.)
+- [x] `variants { create(vararg), clear }` with `BASE`/empty filter (§4.3). (Case-sensitive; declaration order preserved.)
+- [x] `annotations { entrypoints, mixins, injectedInterfaces }` parent/child enable propagation rules (§4.4). (Bidirectional: parent → children disables effective state, all-children-off → parent effective off.)
+- [x] `configureForLibrary()` flag (§4.5). (Plain boolean on `AllayExtension`.)
+- [x] `modrinth { projectId, dependencies { required/optional/incompatible/embedded } }` (§4.6). (`PlatformDependencies<String>` shared with CurseForge.)
+- [x] `curseforge { projectId, dependencies { … } }` (§4.7). (`PlatformDependencies<Integer>`.)
+- [x] `release { descriptionFile, changelogFile, versionType, gameVersions, loaders, sourcesJar }` with default-derivation rules (§4.8). (Property surface only — defaults that need project state defer to Phase 14/15.)
 
 ## Phase 4 — Compilation, repositories, dependencies (§5.1–§5.3)
 
