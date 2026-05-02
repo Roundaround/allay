@@ -5,6 +5,7 @@ import me.roundaround.allay.config.Configurator;
 import me.roundaround.allay.config.CorePluginsConfigurator;
 import me.roundaround.allay.config.ExtensionsConfigurator;
 import me.roundaround.allay.config.GameArtifactConfigurator;
+import me.roundaround.allay.config.RunConfigConfigurator;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 
@@ -23,7 +24,8 @@ public class AllayPlugin implements Plugin<Project> {
                 new CorePluginsConfigurator(properties),
                 new ExtensionsConfigurator(),
                 new CompilationConfigurator(properties),
-                new GameArtifactConfigurator(properties)
+                new GameArtifactConfigurator(properties),
+                new RunConfigConfigurator(properties)
         );
         for (Configurator configurator : configurators) {
             configurator.apply(project);
