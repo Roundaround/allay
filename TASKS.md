@@ -37,14 +37,14 @@ Goal: the `api`-classifier JAR consumer code compiles against. Ship-blocking bec
 
 Goal: the plugin applies cleanly, registers extensions and tasks, and reads properties — without touching the filesystem at configuration time.
 
-- [ ] `AllayPlugin.apply(Project)`:
-  - Logs Allay's own version at lifecycle level (§2.1).
-  - Logs resolved RoundaLib version after evaluation (or `(None)`).
-  - Applies `java-library`, the shading plugin; applies `maven-publish` only when Maven creds are set.
-- [ ] `Configurator` interface; sequential application of the configurator list (§2.2).
-- [ ] Required-property validation with a clear failure message: `group_id`, `mod_id`, `mod_version`, `minecraft_version`, `loader_version` (§3.1).
-- [ ] Optional-property reader with documented defaults (§3.2).
-- [ ] **Test:** an empty consumer with the five required props applies the plugin successfully under `--configuration-cache` (no cache-store warnings, no config-time I/O).
+- [x] `AllayPlugin.apply(Project)`:
+  - Logs Allay's own version at lifecycle level (§2.1). (Reads `/me/roundaround/allay/version.properties`, stamped by `processResources`.)
+  - Logs resolved RoundaLib version after evaluation (or `(None)`). (Currently always `(None)` — Phase 3 will fill in the real value once the DSL exists.)
+  - Applies `java-library`, the shading plugin; applies `maven-publish` only when Maven creds are set. (`java-library` always, `maven-publish` conditional. **Shading plugin deferred to Phase 11**: pulling `com.gradleup.shadow` in before any phase actually shades would bloat consumer classpaths for nothing.)
+- [x] `Configurator` interface; sequential application of the configurator list (§2.2). (`me.roundaround.allay.config.Configurator`, `CorePluginsConfigurator` is the only implementation so far.)
+- [x] Required-property validation with a clear failure message: `group_id`, `mod_id`, `mod_version`, `minecraft_version`, `loader_version` (§3.1). (`AllayProperties.validateRequired()` collects every missing key into one message.)
+- [x] Optional-property reader with documented defaults (§3.2). (`AllayProperties` exposes `Provider<T>` for every key with `.orElse(default)` baked in.)
+- [x] **Test:** an empty consumer with the five required props applies the plugin successfully under `--configuration-cache` (no cache-store warnings, no config-time I/O). (Functional suite covers happy path, cache reuse, and missing-property failure listing every key.)
 
 ## Phase 3 — DSL extension surface (§4)
 
