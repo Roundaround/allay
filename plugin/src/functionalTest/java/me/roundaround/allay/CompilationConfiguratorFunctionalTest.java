@@ -48,6 +48,9 @@ class CompilationConfiguratorFunctionalTest {
         assertTrue(testCompileOnly.contains("org.jetbrains:annotations"));
         assertTrue(testCompileOnly.contains("me.roundaround:allay:"));
 
+        assertTrue(implementation.contains("net.fabricmc:fabric-loader:0.16.0"),
+                "fabric-loader is unconditionally on implementation (it's the launcher entry point)");
+
         assertFalse(implementation.contains("net.fabricmc.fabric-api"));
         assertFalse(implementation.contains("com.terraformersmc:modmenu"));
         assertFalse(implementation.contains("com.ptsmods:devlogin"));
@@ -115,6 +118,8 @@ class CompilationConfiguratorFunctionalTest {
 
         String repos = run("printRepos").getOutput();
         assertTrue(repos.contains("REPO: RoundaroundMaven"), "Roundaround repo always present: " + repos);
+        assertTrue(repos.contains("REPO: FabricMC"),
+                "FabricMC repo always present (fabric-loader is unconditional): " + repos);
         assertFalse(repos.contains("REPO: ModMenu"), "ModMenu repo absent when mod_menu_version unset: " + repos);
 
         // Now flip mod_menu_version on and verify ModMenu repo appears.

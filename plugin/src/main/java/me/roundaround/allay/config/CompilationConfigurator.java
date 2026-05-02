@@ -91,6 +91,15 @@ public final class CompilationConfigurator implements Configurator {
             repo.setUrl(Constants.Repositories.ROUNDAROUND_URL);
         });
 
+        // FabricMC's repo always added — fabric-loader is the entry-point launcher and is
+        // required to actually run the consumer mod, regardless of whether fabric-api is in
+        // use. Going beyond what SPEC §5.2 lists, but the spec lists fabric-loader as a
+        // mandatory implementation dep (§5.3) which would otherwise be unresolvable.
+        repositories.maven(repo -> {
+            repo.setName(Constants.Repositories.FABRIC_NAME);
+            repo.setUrl(Constants.Repositories.FABRIC_URL);
+        });
+
         if (properties.modMenuVersion.isPresent()) {
             repositories.maven(repo -> {
                 repo.setName(Constants.Repositories.MOD_MENU_NAME);
@@ -137,6 +146,11 @@ public final class CompilationConfigurator implements Configurator {
 
     private void addConditionalDependencies(Project project) {
         DependencyHandler dependencies = project.getDependencies();
+
+        // fabric-loader is always added — it's the launcher entry point and required by
+        // anything that consumer mods actually do at runtime (SPEC §5.3).
+        dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
+                Constants.fabricLoaderCoordinates(properties.loaderVersion.get()));
 
         if (properties.initLoaderTesting.get()) {
             dependencies.add(JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME,

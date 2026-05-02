@@ -41,6 +41,9 @@ public final class Constants {
         public static final String MOD_MENU_NAME = "ModMenu";
         public static final String MOD_MENU_URL = "https://maven.terraformersmc.com/releases/";
 
+        public static final String FABRIC_NAME = "FabricMC";
+        public static final String FABRIC_URL = "https://maven.fabricmc.net/";
+
         private Repositories() {
         }
     }
@@ -91,6 +94,10 @@ public final class Constants {
 
     public static String fabricLoaderJUnitCoordinates(String version) {
         return "net.fabricmc:fabric-loader-junit:" + version;
+    }
+
+    public static String fabricLoaderCoordinates(String version) {
+        return "net.fabricmc:fabric-loader:" + version;
     }
 
     private Constants() {
