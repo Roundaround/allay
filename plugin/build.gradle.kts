@@ -35,6 +35,27 @@ gradlePlugin {
     }
 }
 
+val apiSourceSet = sourceSets.create("api")
+
+val apiJar by tasks.registering(Jar::class) {
+    archiveClassifier.set("api")
+    from(apiSourceSet.output)
+}
+
+val apiSourcesJar by tasks.registering(Jar::class) {
+    archiveClassifier.set("api-sources")
+    from(apiSourceSet.allJava)
+}
+
+tasks.named("assemble") {
+    dependsOn(apiJar, apiSourcesJar)
+}
+
+dependencies {
+    "compileOnly"(apiSourceSet.output)
+    "testImplementation"(apiSourceSet.output)
+}
+
 val functionalTestSourceSet = sourceSets.create("functionalTest")
 
 configurations["functionalTestImplementation"].extendsFrom(configurations["testImplementation"])
@@ -60,6 +81,8 @@ publishing {
     publications.withType<MavenPublication>().configureEach {
         if (name == "pluginMaven") {
             artifactId = "allay"
+            artifact(apiJar)
+            artifact(apiSourcesJar)
         }
     }
 }
