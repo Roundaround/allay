@@ -6,6 +6,10 @@ plugins {
 group = "me.roundaround"
 version = providers.gradleProperty("allay_version").get()
 
+base {
+    archivesName.set("allay")
+}
+
 java {
     toolchain {
         languageVersion.set(JavaLanguageVersion.of(17))
@@ -50,4 +54,12 @@ tasks.named<Task>("check") {
 
 tasks.named<Test>("test") {
     useJUnitPlatform()
+}
+
+publishing {
+    publications.withType<MavenPublication>().configureEach {
+        if (name == "pluginMaven") {
+            artifactId = "allay"
+        }
+    }
 }
