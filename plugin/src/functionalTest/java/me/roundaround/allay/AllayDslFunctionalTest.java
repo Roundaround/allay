@@ -28,17 +28,20 @@ class AllayDslFunctionalTest {
         writeSettings();
         writeGradleProperties();
         write(new File(projectDir, "build.gradle.kts"), """
-                import me.roundaround.allay.dsl.LibModule
-
                 plugins {
                     id("me.roundaround.allay")
                 }
 
                 allay {
                     library {
+                        coordinates = "me.roundaround:roundalib"
                         version = "1.0.0"
                         local = true
-                        modules.set(setOf(LibModule.CORE, LibModule.GUI))
+                        perLoader = false
+                        modules.set(setOf("core", "gui"))
+                        moduleDependencies.set(mapOf(
+                            "config-gui" to setOf("config", "gui")
+                        ))
                     }
 
                     constants {

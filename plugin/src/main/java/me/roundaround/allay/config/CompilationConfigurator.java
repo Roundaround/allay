@@ -4,8 +4,9 @@ import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayVersion;
 import me.roundaround.allay.Constants;
 import me.roundaround.allay.dsl.AllayExtension;
-import me.roundaround.allay.dsl.LibModule;
 import me.roundaround.allay.dsl.LibraryExtension;
+import me.roundaround.allay.dsl.LibraryIdentity;
+import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.artifacts.dsl.RepositoryHandler;
@@ -14,7 +15,7 @@ import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.tasks.compile.JavaCompile;
 
-import java.util.Set;
+import java.util.List;
 
 /**
  * Wires project group/version/archives-name, Java compile defaults, the
@@ -126,15 +127,21 @@ public final class CompilationConfigurator implements Configurator {
             return;
         }
 
-        Set<String> libraryArtifactIds = useForLib
-                ? LibModule.expandIds(library.getModules().get())
-                : Set.of();
+        // Library identity is parameterized — group can differ from Constants.GROUP if the
+        // library's coordinates point elsewhere. resolvedArtifactIds folds in the perLoader
+        // axis and the transitive module-dependency expansion.
+        LibraryIdentity libIdentity = useForLib ? library.getIdentity() : null;
+        List<String> libraryArtifactIds = useForLib
+                ? library.resolvedArtifactIds(LoaderProfile.FABRIC.id())
+                : List.of();
 
         project.getRepositories().exclusiveContent(def -> {
             def.forRepository(project.getRepositories()::mavenLocal);
             def.filter(content -> {
-                for (String id : libraryArtifactIds) {
-                    content.includeModule(Constants.GROUP, id);
+                if (libIdentity != null) {
+                    for (String id : libraryArtifactIds) {
+                        content.includeModule(libIdentity.group(), id);
+                    }
                 }
                 if (useForPlugin) {
                     content.includeModule(Constants.GROUP, Constants.ARTIFACT);
