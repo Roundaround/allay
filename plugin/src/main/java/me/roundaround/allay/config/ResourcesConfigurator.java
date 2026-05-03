@@ -48,10 +48,14 @@ public final class ResourcesConfigurator implements Configurator {
                             .getByType(JavaPluginExtension.class)
                             .getSourceSets()
                             .getByName(SourceSet.MAIN_SOURCE_SET_NAME);
-                    // Pick the first existing project resources dir as the source root.
-                    // Most projects only have one (src/main/resources); multi-source-dir
+                    // Pick the first project resources dir THAT EXISTS as the source root.
+                    // The Java plugin's default src/main/resources may not exist on disk
+                    // in fresh / barebones projects; setting the property to a missing
+                    // path makes Gradle's @InputDirectory check fail. Multi-source-dir
                     // projects can expand this later.
-                    main.getResources().getSrcDirs().stream().findFirst()
+                    main.getResources().getSrcDirs().stream()
+                            .filter(java.io.File::isDirectory)
+                            .findFirst()
                             .ifPresent(dir -> task.getProjectResourcesDir().set(dir));
 
                     task.getGroupId().set(properties.groupId);

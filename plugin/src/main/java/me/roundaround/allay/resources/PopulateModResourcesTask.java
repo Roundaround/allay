@@ -14,7 +14,6 @@ import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
-import org.gradle.api.tasks.SkipWhenEmpty;
 import org.gradle.api.tasks.TaskAction;
 
 import java.io.IOException;
@@ -50,7 +49,6 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     public abstract RegularFileProperty getScanResultFile();
 
     @InputDirectory
-    @SkipWhenEmpty
     @PathSensitive(PathSensitivity.RELATIVE)
     @Optional
     public abstract DirectoryProperty getProjectResourcesDir();
@@ -183,15 +181,16 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     }
 
     /**
-     * Construct the patcher per active loader. Currently only Fabric is
-     * implemented; the other slots will be filled when their patchers land.
+     * Construct the patcher per active loader. Fabric, NeoForge, and
+     * Forge are wired; Quilt's patcher is the remaining stretch
+     * implementation.
      */
     private static ManifestPatcher patcherFor(String loaderId) {
         return switch (loaderId) {
             case "fabric" -> new FabricManifestPatcher();
-            // case "neoforge" -> new NeoForgeManifestPatcher();
-            // case "forge" -> new ForgeManifestPatcher();
-            // case "quilt" -> new QuiltManifestPatcher();
+            case "neoforge" -> new TomlManifestPatcher("neoforge");
+            case "forge" -> new TomlManifestPatcher("forge");
+            // case "quilt" -> new QuiltManifestPatcher();   // stretch
             default -> null;
         };
     }

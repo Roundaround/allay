@@ -78,6 +78,64 @@ class ResourcesConfiguratorFunctionalTest {
                 "processResources depends on populateModResources: " + out);
     }
 
+    @Test
+    void neoforgeLoaderResolvesToTomlPatcher() throws IOException {
+        // Override populateModResources to skip its compileJava-tied dependencies
+        // and feed it a stub scan result + a temporary resources directory so we
+        // can run it directly without going through the network-dependent chain.
+        writeNeoforgeBuild();
+        run("populateModResources");
+
+        // The TOML manifest should land at build/allay/resources/META-INF/neoforge.mods.toml.
+        File manifest = new File(projectDir,
+                "build/allay/resources/META-INF/neoforge.mods.toml");
+        assertTrue(manifest.exists(), "NeoForge manifest produced at expected path");
+
+        String content = java.nio.file.Files.readString(manifest.toPath());
+        assertTrue(content.contains("modLoader = \"javafml\""),
+                "Top-level modLoader filled: " + content);
+        assertTrue(content.contains("[[mods]]"), "[[mods]] section present: " + content);
+        assertTrue(content.contains("modId = \"testmod\""),
+                "${modId} expanded to consumer's modId: " + content);
+        assertTrue(content.contains("[[dependencies.testmod]]"),
+                "[[dependencies.testmod]] table emitted: " + content);
+        assertTrue(content.contains("modId = \"neoforge\""),
+                "NeoForge dependency entry present: " + content);
+        assertTrue(content.contains("modId = \"minecraft\""),
+                "Minecraft dependency entry present: " + content);
+    }
+
+    private void writeNeoforgeBuild() throws IOException {
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-resources-neoforge-test\"\n");
+        // Stub scan-result file the task will consume in lieu of processAnnotations'.
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
+
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                // Bypass the processAnnotations dep so we can run populateModResources
+                // without triggering the compileJava → game-jar chain.
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=21.0.0
+                loader=neoforge
+                """);
+    }
+
     private BuildResult run(String... args) {
         return GradleRunner.create()
                 .forwardOutput()
