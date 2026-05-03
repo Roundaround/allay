@@ -23,6 +23,8 @@ repositories {
 
 dependencies {
     implementation(libs.gson)
+    implementation(libs.asm)
+    implementation(libs.asm.tree)
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
