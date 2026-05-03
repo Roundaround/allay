@@ -153,8 +153,8 @@ The scanner output is loader-agnostic — `ScanResult` records entrypoint refs, 
 
 Reads `out.json` from Phase 8 and produces the merged resources Shadow/processResources will consume. The lang and mixin config steps are loader-agnostic; the **mod manifest patching** step dispatches per-loader.
 
-- [ ] Lang merging (loader-agnostic): per-language sort by key, `${modId}` template expansion, output `assets/{modId}/lang/{lang}.json`.
-- [ ] **Mod manifest patching** — dispatch on active `LoaderProfile.modManifestPath()`:
+- [x] Lang merging (loader-agnostic): per-language sort by key, `${modId}` template expansion, output `assets/{modId}/lang/{lang}.json`. (`LangFileMerger` with 10 unit tests.)
+- [~] **Mod manifest patching** — dispatch on active `LoaderProfile.modManifestPath()`:
 
   | Loader | Manifest path | Format | Library |
   |---|---|---|---|
@@ -163,7 +163,7 @@ Reads `out.json` from Phase 8 and produces the merged resources Shadow/processRe
   | Forge | `META-INF/mods.toml` | TOML | same as NeoForge |
   | Quilt (stretch) | `quilt.mod.json` | JSON | Gson |
 
-  Per-loader `ManifestPatcher` interface with implementations: `FabricManifestPatcher`, `NeoForgeManifestPatcher`, `ForgeManifestPatcher`, optional `QuiltManifestPatcher`. Common contract:
+  Per-loader `ManifestPatcher` interface (✅ landed) with implementations: `FabricManifestPatcher` (✅ landed, 12 unit tests), `NeoForgeManifestPatcher` (TODO), `ForgeManifestPatcher` (TODO), optional `QuiltManifestPatcher` (TODO — stretch). When the active loader has no patcher yet, `populateModResources` logs a one-time warning and skips ONLY the manifest step — lang merge + mixin config gen still run so disabled-patcher subprojects keep partial Allay value. Common contract:
   - **Entrypoints.** Fabric/Quilt: merged into the existing `entrypoints` map; types sorted in deterministic order (`main, client, server, preLaunch, modmenu, then any unknown types alphabetically`). NeoForge/Forge: translate Allay's loader-agnostic entrypoint refs into per-loader `@Mod` registration (the auto-registration mapping is loader-specific and TBD when those loaders are wired against real consumers — likely emits to `[[mods]] modId/version` plus event-bus subscriber metadata).
   - **Mixin configs.** Fabric/Quilt: one entry per discovered package, added to top-level `mixins` array (sorted). NeoForge/Forge: one `[[mixins]] config` entry per discovered package.
   - **Resolved injected interfaces** → per-loader interface-injection key:
@@ -174,12 +174,12 @@ Reads `out.json` from Phase 8 and produces the merged resources Shadow/processRe
   - **Game-version dependency.** Fabric/Quilt: `depends.minecraft = {gameVersion with patch → *}`. NeoForge/Forge: equivalent `[[dependencies]]` entry pinning `minecraft` to the same wildcard.
   - **Loader-API dependency.** Fabric: `depends.fabric-api = *` when `fabric_version` set. NeoForge/Forge: implicit (loader artifact provides API). Quilt: `depends.quilt_loader` plus optional `quilt_standard_libraries` when `qsl_version` set.
   - **Top-level defaults.** Fill missing per-loader top-level keys (`schemaVersion`, `id`, `version`, `icon`, `environment` — or per-loader equivalents); expand `${modId}` / `${version}` tokens.
-- [ ] Mixin config generation per package containing a mixin (path-segment-named `mixin`) — **loader-agnostic** (SpongePowered Mixin is universal):
-  - Read existing config if present; otherwise stub with `required: true`, `minVersion: "0.8"`.
-  - Bucket discovered mixins by environment, sort class names; key order `mixins → client → server → other (alpha)`.
+- [x] Mixin config generation per package containing a mixin (path-segment-named `mixin`) — **loader-agnostic** (SpongePowered Mixin is universal). (`MixinConfigGenerator` with 10 unit tests.)
+  - Reads existing config if present (preserves user-set top-level keys like `compatibilityLevel`); otherwise stub with `required: true`, `minVersion: "0.8"`.
+  - Buckets discovered mixins by environment, sorts class names alphabetically; canonical key order `mixins → client → server → other (alpha)`.
   - Only the *reference* to the config from the manifest differs by loader — handled in the manifest patching step above.
-- [ ] `populateModResources` task: `@OutputDirectory` `{buildDir}/allay/resources/`. Wired into `processResources` with INCLUDE duplicate strategy. The output mod-manifest filename matches the active loader's manifest path.
-- [ ] Disabled when `configureForLibrary()` is set.
+- [x] `populateModResources` task: `@OutputDirectory` `{buildDir}/allay/resources/`. Wired into `processResources` with INCLUDE duplicate strategy. The output mod-manifest filename matches the active loader's manifest path.
+- [x] Disabled when `configureForLibrary()` is set.
 
 ## Phase 10 — Variant builds (§5.10)
 
