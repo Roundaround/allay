@@ -57,10 +57,10 @@ Goal: the plugin applies cleanly, registers extensions and tasks, and reads prop
 - [x] `Configurator` interface; sequential application of the configurator list (§2.2). (`me.roundaround.allay.config.Configurator`, `CorePluginsConfigurator` is the only implementation so far.)
 - [x] Required-property validation with a clear failure message: `group_id`, `mod_id`, `mod_version`, `minecraft_version`, `loader_version` (§3.1). (`AllayProperties.validateRequired()` collects every missing key into one message.)
 - [x] Optional-property reader with documented defaults (§3.2). (`AllayProperties` exposes `Provider<T>` for every key with `.orElse(default)` baked in.)
-- [ ] `loader` property resolves to an active `LoaderProfile` at apply time. Default `"fabric"`. Unknown loader id fails with a clear "loader must be one of {fabric|neoforge|forge|quilt}" message. The resolved `LoaderProfile` is passed into every configurator that needs to dispatch on loader (Compilation, RunConfig, GameArtifact library lookup).
-- [ ] `allay_disabled` property gates the entire chain. When `true`, plugin applies `java-library` only + logs a clear "Allay disabled for this project" lifecycle line + skips required-property validation + skips every configurator. Use case: a NeoForge subproject that hasn't been updated to match the parent project's `minecraft_version`.
+- [x] `loader` property resolves to an active `LoaderProfile` at apply time. Default `"fabric"`. Unknown loader id fails with a clear "loader must be one of {fabric|neoforge|forge|quilt}" message. The resolved `LoaderProfile` is passed into Compilation + RunConfig configurators (GameArtifact stays loader-agnostic per Mojang's loader-independent artifact pipeline).
+- [x] `allay_disabled` property gates the entire chain. When `true`, plugin applies `java-library` only + logs a clear "Allay disabled for this project" lifecycle line + skips required-property validation + skips every configurator.
 - [x] **Test:** an empty consumer with the five required props applies the plugin successfully under `--configuration-cache` (no cache-store warnings, no config-time I/O). (Functional suite covers happy path, cache reuse, and missing-property failure listing every key.)
-- [ ] **Test:** a multi-loader sample build (`fabric/` + `neoforge/` + `forge/` subprojects) where `neoforge/` and `forge/` set `allay_disabled=true` builds the `fabric/` subproject cleanly under `--configuration-cache` without dragging the disabled subprojects into resolution failures.
+- [~] **Test:** a multi-loader sample build (`fabric/` + `neoforge/` + `forge/` subprojects) where `neoforge/` and `forge/` set `allay_disabled=true` builds the `fabric/` subproject cleanly under `--configuration-cache` without dragging the disabled subprojects into resolution failures. (Single-project disabled-state test covers the gate behavior; a true multi-subproject end-to-end test is a follow-up that pairs naturally with the example consumer suite in Phase 19.)
 
 ## Phase 3 — DSL extension surface (§4)
 
@@ -83,20 +83,20 @@ Goal: every DSL element from the spec exists and is wired to a backing model —
   - Archive base name `= mod_id`.
   - All `JavaCompile` tasks: encoding UTF-8, `--release` from `java_version` (default 25). (Uses `tasks.withType(...).configureEach` for lazy/cache-safe wiring; predecessor used eager `forEach`.)
   - `withSourcesJar()`.
-- [~] Repositories registered in `afterEvaluate` (§5.2):
+- [x] Repositories registered in `afterEvaluate` (§5.2):
   - Shared mod-author repo (always). (`https://maven.rnda.dev/releases/`)
-  - **Active loader's official Maven (always; URL from `LoaderProfile`).** Fabric → FabricMC; NeoForge → NeoForged; Forge → MinecraftForge; Quilt → QuiltMC. Originally landed Fabric-only and unconditional; per-loader dispatch tracked in the multi-loader rework (Tasks #41–#42).
+  - **Active loader's official Maven (always; URL from `LoaderProfile`).** Fabric → FabricMC; NeoForge → NeoForged; Forge → MinecraftForge; Quilt → QuiltMC.
   - ModMenu repo when `mod_menu_version` set AND `loader=fabric|quilt`. (`https://maven.terraformersmc.com/releases/`)
   - Maven Local with **exclusive content filter** (library group when `library.local`; plugin group when `allay_plugin_maven_local`). (Single combined filter covers both cases.)
 - [x] Always-on dependencies: JetBrains annotations + plugin API jar on `compileOnly`/`testCompileOnly` (§5.3). (Plugin api version respects `allay_plugin_snapshot` × `allay_plugin_maven_local` matrix.)
-- [~] **Per-loader launcher dep** on `implementation` (always). Coordinate from `LoaderProfile.launcherCoordinate()`: `net.fabricmc:fabric-loader`, `net.neoforged:neoforge`, `net.minecraftforge:forge`, `org.quiltmc:quilt-loader` (stretch). Originally Fabric-hardcoded; per-loader dispatch tracked in multi-loader rework.
-- [~] Conditional dependencies (loader-scoped — only consulted on the loaders that have an analogous concept):
-  - Loader JUnit harness (`init_loader_testing`): `fabric-loader-junit` for `loader=fabric`. NeoForge/Forge/Quilt TBD per-loader harness.
+- [x] **Per-loader launcher dep** on `implementation` (always). Coordinate from `LoaderProfile.launcherCoordinate()`: `net.fabricmc:fabric-loader`, `net.neoforged:neoforge`, `net.minecraftforge:forge`, `org.quiltmc:quilt-loader` (stretch).
+- [x] Conditional dependencies (loader-scoped — only consulted on the loaders that have an analogous concept):
+  - Loader JUnit harness (`init_loader_testing`): `fabric-loader-junit` for `loader=fabric`. NeoForge/Forge/Quilt TBD per-loader harness — properties are honored, deps not yet wired.
   - Fabric API (`fabric_version`, `+`-aware): `loader=fabric|quilt` only.
   - ModMenu (`mod_menu_version`, compileOnly toggle): `loader=fabric|quilt` only.
   - DevLogin (`dev_login_version`): `loader=fabric|quilt` only.
-  - QSL (`qsl_version`): `loader=quilt` only (stretch).
-- [x] **Test:** `./gradlew dependencies` shows the right configurations populated for a sample consumer. (5-case functional suite: minimum config, all optionals, mod_menu_compile_only override, +-prefixed fabric_version pass-through, repo presence via inline printRepos task. Per-loader matrix extension lands with Task #42.)
+  - QSL (`qsl_version`): `loader=quilt` only — placeholder coordinate (`org.quiltmc:qsl`) until verified against a real Quilt consumer.
+- [x] **Test:** `./gradlew dependencies` shows the right configurations populated for a sample consumer. (8-case functional suite: minimum config, all optionals, mod_menu_compile_only override, +-prefixed fabric_version pass-through, per-loader launcher swap for neoforge / forge / quilt, unknown loader rejection, repo dispatch via inline printRepos task.)
 
 ## Phase 5 — Game artifact resolution (§5.15)
 
@@ -117,14 +117,14 @@ Goal: replace the upstream toolchain. Every download is its own task with hash-v
 
 ## Phase 6 — Run configuration generation (§5.16)
 
-- [~] Loader catalog (loader name → main class per side; e.g. `KnotClient`/`KnotServer` for Fabric). (`me.roundaround.allay.runs.LoaderProfile` enum. **Fabric verified.** NEOFORGE / FORGE / QUILT entries land with Tasks #41–#42 carrying main class + repo + launcher coordinate + manifest filename + dev JVM arg as fields; main classes for non-Fabric are aspirational placeholders that need real-consumer verification before `runClient`/`runServer` work for those loaders.)
+- [~] Loader catalog (loader name → main class per side; e.g. `KnotClient`/`KnotServer` for Fabric). (`me.roundaround.allay.runs.LoaderProfile` enum carries FABRIC + NEOFORGE + FORGE + QUILT entries with main class + repo + launcher coordinate + manifest filename + dev JVM arg as fields. **Fabric verified end-to-end.** NEOFORGE/FORGE/QUILT main classes are aspirational placeholders — `LoaderProfile.runConfigVerified()` returns false for them and `RunConfigConfigurator` emits a clear warning at config time. Real-consumer verification is the remaining piece.)
 - [ ] `generateRunConfigs` produces:
   - IntelliJ XML at `.idea/runConfigurations/{name}.xml` when `.idea/` present (merge, don't clobber edits).
   - Eclipse `.eclipse/launches/{name}.launch` when `.project` present.
   - VS Code entries appended to `.vscode/launch.json` when `.vscode/` present.
   - **Deferred**. The canonical JavaExec form below works in any environment regardless of IDE detection; IDE writers are an ergonomics improvement that can land incrementally.
 - [x] `runClient`, `runServer` `JavaExec` tasks always present (canonical form), depending on `assemble`, `fetchAssets`, `extractNatives`.
-- [~] Per-config payload: classpath (game JAR + libs + loader libs + main outputs + include-jar mods), JVM args (`-Xmx2G`, `-Djava.library.path`, mixin bootstrap, **active loader's dev marker** — `-Dfabric.development=true` for Fabric, `-Dquilt.development=true` for Quilt, FML markers for NeoForge/Forge TBD), program args (game dir, asset index, assets root, version name/type, plus FML launch-target args for NeoForge/Forge), working dir `{projectDir}/run/`. (Native lib path uses a named `CommandLineArgumentProvider` so it serializes cleanly into the configuration cache. assetIndex is set to `minecraft_version` as an approximation; reading actual `assetIndex.id` from version metadata at task time is a follow-up. Loader-specific JVM/program args still hardcoded Fabric — per-loader dispatch lands with Task #42; NeoForge/Forge specifics are deferred until real-consumer verification.)
+- [~] Per-config payload: classpath (game JAR + libs + loader libs + main outputs + include-jar mods), JVM args (`-Xmx2G`, `-Djava.library.path`, mixin bootstrap, active loader's dev marker via `LoaderProfile.developmentJvmArg()`), program args (game dir, asset index, assets root, version name/type), working dir `{projectDir}/run/`. (Native lib path uses a named `CommandLineArgumentProvider` so it serializes cleanly into the configuration cache. JVM/main-class/dev-marker dispatch is per-loader. assetIndex is set to `minecraft_version` as an approximation; reading actual `assetIndex.id` from version metadata at task time is a follow-up. NeoForge/Forge program args also need FML launch-target additions when their run configs are verified.)
 - [ ] DevLogin sibling: `clientWithDevLogin` when `dev_login_version` set (§5.12). **Deferred** — pairs with the IDE-writer work above.
 - [ ] Per-variant siblings: `client-{variant}`, etc., set `activeVariant` (§5.16). **Deferred** — waits for Phase 10 variants.
 
