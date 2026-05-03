@@ -8,6 +8,7 @@ import me.roundaround.allay.config.CorePluginsConfigurator;
 import me.roundaround.allay.config.ExtensionsConfigurator;
 import me.roundaround.allay.config.GameArtifactConfigurator;
 import me.roundaround.allay.config.RunConfigConfigurator;
+import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 
@@ -22,12 +23,20 @@ public class AllayPlugin implements Plugin<Project> {
         AllayProperties properties = AllayProperties.read(project);
         properties.validateRequired();
 
+        // Resolve the active loader once at apply time so every per-loader configurator
+        // dispatches off the same instance and the failure on an unknown loader id
+        // surfaces here (clear, single message) rather than later in some downstream
+        // task's error path.
+        LoaderProfile activeLoader = LoaderProfile.byId(properties.loader.get());
+
         List<Configurator> configurators = List.of(
                 new CorePluginsConfigurator(properties),
                 new ExtensionsConfigurator(),
-                new CompilationConfigurator(properties),
+                new CompilationConfigurator(properties, activeLoader),
+                // GameArtifactConfigurator stays loader-agnostic — Mojang's artifact
+                // pipeline doesn't depend on which loader the project targets.
                 new GameArtifactConfigurator(properties),
-                new RunConfigConfigurator(properties),
+                new RunConfigConfigurator(properties, activeLoader),
                 new ConstantsConfigurator(properties),
                 new AnnotationsConfigurator()
         );

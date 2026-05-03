@@ -31,9 +31,11 @@ import java.util.List;
 public final class CompilationConfigurator implements Configurator {
 
     private final AllayProperties properties;
+    private final LoaderProfile activeLoader;
 
-    public CompilationConfigurator(AllayProperties properties) {
+    public CompilationConfigurator(AllayProperties properties, LoaderProfile activeLoader) {
         this.properties = properties;
+        this.activeLoader = activeLoader;
     }
 
     @Override
@@ -92,16 +94,16 @@ public final class CompilationConfigurator implements Configurator {
             repo.setUrl(Constants.Repositories.ROUNDAROUND_URL);
         });
 
-        // FabricMC's repo always added — fabric-loader is the entry-point launcher and is
-        // required to actually run the consumer mod, regardless of whether fabric-api is in
-        // use. Going beyond what SPEC §5.2 lists, but the spec lists fabric-loader as a
-        // mandatory implementation dep (§5.3) which would otherwise be unresolvable.
+        // The active loader's official Maven (FabricMC for fabric, NeoForged for neoforge,
+        // MinecraftForge for forge, QuiltMC for quilt) — required to resolve the launcher
+        // dep (SPEC §5.2 + §5.3).
         repositories.maven(repo -> {
-            repo.setName(Constants.Repositories.FABRIC_NAME);
-            repo.setUrl(Constants.Repositories.FABRIC_URL);
+            repo.setName(activeLoader.repoName());
+            repo.setUrl(activeLoader.repoUrl());
         });
 
-        if (properties.modMenuVersion.isPresent()) {
+        // ModMenu only exists on the Fabric-compatible side of the ecosystem.
+        if (properties.modMenuVersion.isPresent() && activeLoader.fabricCompatibleAddons()) {
             repositories.maven(repo -> {
                 repo.setName(Constants.Repositories.MOD_MENU_NAME);
                 repo.setUrl(Constants.Repositories.MOD_MENU_URL);
@@ -129,10 +131,10 @@ public final class CompilationConfigurator implements Configurator {
 
         // Library identity is parameterized — group can differ from Constants.GROUP if the
         // library's coordinates point elsewhere. resolvedArtifactIds folds in the perLoader
-        // axis and the transitive module-dependency expansion.
+        // axis (the active loader id) and the transitive module-dependency expansion.
         LibraryIdentity libIdentity = useForLib ? library.getIdentity() : null;
         List<String> libraryArtifactIds = useForLib
-                ? library.resolvedArtifactIds(LoaderProfile.FABRIC.id())
+                ? library.resolvedArtifactIds(activeLoader.id())
                 : List.of();
 
         project.getRepositories().exclusiveContent(def -> {
@@ -154,24 +156,32 @@ public final class CompilationConfigurator implements Configurator {
     private void addConditionalDependencies(Project project) {
         DependencyHandler dependencies = project.getDependencies();
 
-        // fabric-loader is always added — it's the launcher entry point and required by
-        // anything that consumer mods actually do at runtime (SPEC §5.3).
+        // The active loader's launcher artifact is always added — it's the entry point
+        // every consumer mod runs through (SPEC §5.3). Coordinate varies per loader:
+        // net.fabricmc:fabric-loader, net.neoforged:neoforge, net.minecraftforge:forge,
+        // org.quiltmc:quilt-loader.
         dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
-                Constants.fabricLoaderCoordinates(properties.loaderVersion.get()));
+                activeLoader.launcherCoordinate(properties.loaderVersion.get()));
 
-        if (properties.initLoaderTesting.get()) {
+        // Fabric JUnit harness — only meaningful for loader=fabric. NeoForge/Forge/Quilt
+        // have their own test machinery; if init_loader_testing is set on a non-Fabric
+        // loader we just don't wire anything until those harnesses are added (TBD).
+        if (properties.initLoaderTesting.get() && activeLoader == LoaderProfile.FABRIC) {
             dependencies.add(JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME,
                     Constants.fabricLoaderJUnitCoordinates(properties.loaderVersion.get()));
         }
 
-        if (properties.fabricVersion.isPresent()) {
+        // Fabric API — Fabric/Quilt only (Quilt is Fabric-API-compatible). NeoForge/Forge
+        // bundle their API into the loader artifact itself, so there's no analog.
+        if (properties.fabricVersion.isPresent() && activeLoader.fabricCompatibleAddons()) {
             dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
                     Constants.fabricApiCoordinates(
                             properties.fabricVersion.get(),
                             properties.minecraftVersion.get()));
         }
 
-        if (properties.modMenuVersion.isPresent()) {
+        // ModMenu — Fabric/Quilt only.
+        if (properties.modMenuVersion.isPresent() && activeLoader.fabricCompatibleAddons()) {
             String configuration = properties.modMenuCompileOnly.get()
                     ? JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME
                     : JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME;
@@ -179,9 +189,17 @@ public final class CompilationConfigurator implements Configurator {
                     Constants.modMenuCoordinates(properties.modMenuVersion.get()));
         }
 
-        if (properties.devLoginVersion.isPresent()) {
+        // DevLogin — Fabric/Quilt only.
+        if (properties.devLoginVersion.isPresent() && activeLoader.fabricCompatibleAddons()) {
             dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
                     Constants.devLoginCoordinates(properties.devLoginVersion.get()));
+        }
+
+        // QSL is a Quilt-only optional add-on. Stretch goal — the artifact coordinate
+        // is a placeholder until verified against a real Quilt consumer.
+        if (properties.qslVersion.isPresent() && activeLoader == LoaderProfile.QUILT) {
+            dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
+                    "org.quiltmc:qsl:" + properties.qslVersion.get());
         }
     }
 

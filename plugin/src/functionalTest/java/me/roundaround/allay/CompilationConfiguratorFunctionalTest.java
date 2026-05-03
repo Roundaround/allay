@@ -107,7 +107,79 @@ class CompilationConfiguratorFunctionalTest {
     }
 
     @Test
-    void roundaroundRepoAlwaysRegistered_modMenuRepoOnlyWhenRequested() throws IOException {
+    void neoforgeLoaderSwapsLauncherDepAndSkipsFabricAddons() throws IOException {
+        writeBuild("");
+        writeGradleProperties("""
+                loader=neoforge
+                fabric_version=0.100.0
+                mod_menu_version=11.0.0
+                dev_login_version=1.0.0
+                """);
+
+        String implementation = depsOf("implementation");
+        assertTrue(implementation.contains("net.neoforged:neoforge:0.16.0"),
+                "loader=neoforge swaps launcher to net.neoforged:neoforge: " + implementation);
+        assertFalse(implementation.contains("net.fabricmc:fabric-loader"),
+                "loader=neoforge omits the Fabric launcher: " + implementation);
+        assertFalse(implementation.contains("net.fabricmc.fabric-api:fabric-api"),
+                "fabric-api ignored when loader=neoforge: " + implementation);
+        assertFalse(implementation.contains("com.terraformersmc:modmenu"),
+                "modmenu ignored when loader=neoforge: " + implementation);
+        assertFalse(implementation.contains("com.ptsmods:devlogin"),
+                "devlogin ignored when loader=neoforge: " + implementation);
+    }
+
+    @Test
+    void forgeLoaderSwapsLauncherToMinecraftforge() throws IOException {
+        writeBuild("");
+        writeGradleProperties("loader=forge\n");
+
+        String implementation = depsOf("implementation");
+        assertTrue(implementation.contains("net.minecraftforge:forge:0.16.0"),
+                "loader=forge swaps launcher to net.minecraftforge:forge: " + implementation);
+    }
+
+    @Test
+    void quiltLoaderSwapsLauncherButKeepsFabricAddons() throws IOException {
+        writeBuild("");
+        writeGradleProperties("""
+                loader=quilt
+                fabric_version=0.100.0
+                mod_menu_version=11.0.0
+                """);
+
+        String implementation = depsOf("implementation");
+        assertTrue(implementation.contains("org.quiltmc:quilt-loader:0.16.0"),
+                "loader=quilt swaps launcher to org.quiltmc:quilt-loader: " + implementation);
+        assertTrue(implementation.contains("net.fabricmc.fabric-api:fabric-api"),
+                "Quilt is Fabric-compatible — fabric-api still gets added: " + implementation);
+        assertTrue(implementation.contains("com.terraformersmc:modmenu:11.0.0"),
+                "Quilt is Fabric-compatible — modmenu still gets added: " + implementation);
+    }
+
+    @Test
+    void unknownLoaderFailsWithListOfValidValues() throws IOException {
+        writeBuild("");
+        writeGradleProperties("loader=bogus\n");
+
+        // Apply fails at config time when LoaderProfile.byId("bogus") throws.
+        org.gradle.testkit.runner.BuildResult result = GradleRunner.create()
+                .forwardOutput()
+                .withPluginClasspath()
+                .withArguments("help")
+                .withProjectDir(projectDir)
+                .buildAndFail();
+
+        String out = result.getOutput();
+        assertTrue(out.contains("bogus"), "Failure mentions the bad value: " + out);
+        for (String valid : new String[]{"fabric", "neoforge", "forge", "quilt"}) {
+            assertTrue(out.contains(valid),
+                    "Failure lists valid loader '" + valid + "': " + out);
+        }
+    }
+
+    @Test
+    void roundaroundRepoAlwaysRegistered_loaderRepoSwapsPerLoader() throws IOException {
         writeBuild("""
                 tasks.register("printRepos") {
                     val names = repositories.map { it.name }
@@ -119,8 +191,16 @@ class CompilationConfiguratorFunctionalTest {
         String repos = run("printRepos").getOutput();
         assertTrue(repos.contains("REPO: RoundaroundMaven"), "Roundaround repo always present: " + repos);
         assertTrue(repos.contains("REPO: FabricMC"),
-                "FabricMC repo always present (fabric-loader is unconditional): " + repos);
+                "FabricMC repo present when loader=fabric (default): " + repos);
         assertFalse(repos.contains("REPO: ModMenu"), "ModMenu repo absent when mod_menu_version unset: " + repos);
+
+        // Switch to neoforge — repo dispatch swaps.
+        writeGradleProperties("loader=neoforge\n");
+        repos = run("printRepos").getOutput();
+        assertTrue(repos.contains("REPO: NeoForged"),
+                "loader=neoforge registers NeoForged repo: " + repos);
+        assertFalse(repos.contains("REPO: FabricMC"),
+                "loader=neoforge omits FabricMC repo: " + repos);
 
         // Now flip mod_menu_version on and verify ModMenu repo appears.
         writeGradleProperties("""

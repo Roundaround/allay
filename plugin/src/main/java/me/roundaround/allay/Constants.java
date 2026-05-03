@@ -41,8 +41,9 @@ public final class Constants {
         public static final String MOD_MENU_NAME = "ModMenu";
         public static final String MOD_MENU_URL = "https://maven.terraformersmc.com/releases/";
 
-        public static final String FABRIC_NAME = "FabricMC";
-        public static final String FABRIC_URL = "https://maven.fabricmc.net/";
+        // Per-loader official Mavens (FabricMC, NeoForged, MinecraftForge, QuiltMC) live
+        // on LoaderProfile.repoName() / repoUrl() now — the active loader's repo gets
+        // dispatched there.
 
         private Repositories() {
         }
@@ -96,9 +97,8 @@ public final class Constants {
         return "net.fabricmc:fabric-loader-junit:" + version;
     }
 
-    public static String fabricLoaderCoordinates(String version) {
-        return "net.fabricmc:fabric-loader:" + version;
-    }
+    // The fabric-loader launcher coordinate moved to LoaderProfile.launcherCoordinate(),
+    // which dispatches per active loader. This helper would be redundant.
 
     private Constants() {
     }
