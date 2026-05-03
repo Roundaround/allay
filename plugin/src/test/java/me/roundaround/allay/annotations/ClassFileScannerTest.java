@@ -1,0 +1,226 @@
+package me.roundaround.allay.annotations;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+
+import static me.roundaround.allay.annotations.TestClassFactory.classWithFieldEntrypoint;
+import static me.roundaround.allay.annotations.TestClassFactory.classWithMethodEntrypoint;
+import static me.roundaround.allay.annotations.TestClassFactory.classWithTypeEntrypoint;
+import static me.roundaround.allay.annotations.TestClassFactory.injectedInterface;
+import static me.roundaround.allay.annotations.TestClassFactory.internal;
+import static me.roundaround.allay.annotations.TestClassFactory.mixinClass;
+import static me.roundaround.allay.annotations.TestClassFactory.mixinClassWithStringTargets;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ClassFileScannerTest {
+
+    @TempDir
+    Path tempDir;
+
+    @Test
+    void typeEntrypointRecordsClassFqn() throws IOException {
+        Path classes = writeClasses(
+                "com.example.MyMod", classWithTypeEntrypoint("com.example.MyMod", "main"));
+
+        ScanResult result = scan(classes);
+        assertEquals(List.of("com.example.MyMod"), result.entrypoints().get("main"));
+    }
+
+    @Test
+    void methodEntrypointUsesDoubleColonReference() throws IOException {
+        Path classes = writeClasses(
+                "com.example.Entries",
+                classWithMethodEntrypoint("com.example.Entries", "clientInit", "client"));
+
+        ScanResult result = scan(classes);
+        assertEquals(List.of("com.example.Entries::clientInit"), result.entrypoints().get("client"));
+    }
+
+    @Test
+    void fieldEntrypointUsesDoubleColonReference() throws IOException {
+        Path classes = writeClasses(
+                "com.example.Entries",
+                classWithFieldEntrypoint("com.example.Entries", "MOD_MENU_API", "modmenu"));
+
+        ScanResult result = scan(classes);
+        assertEquals(List.of("com.example.Entries::MOD_MENU_API"), result.entrypoints().get("modmenu"));
+    }
+
+    @Test
+    void multipleEntrypointsOnSameTypeAccumulate() throws IOException {
+        Path classes = writeClasses(
+                "com.example.A", classWithTypeEntrypoint("com.example.A", "main"),
+                "com.example.B", classWithTypeEntrypoint("com.example.B", "main"),
+                "com.example.C", classWithTypeEntrypoint("com.example.C", "client"));
+
+        ScanResult result = scan(classes);
+        assertEquals(List.of("com.example.A", "com.example.B"), result.entrypoints().get("main"));
+        assertEquals(List.of("com.example.C"), result.entrypoints().get("client"));
+    }
+
+    @Test
+    void mixinClassTargetsRecordedAsFqns() throws IOException {
+        Path classes = writeClasses(
+                "com.example.PlayerMixin",
+                mixinClass("com.example.PlayerMixin", "net.minecraft.world.entity.player.Player"));
+
+        ScanResult result = scan(classes);
+        ScanResult.MixinInfo info = result.mixins().get("com.example.PlayerMixin");
+        assertEquals(List.of("net.minecraft.world.entity.player.Player"), info.targets());
+        assertEquals("mixins", info.env(), "no override and no game scan → defaults to common");
+    }
+
+    @Test
+    void mixinStringTargetsTakenVerbatim() throws IOException {
+        Path classes = writeClasses(
+                "com.example.MysteryMixin",
+                mixinClassWithStringTargets(
+                        "com.example.MysteryMixin",
+                        new String[0],
+                        new String[]{"net.minecraft.SomethingObfuscated"}));
+
+        ScanResult result = scan(classes);
+        assertEquals(List.of("net.minecraft.SomethingObfuscated"),
+                result.mixins().get("com.example.MysteryMixin").targets());
+    }
+
+    @Test
+    void mixinInnerClassTargetCollapsesToOuter() throws IOException {
+        // ASM Type for "net.minecraft.client.gui.Gui$RenderState" — the scanner should drop $RenderState.
+        Path classes = writeClasses(
+                "com.example.GuiInnerMixin",
+                mixinClass("com.example.GuiInnerMixin", "net.minecraft.client.gui.Gui$RenderState"));
+
+        ScanResult result = scan(classes);
+        assertEquals(List.of("net.minecraft.client.gui.Gui"),
+                result.mixins().get("com.example.GuiInnerMixin").targets(),
+                "inner class target collapses to outer per SPEC §5.6");
+    }
+
+    @Test
+    void mixinEnvOverrideWinsOverDefault() throws IOException {
+        Path classes = writeClasses(
+                "com.example.ClientOnlyMixin",
+                mixinClass("com.example.ClientOnlyMixin",
+                        new String[0], true, "CLIENT",
+                        "net.minecraft.client.Minecraft"));
+
+        ScanResult result = scan(classes);
+        assertEquals("client", result.mixins().get("com.example.ClientOnlyMixin").env());
+    }
+
+    @Test
+    void mixinEnvServerOverride() throws IOException {
+        Path classes = writeClasses(
+                "com.example.ServerMixin",
+                mixinClass("com.example.ServerMixin",
+                        new String[0], true, "SERVER",
+                        "net.minecraft.server.MinecraftServer"));
+
+        ScanResult result = scan(classes);
+        assertEquals("server", result.mixins().get("com.example.ServerMixin").env());
+    }
+
+    @Test
+    void injectedInterfaceResolvesTargetsViaImplementingMixins() throws IOException {
+        Path classes = writeClasses(
+                "com.example.HasCustomName", injectedInterface("com.example.HasCustomName"),
+                "com.example.PlayerMixin", mixinClass(
+                        "com.example.PlayerMixin",
+                        new String[]{"com.example.HasCustomName"},
+                        false, null,
+                        "net.minecraft.world.entity.player.Player"),
+                "com.example.ArmorStandMixin", mixinClass(
+                        "com.example.ArmorStandMixin",
+                        new String[]{"com.example.HasCustomName"},
+                        false, null,
+                        "net.minecraft.world.entity.decoration.ArmorStand"));
+
+        ScanResult result = scan(classes);
+        List<String> targets = result.injectedInterfaces().get("com.example.HasCustomName");
+        assertTrue(targets.contains("net.minecraft.world.entity.player.Player"));
+        assertTrue(targets.contains("net.minecraft.world.entity.decoration.ArmorStand"));
+        assertEquals(2, targets.size());
+    }
+
+    @Test
+    void injectedInterfaceWithoutImplementingMixinIsOmitted() throws IOException {
+        Path classes = writeClasses(
+                "com.example.OrphanInterface", injectedInterface("com.example.OrphanInterface"));
+
+        ScanResult result = scan(classes);
+        assertFalse(result.injectedInterfaces().containsKey("com.example.OrphanInterface"),
+                "interfaces with no implementing mixin produce no entry");
+    }
+
+    @Test
+    void scansJarFile() throws IOException {
+        Path jar = tempDir.resolve("test.jar");
+        try (OutputStream os = Files.newOutputStream(jar);
+             JarOutputStream jos = new JarOutputStream(os)) {
+            byte[] bytes = classWithTypeEntrypoint("com.example.JarMod", "main");
+            jos.putNextEntry(new JarEntry(internal("com.example.JarMod") + ".class"));
+            jos.write(bytes);
+            jos.closeEntry();
+        }
+
+        ClassFileScanner scanner = new ClassFileScanner();
+        scanner.scan(jar);
+        ScanResult result = scanner.build();
+        assertEquals(List.of("com.example.JarMod"), result.entrypoints().get("main"));
+    }
+
+    @Test
+    void multipleScansAccumulateIntoOneResult() throws IOException {
+        Path projectClasses = writeClasses(
+                "com.example.Mod", classWithTypeEntrypoint("com.example.Mod", "main"));
+
+        Path libraryJar = tempDir.resolve("library.jar");
+        try (OutputStream os = Files.newOutputStream(libraryJar);
+             JarOutputStream jos = new JarOutputStream(os)) {
+            byte[] bytes = mixinClass("com.example.lib.SharedMixin",
+                    "net.minecraft.world.level.Level");
+            jos.putNextEntry(new JarEntry(internal("com.example.lib.SharedMixin") + ".class"));
+            jos.write(bytes);
+            jos.closeEntry();
+        }
+
+        ClassFileScanner scanner = new ClassFileScanner();
+        scanner.scan(projectClasses);
+        scanner.scan(libraryJar);
+        ScanResult result = scanner.build();
+
+        assertEquals(List.of("com.example.Mod"), result.entrypoints().get("main"));
+        assertTrue(result.mixins().containsKey("com.example.lib.SharedMixin"),
+                "library mixins fold into the same scan result");
+    }
+
+    /** Write each (fqn, bytecode) pair into a fresh classes/ directory tree. */
+    private Path writeClasses(Object... pairs) throws IOException {
+        Path dir = Files.createTempDirectory(tempDir, "classes-");
+        for (int i = 0; i < pairs.length; i += 2) {
+            String fqn = (String) pairs[i];
+            byte[] bytes = (byte[]) pairs[i + 1];
+            Path file = dir.resolve(internal(fqn) + ".class");
+            Files.createDirectories(file.getParent());
+            Files.write(file, bytes);
+        }
+        return dir;
+    }
+
+    private ScanResult scan(Path source) throws IOException {
+        ClassFileScanner scanner = new ClassFileScanner();
+        scanner.scan(source);
+        return scanner.build();
+    }
+}

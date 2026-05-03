@@ -1,0 +1,154 @@
+package me.roundaround.allay.annotations;
+
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+
+/**
+ * Builders for synthetic {@code .class} bytecode used in scanner tests.
+ * Avoids needing real Java compilation by emitting just enough bytes for
+ * ASM to parse — bodies are empty, signatures are minimal.
+ */
+final class TestClassFactory {
+
+    private TestClassFactory() {
+    }
+
+    /** A class with {@code @Entrypoint(value)} on the type. */
+    static byte[] classWithTypeEntrypoint(String fqn, String entrypointType) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internal(fqn), null, "java/lang/Object", null);
+        AnnotationVisitor av = cw.visitAnnotation(AnnotationDescriptors.ENTRYPOINT, false);
+        av.visit("value", entrypointType);
+        av.visitEnd();
+        defaultCtor(cw);
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    /** A class with a method annotated {@code @Entrypoint(value)}. */
+    static byte[] classWithMethodEntrypoint(String fqn, String methodName, String entrypointType) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internal(fqn), null, "java/lang/Object", null);
+        defaultCtor(cw);
+        MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+                methodName, "()V", null, null);
+        AnnotationVisitor av = mv.visitAnnotation(AnnotationDescriptors.ENTRYPOINT, false);
+        av.visit("value", entrypointType);
+        av.visitEnd();
+        mv.visitCode();
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    /** A class with a field annotated {@code @Entrypoint(value)}. */
+    static byte[] classWithFieldEntrypoint(String fqn, String fieldName, String entrypointType) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internal(fqn), null, "java/lang/Object", null);
+        defaultCtor(cw);
+        FieldVisitor fv = cw.visitField(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL,
+                fieldName, "Ljava/lang/Object;", null, null);
+        AnnotationVisitor av = fv.visitAnnotation(AnnotationDescriptors.ENTRYPOINT, false);
+        av.visit("value", entrypointType);
+        av.visitEnd();
+        fv.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    /** A SpongePowered-style {@code @Mixin(value = {classes...})} class. */
+    static byte[] mixinClass(String mixinFqn, String... targetFqns) {
+        return mixinClass(mixinFqn, new String[0], false, null, targetFqns);
+    }
+
+    /** A mixin with both class targets and string targets. */
+    static byte[] mixinClassWithStringTargets(String mixinFqn, String[] classTargets, String[] stringTargets) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT,
+                internal(mixinFqn), null, "java/lang/Object", new String[0]);
+        AnnotationVisitor mixin = cw.visitAnnotation(AnnotationDescriptors.MIXIN, false);
+        if (classTargets.length > 0) {
+            AnnotationVisitor arr = mixin.visitArray("value");
+            for (String target : classTargets) {
+                arr.visit(null, Type.getObjectType(internal(target)));
+            }
+            arr.visitEnd();
+        }
+        if (stringTargets.length > 0) {
+            AnnotationVisitor arr = mixin.visitArray("targets");
+            for (String target : stringTargets) {
+                arr.visit(null, target);
+            }
+            arr.visitEnd();
+        }
+        mixin.visitEnd();
+        defaultCtor(cw);
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    /**
+     * A mixin class with optional {@code @MixinEnv(env)} override and
+     * optional implements clause.
+     */
+    static byte[] mixinClass(String mixinFqn, String[] interfaceFqns, boolean withMixinEnv,
+                             String mixinEnvValue, String... targetFqns) {
+        ClassWriter cw = new ClassWriter(0);
+        String[] internalInterfaces = new String[interfaceFqns.length];
+        for (int i = 0; i < interfaceFqns.length; i++) {
+            internalInterfaces[i] = internal(interfaceFqns[i]);
+        }
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT,
+                internal(mixinFqn), null, "java/lang/Object", internalInterfaces);
+
+        AnnotationVisitor mixin = cw.visitAnnotation(AnnotationDescriptors.MIXIN, false);
+        AnnotationVisitor arr = mixin.visitArray("value");
+        for (String target : targetFqns) {
+            arr.visit(null, Type.getObjectType(internal(target)));
+        }
+        arr.visitEnd();
+        mixin.visitEnd();
+
+        if (withMixinEnv) {
+            AnnotationVisitor env = cw.visitAnnotation(AnnotationDescriptors.MIXIN_ENV, false);
+            env.visitEnum("value", "L" + AnnotationDescriptors.MIXIN_ENV_ENUM_INTERNAL + ";", mixinEnvValue);
+            env.visitEnd();
+        }
+
+        defaultCtor(cw);
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    /** An interface annotated {@code @InjectedInterface}. */
+    static byte[] injectedInterface(String interfaceFqn) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17,
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT,
+                internal(interfaceFqn), null, "java/lang/Object", null);
+        AnnotationVisitor ann = cw.visitAnnotation(AnnotationDescriptors.INJECTED_INTERFACE, false);
+        ann.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static void defaultCtor(ClassWriter cw) {
+        MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(1, 1);
+        mv.visitEnd();
+    }
+
+    static String internal(String fqn) {
+        return fqn.replace('.', '/');
+    }
+}
