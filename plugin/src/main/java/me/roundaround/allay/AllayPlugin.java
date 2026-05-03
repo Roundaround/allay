@@ -2,6 +2,7 @@ package me.roundaround.allay;
 
 import me.roundaround.allay.config.CompilationConfigurator;
 import me.roundaround.allay.config.Configurator;
+import me.roundaround.allay.config.ConstantsConfigurator;
 import me.roundaround.allay.config.CorePluginsConfigurator;
 import me.roundaround.allay.config.ExtensionsConfigurator;
 import me.roundaround.allay.config.GameArtifactConfigurator;
@@ -25,7 +26,8 @@ public class AllayPlugin implements Plugin<Project> {
                 new ExtensionsConfigurator(),
                 new CompilationConfigurator(properties),
                 new GameArtifactConfigurator(properties),
-                new RunConfigConfigurator(properties)
+                new RunConfigConfigurator(properties),
+                new ConstantsConfigurator(properties)
         );
         for (Configurator configurator : configurators) {
             configurator.apply(project);
