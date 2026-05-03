@@ -5,9 +5,14 @@
 junit-jupiter = "5.12.1"
 gson = "2.11.0"
 asm = "9.7.1"
+night-config = "3.8.0"
 
 [libraries]
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit-jupiter" }
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
 asm-tree = { module = "org.ow2.asm:asm-tree", version.ref = "asm" }
+# Planned-replacement TOML lib for Phase 9's NeoForge/Forge manifest patchers
+# (parity with what those loaders themselves use). See SPEC §11 for the
+# in-house-replacement Roadmap item.
+night-config-toml = { module = "com.electronwill.night-config:toml", version.ref = "night-config" }

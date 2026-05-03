@@ -25,6 +25,7 @@ dependencies {
     implementation(libs.gson)
     implementation(libs.asm)
     implementation(libs.asm.tree)
+    implementation(libs.night.config.toml)
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
