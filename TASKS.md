@@ -107,11 +107,11 @@ Goal: replace the upstream toolchain. Every download is its own task with hash-v
 
 ## Phase 7 — Constants generation (§5.7)
 
-- [ ] `generateConstants` writes `{groupId}.{modId-as-dots}.generated.Constants` with the always-included keys + user-defined values; `@SuppressWarnings("unused")`, private no-arg constructor; `@NotNull` on Strings.
-- [ ] When variants > 1, also emit `Variant` enum: `BASE` carries id `""`; others carry `Util.toUpperSnakeCase(name)`; `toString()` returns `id`.
-- [ ] `Constants.ACTIVE_VARIANT` initial value driven by `activeVariant` property.
-- [ ] `@OutputDirectory` `{buildDir}/generated/sources/java/`; `srcDir(taskProvider)` wires `compileJava` lazily.
-- [ ] Disabled when `setEnabled(false)` and no variants; respect §5.7 toggles.
+- [x] `generateConstants` writes `{groupId}.{modId-as-dots}.generated.Constants` with the always-included keys + user-defined values; `@SuppressWarnings("unused")`, private no-arg constructor; `@NotNull` on Strings. (Float/Double NaN + ±Infinity formatted as their Java keyword forms; chars/longs/floats/bytes/shorts get the appropriate suffix or cast.)
+- [x] When variants > 1, also emit `Variant` enum: `BASE` carries id `""`; others carry `Util.toUpperSnakeCase(name)`; `toString()` returns `id`. (Enum constant name and id field both use `toUpperSnakeCase` per spec.)
+- [x] `Constants.ACTIVE_VARIANT` initial value driven by `activeVariant` property.
+- [x] `@OutputDirectory` `{buildDir}/generated/sources/java/`; `srcDir(taskProvider)` wires `compileJava` lazily. (Sub-dir `{buildDir}/generated/sources/java/constants/` so future generators — Phase 11's `generateBundleInfo` — can own their own `@OutputDirectory` without conflict.)
+- [x] Disabled when `setEnabled(false)` and no variants; respect §5.7 toggles. (Constants emitted when `constants.isEnabled()` OR `variants.hasUserVariants()`; Variant emitted when variants present; both disabled in library mode via `configureForLibrary()`.)
 
 ## Phase 8 — Annotation processing (§5.6)
 
