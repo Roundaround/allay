@@ -71,6 +71,9 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     public abstract Property<String> getMinecraftVersion();
 
     @Input
+    public abstract Property<String> getLoaderVersion();
+
+    @Input
     public abstract Property<String> getAllayVersion();
 
     @Input
@@ -129,6 +132,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
                 getModVersion().get(),
                 getFullVersion().get(),
                 getMinecraftVersion().get(),
+                getLoaderVersion().get(),
                 getAllayVersion().get(),
                 getFabricApiVersion().getOrNull(),
                 scanResult,

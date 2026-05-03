@@ -16,6 +16,10 @@ import java.util.List;
  * @param modVersion          Mod version without game-version suffix (e.g. {@code 0.1.0}).
  * @param fullVersion         {@code {modVersion}+{minecraftVersion}}.
  * @param minecraftVersion    Targeted game version (e.g. {@code 26.1}).
+ * @param loaderVersion       The active loader's version
+ *                            ({@code loader_version} property). Used by the TOML
+ *                            patchers (NeoForge/Forge) to fill in the loader
+ *                            dependency's {@code versionRange}.
  * @param allayVersion        Plugin's own version, used in the description footer.
  * @param fabricApiVersion    Value of {@code fabric_version} property if set, else
  *                            {@code null}. The Fabric/Quilt patchers fill in
@@ -33,6 +37,7 @@ public record PatchContext(
         String modVersion,
         String fullVersion,
         String minecraftVersion,
+        String loaderVersion,
         String allayVersion,
         String fabricApiVersion,
         ScanResult scanResult,

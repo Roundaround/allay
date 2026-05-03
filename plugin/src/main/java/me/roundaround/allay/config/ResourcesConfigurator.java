@@ -59,6 +59,7 @@ public final class ResourcesConfigurator implements Configurator {
                     task.getModVersion().set(properties.modVersion);
                     task.getFullVersion().set(properties.fullVersion());
                     task.getMinecraftVersion().set(properties.minecraftVersion);
+                    task.getLoaderVersion().set(properties.loaderVersion);
                     task.getAllayVersion().set(AllayVersion.read());
                     task.getFabricApiVersion().set(properties.fabricVersion);
                     task.getLoaderId().set(activeLoader.id());

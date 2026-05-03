@@ -227,6 +227,7 @@ class FabricManifestPatcherTest {
         String modId = "testmod";
         String modVersion = "0.1.0";
         String minecraftVersion = "26.1";
+        String loaderVersion = "0.16.0";
         String allayVersion = "0.1.0-SNAPSHOT";
         String fabricApiVersion = null;
         ScanResult scanResult = ScanResult.empty();
@@ -241,7 +242,7 @@ class FabricManifestPatcherTest {
             return new PatchContext(
                     groupId, modId, modVersion,
                     modVersion + "+" + minecraftVersion,
-                    minecraftVersion, allayVersion,
+                    minecraftVersion, loaderVersion, allayVersion,
                     fabricApiVersion, scanResult, mixinConfigFilenames);
         }
     }
