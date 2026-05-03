@@ -21,6 +21,21 @@ public class AllayPlugin implements Plugin<Project> {
         project.getLogger().lifecycle("Allay v{}", AllayVersion.read());
 
         AllayProperties properties = AllayProperties.read(project);
+
+        if (properties.allayDisabled.get()) {
+            // Disabled subproject: apply java-library only so the IDE still treats this
+            // as a valid Java project (source sets exist, the editor recognizes Java
+            // files), then return without validating required properties or running any
+            // configurator. Use case: a NeoForge subproject that's been temporarily
+            // shelved while NeoForge catches up to the parent project's
+            // minecraft_version. SPEC §3.2.
+            project.getPluginManager().apply("java-library");
+            project.getLogger().lifecycle(
+                    "Allay disabled for this project (allay_disabled=true). "
+                            + "Plugin applies java-library only; no Allay configurators run.");
+            return;
+        }
+
         properties.validateRequired();
 
         // Resolve the active loader once at apply time so every per-loader configurator
