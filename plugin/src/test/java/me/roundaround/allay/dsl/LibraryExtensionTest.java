@@ -105,7 +105,10 @@ class LibraryExtensionTest {
     @Test
     void resolvedArtifactIdsSingleAxis() {
         LibraryExtension ext = newExtension();  // default coordinates = me.roundaround:roundalib
-        ext.getModules().set(Set.of("core", "gui"));
+        Set<String> requested = new LinkedHashSet<>();
+        requested.add("core");
+        requested.add("gui");
+        ext.getModules().set(requested);
         // perLoader defaults false → loader segment omitted, even when loaderId is supplied
         assertEquals(List.of("roundalib-core", "roundalib-gui"),
                 ext.resolvedArtifactIds("fabric"));
@@ -116,10 +119,14 @@ class LibraryExtensionTest {
         LibraryExtension ext = newExtension();
         ext.getCoordinates().set("me.roundaround:trove");
         ext.getPerLoader().set(true);
-        ext.getModules().set(Set.of("core", "config-gui"));
-        ext.getModuleDependencies().set(Map.of(
-                "config-gui", Set.of("config", "gui")
-        ));
+        Set<String> requested = new LinkedHashSet<>();
+        requested.add("core");
+        requested.add("config-gui");
+        ext.getModules().set(requested);
+        Set<String> configGuiDeps = new LinkedHashSet<>();
+        configGuiDeps.add("config");
+        configGuiDeps.add("gui");
+        ext.getModuleDependencies().set(Map.of("config-gui", configGuiDeps));
         // Transitive expansion (config-gui → config + gui) + loader segment in each artifact id.
         assertEquals(
                 List.of("trove-fabric-core", "trove-fabric-config-gui", "trove-fabric-config", "trove-fabric-gui"),
