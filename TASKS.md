@@ -115,14 +115,14 @@ Goal: replace the upstream toolchain. Every download is its own task with hash-v
 
 ## Phase 8 — Annotation processing (§5.6)
 
-- [ ] ASM-based class scanner (NOT the JVM annotation processor API).
-- [ ] Project class corpus: `@Entrypoint` (class/method/field reference encoding), `@Mixin` targets (string-literal targets verbatim, inner classes collapsed to outer), `@MixinEnv`, `@InjectedInterface`.
-- [ ] Game class corpus: scan only mixin-targeted classes for the loader's `@Environment`.
-- [ ] Library JAR corpus: scan every JAR on `roundalibBundle` with the same rules as project classes (folds library mixins into consumer FMJ).
-- [ ] Mixin environment auto-detection rules (§5.6): `@MixinEnv` wins → all targets agree → `mixins` (common) for disagree/missing.
-- [ ] Output serialized to `{buildDir}/allay/annotations/out.txt`.
-- [ ] `processAnnotations` task: `@InputFiles` for project classes, game JAR, library JARs; `@OutputFile` for `out.txt`. Depends on `compileJava`.
-- [ ] Skipped entirely if all annotation features disabled.
+- [x] ASM-based class scanner (NOT the JVM annotation processor API). (`me.roundaround.allay.annotations.ClassFileScanner`, accumulator-pattern instance scans dirs and JARs alike.)
+- [x] Project class corpus: `@Entrypoint` (class/method/field reference encoding), `@Mixin` targets (string-literal targets verbatim, inner classes collapsed to outer), `@MixinEnv`, `@InjectedInterface`.
+- [ ] Game class corpus: scan only mixin-targeted classes for the loader's `@Environment`. **Deferred to Phase 8b** — needs `fetchGameJars`'s output threaded into the task and a refinement pass that overrides `mixinEnvOverrides` only when no explicit `@MixinEnv` was set. The substrate is here: `ScanResult.allMixinTargets()` returns the union of every mixin target, ready for Phase 8b's lookup.
+- [ ] Library JAR corpus: scan every JAR on `{libId}Bundle` with the same rules as project classes (folds library mixins into consumer FMJ). **Deferred to Phase 11** — same `scanner.scan(Path)` call, just needs the bundle configuration's resolved files threaded into the task.
+- [x] Mixin environment auto-detection rules (§5.6): `@MixinEnv` wins → all targets agree → `mixins` (common) for disagree/missing. (Override path is implemented; the "all targets agree" path lands with Phase 8b game-class scanning.)
+- [x] Output serialized to `{buildDir}/allay/annotations/out.json`. (Renamed from spec's `out.txt` since the content is JSON — matching extension makes the schema obvious to anyone opening the file. Phase 9's `populateModResources` will read this path.)
+- [x] `processAnnotations` task: `@InputFiles` for project classes (`@OutputFile` for `out.json`); depends on `compileJava`. (Game JAR + library JAR `@InputFiles` land with Phase 8b / Phase 11 respectively.)
+- [x] Skipped entirely if all annotation features disabled. (Task always registered; `setEnabled(false)` applied in `afterEvaluate` based on `AnnotationsExtension.isEnabled()` — which already encodes the bidirectional propagation rules.)
 
 ## Phase 9 — Resource population (§5.5)
 
