@@ -42,6 +42,9 @@ class AllayPropertiesTest {
         Project project = ProjectBuilder.builder().withProjectDir(projectDir).build();
         AllayProperties props = AllayProperties.read(project);
 
+        assertEquals("fabric", props.loader.get(),
+                "loader defaults to fabric to preserve historical single-loader behavior");
+        assertEquals(false, props.allayDisabled.get());
         assertEquals(25, props.javaVersion.get());
         assertEquals(false, props.modMenuCompileOnly.get());
         assertEquals(false, props.initLoaderTesting.get());
@@ -52,6 +55,7 @@ class AllayPropertiesTest {
         assertFalse(props.fabricVersion.isPresent());
         assertFalse(props.modMenuVersion.isPresent());
         assertFalse(props.devLoginVersion.isPresent());
+        assertFalse(props.qslVersion.isPresent());
         assertFalse(props.jetbrainsAnnotations.isPresent());
         assertFalse(props.modrinthToken.isPresent());
         assertFalse(props.curseforgeToken.isPresent());

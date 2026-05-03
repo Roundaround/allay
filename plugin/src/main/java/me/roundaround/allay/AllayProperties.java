@@ -29,12 +29,15 @@ public final class AllayProperties {
     public final Provider<String> minecraftVersion;
     public final Provider<String> loaderVersion;
 
+    public final Provider<String> loader;
+    public final Provider<Boolean> allayDisabled;
     public final Provider<Integer> javaVersion;
     public final Provider<String> fabricVersion;
     public final Provider<String> modMenuVersion;
     public final Provider<Boolean> modMenuCompileOnly;
     public final Provider<String> devLoginVersion;
     public final Provider<Boolean> initLoaderTesting;
+    public final Provider<String> qslVersion;
     public final Provider<String> jetbrainsAnnotations;
     public final Provider<Boolean> allayPluginMavenLocal;
     public final Provider<Boolean> allayPluginSnapshot;
@@ -51,12 +54,15 @@ public final class AllayProperties {
         this.minecraftVersion = providers.gradleProperty("minecraft_version");
         this.loaderVersion = providers.gradleProperty("loader_version");
 
+        this.loader = providers.gradleProperty("loader").orElse("fabric");
+        this.allayDisabled = providers.gradleProperty("allay_disabled").map(Boolean::parseBoolean).orElse(false);
         this.javaVersion = providers.gradleProperty("java_version").map(Integer::parseInt).orElse(25);
         this.fabricVersion = providers.gradleProperty("fabric_version");
         this.modMenuVersion = providers.gradleProperty("mod_menu_version");
         this.modMenuCompileOnly = providers.gradleProperty("mod_menu_compile_only").map(Boolean::parseBoolean).orElse(false);
         this.devLoginVersion = providers.gradleProperty("dev_login_version");
         this.initLoaderTesting = providers.gradleProperty("init_loader_testing").map(Boolean::parseBoolean).orElse(false);
+        this.qslVersion = providers.gradleProperty("qsl_version");
         this.jetbrainsAnnotations = providers.gradleProperty("jetbrains_annotations");
         this.allayPluginMavenLocal = providers.gradleProperty("allay_plugin_maven_local").map(Boolean::parseBoolean).orElse(true);
         this.allayPluginSnapshot = providers.gradleProperty("allay_plugin_snapshot").map(Boolean::parseBoolean).orElse(false);
