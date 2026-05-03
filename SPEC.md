@@ -621,12 +621,12 @@ three things; the second is loader-specific.
    augmented, and rewritten to the output dir. The manifest filename, format, and
    key names depend on the active loader (per `LoaderProfile`):
 
-   | Loader | Manifest path | Format |
-   |---|---|---|
-   | Fabric | `fabric.mod.json` | JSON |
-   | NeoForge | `META-INF/neoforge.mods.toml` | TOML |
-   | Forge | `META-INF/mods.toml` | TOML |
-   | Quilt (stretch) | `quilt.mod.json` | JSON |
+   | Loader | Manifest path | Format | Library |
+   |---|---|---|---|
+   | Fabric | `fabric.mod.json` | JSON | Gson |
+   | NeoForge | `META-INF/neoforge.mods.toml` | TOML | `night-config` (parity with what NeoForge itself uses to parse this file; planned for replacement with an in-house TOML reader/writer — see §11) |
+   | Forge | `META-INF/mods.toml` | TOML | same as NeoForge |
+   | Quilt (stretch) | `quilt.mod.json` | JSON | Gson |
 
    Patches applied (logical contract; the per-loader writer maps each step to its
    format's idioms):
