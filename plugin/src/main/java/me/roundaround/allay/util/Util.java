@@ -70,6 +70,30 @@ public final class Util {
         return namespace.replace(".", "/");
     }
 
+    /**
+     * Replace the patch component of a semver-shaped version with a wildcard
+     * suffix. Used to derive a forgiving {@code depends.minecraft} dep range
+     * from a specific {@code minecraft_version} (SPEC §5.5).
+     *
+     * <ul>
+     *   <li>{@code 1.21.2 → 1.21.*}</li>
+     *   <li>{@code 26.1 → 26.1.*} (no patch present → still a major.minor.* mask)</li>
+     *   <li>Anything with fewer than two dotted parts → just {@code "*"}.</li>
+     * </ul>
+     *
+     * <p>Ported from the predecessor's {@code Util.replacePatchWithWildcard}.
+     */
+    public static String replacePatchWithWildcard(String semVer) {
+        if (semVer == null) {
+            return "*";
+        }
+        String[] parts = semVer.split("\\.");
+        if (parts.length < 2) {
+            return "*";
+        }
+        return parts[0] + "." + parts[1] + ".*";
+    }
+
     private static boolean isUpperCaseOrDigit(char c) {
         return Character.isLetterOrDigit(c) && (Character.isUpperCase(c) || Character.isDigit(c));
     }

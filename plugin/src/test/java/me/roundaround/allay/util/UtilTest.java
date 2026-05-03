@@ -81,4 +81,19 @@ class UtilTest {
     void namespaceToPathRejectsNull() {
         assertThrows(IllegalArgumentException.class, () -> Util.namespaceToPath(null));
     }
+
+    @Test
+    void replacePatchWithWildcardKeepsMajorMinorAndAppendsStar() {
+        assertEquals("1.21.*", Util.replacePatchWithWildcard("1.21.2"));
+        assertEquals("26.1.*", Util.replacePatchWithWildcard("26.1.0"));
+        // Two-segment versions get .* appended (no patch to strip).
+        assertEquals("26.1.*", Util.replacePatchWithWildcard("26.1"));
+    }
+
+    @Test
+    void replacePatchWithWildcardFallsBackToBareWildcardForUnusable() {
+        assertEquals("*", Util.replacePatchWithWildcard("1"));
+        assertEquals("*", Util.replacePatchWithWildcard(""));
+        assertEquals("*", Util.replacePatchWithWildcard(null));
+    }
 }

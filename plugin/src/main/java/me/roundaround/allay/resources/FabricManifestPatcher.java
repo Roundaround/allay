@@ -1,0 +1,285 @@
+package me.roundaround.allay.resources;
+
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import me.roundaround.allay.annotations.ScanResult;
+import me.roundaround.allay.util.Util;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Manifest patcher for Fabric's {@code fabric.mod.json}. Implements the
+ * full SPEC §5.5 step-2 contract:
+ *
+ * <ol>
+ *   <li>Top-level defaults filled in if missing ({@code schemaVersion: 1},
+ *       {@code id}, {@code version}, {@code icon}, {@code environment}).</li>
+ *   <li>Auto-detected entrypoints merged into the {@code entrypoints} map,
+ *       with types sorted in the canonical order
+ *       ({@code main → client → server → preLaunch → modmenu → other (alpha)}).</li>
+ *   <li>Auto-discovered mixin configs added to the {@code mixins} array
+ *       (sorted, deduped).</li>
+ *   <li>Resolved injected-interface entries inverted (interface → targets
+ *       becomes target → interfaces) and merged into
+ *       {@code custom["loom:injected_interfaces"]} with slashed class names.</li>
+ *   <li>{@code depends.minecraft} filled in if missing, using the configured
+ *       game version with the patch component replaced by {@code "*"}
+ *       (via {@link Util#replacePatchWithWildcard}).</li>
+ *   <li>{@code depends.fabric-api} filled in as {@code "*"} when
+ *       {@code fabric_version} is set and the key is missing.</li>
+ *   <li>{@code Built with Allay v{version}.} footer appended to the
+ *       description if not already present.</li>
+ *   <li>{@code ${modId}} and {@code ${version}} tokens expanded as a final
+ *       string-level pass over the rendered JSON.</li>
+ * </ol>
+ *
+ * <p>Output is pretty-printed JSON to keep diffs readable.
+ */
+public final class FabricManifestPatcher implements ManifestPatcher {
+
+    private static final List<String> KNOWN_ENTRYPOINT_TYPE_ORDER =
+            List.of("main", "client", "server", "preLaunch", "modmenu");
+
+    private static final String INJECTED_INTERFACES_KEY = "loom:injected_interfaces";
+
+    private static final Pattern TOKEN = Pattern.compile("\\$\\{([a-zA-Z_][a-zA-Z0-9_]*)\\}");
+
+    @Override
+    public String patch(String sourceContent, PatchContext context) {
+        JsonObject manifest = parseOrEmpty(sourceContent);
+
+        applyTopLevelDefaults(manifest);
+        mergeEntrypoints(manifest, context.scanResult().entrypoints());
+        mergeMixinConfigs(manifest, context.mixinConfigFilenames());
+        mergeInjectedInterfaces(manifest, context.scanResult().injectedInterfaces());
+        ensureMinecraftDependency(manifest, context.minecraftVersion());
+        if (context.fabricApiVersion() != null && !context.fabricApiVersion().isBlank()) {
+            ensureFabricApiDependency(manifest);
+        }
+        appendDescriptionFooter(manifest, context.allayVersion());
+
+        String rendered = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(manifest);
+        return expandTokens(rendered, Map.of(
+                "modId", context.modId(),
+                "version", context.fullVersion()
+        ));
+    }
+
+    private static JsonObject parseOrEmpty(String sourceContent) {
+        if (sourceContent == null || sourceContent.isBlank()) {
+            return new JsonObject();
+        }
+        JsonElement parsed = JsonParser.parseString(sourceContent);
+        if (!parsed.isJsonObject()) {
+            return new JsonObject();
+        }
+        return parsed.getAsJsonObject();
+    }
+
+    private static void applyTopLevelDefaults(JsonObject manifest) {
+        // The order here is the order keys land in the JsonObject when missing — the
+        // resulting manifest follows the conventional fabric.mod.json shape.
+        if (!manifest.has("schemaVersion")) {
+            manifest.addProperty("schemaVersion", 1);
+        }
+        if (!manifest.has("id")) {
+            manifest.addProperty("id", "${modId}");
+        }
+        if (!manifest.has("version")) {
+            manifest.addProperty("version", "${version}");
+        }
+        if (!manifest.has("icon")) {
+            manifest.addProperty("icon", "assets/${modId}/icon.png");
+        }
+        if (!manifest.has("environment")) {
+            manifest.addProperty("environment", "*");
+        }
+    }
+
+    private static void mergeEntrypoints(JsonObject manifest, Map<String, List<String>> discovered) {
+        if (discovered == null || discovered.isEmpty()) {
+            return;
+        }
+        JsonObject existing = manifest.has("entrypoints") && manifest.get("entrypoints").isJsonObject()
+                ? manifest.getAsJsonObject("entrypoints")
+                : new JsonObject();
+
+        // Union existing + discovered per type; LinkedHashSet preserves insertion order
+        // within each type so a manually-listed entrypoint stays at the top of its bucket.
+        Map<String, Set<String>> merged = new LinkedHashMap<>();
+        for (String type : existing.keySet()) {
+            JsonElement arr = existing.get(type);
+            if (arr != null && arr.isJsonArray()) {
+                Set<String> bucket = merged.computeIfAbsent(type, k -> new LinkedHashSet<>());
+                for (JsonElement el : arr.getAsJsonArray()) {
+                    if (el.isJsonPrimitive() && el.getAsJsonPrimitive().isString()) {
+                        bucket.add(el.getAsString());
+                    }
+                }
+            }
+        }
+        for (Map.Entry<String, List<String>> e : discovered.entrySet()) {
+            merged.computeIfAbsent(e.getKey(), k -> new LinkedHashSet<>()).addAll(e.getValue());
+        }
+
+        // Rebuild in canonical type order: known sequence first, then alpha for any others.
+        JsonObject rebuilt = new JsonObject();
+        List<String> orderedTypes = new ArrayList<>();
+        for (String known : KNOWN_ENTRYPOINT_TYPE_ORDER) {
+            if (merged.containsKey(known)) {
+                orderedTypes.add(known);
+            }
+        }
+        List<String> others = new ArrayList<>();
+        for (String t : merged.keySet()) {
+            if (!KNOWN_ENTRYPOINT_TYPE_ORDER.contains(t)) {
+                others.add(t);
+            }
+        }
+        Collections.sort(others);
+        orderedTypes.addAll(others);
+
+        for (String type : orderedTypes) {
+            Set<String> entries = merged.get(type);
+            if (entries.isEmpty()) {
+                continue;
+            }
+            JsonArray arr = new JsonArray();
+            for (String ref : entries) {
+                arr.add(ref);
+            }
+            rebuilt.add(type, arr);
+        }
+        manifest.add("entrypoints", rebuilt);
+    }
+
+    private static void mergeMixinConfigs(JsonObject manifest, List<String> discoveredFilenames) {
+        Set<String> merged = new TreeSet<>();
+        if (manifest.has("mixins") && manifest.get("mixins").isJsonArray()) {
+            for (JsonElement el : manifest.getAsJsonArray("mixins")) {
+                if (el.isJsonPrimitive() && el.getAsJsonPrimitive().isString()) {
+                    merged.add(el.getAsString());
+                }
+            }
+        }
+        if (discoveredFilenames != null) {
+            merged.addAll(discoveredFilenames);
+        }
+        if (merged.isEmpty()) {
+            return;
+        }
+        JsonArray arr = new JsonArray();
+        for (String name : merged) {
+            arr.add(name);
+        }
+        manifest.add("mixins", arr);
+    }
+
+    private static void mergeInjectedInterfaces(JsonObject manifest, Map<String, List<String>> ifaceToTargets) {
+        if (ifaceToTargets == null || ifaceToTargets.isEmpty()) {
+            return;
+        }
+        // Invert: target → set of interfaces. Class names use slashes per loader convention.
+        Map<String, Set<String>> targetToIfaces = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> e : ifaceToTargets.entrySet()) {
+            String iface = e.getKey().replace('.', '/');
+            for (String target : e.getValue()) {
+                targetToIfaces.computeIfAbsent(target.replace('.', '/'), k -> new TreeSet<>()).add(iface);
+            }
+        }
+
+        JsonObject custom = manifest.has("custom") && manifest.get("custom").isJsonObject()
+                ? manifest.getAsJsonObject("custom")
+                : new JsonObject();
+        JsonObject existing = custom.has(INJECTED_INTERFACES_KEY)
+                && custom.get(INJECTED_INTERFACES_KEY).isJsonObject()
+                ? custom.getAsJsonObject(INJECTED_INTERFACES_KEY)
+                : new JsonObject();
+
+        // Merge with anything the user pre-declared.
+        for (String key : existing.keySet()) {
+            JsonElement arr = existing.get(key);
+            if (arr != null && arr.isJsonArray()) {
+                Set<String> bucket = targetToIfaces.computeIfAbsent(key, k -> new TreeSet<>());
+                for (JsonElement el : arr.getAsJsonArray()) {
+                    if (el.isJsonPrimitive() && el.getAsJsonPrimitive().isString()) {
+                        bucket.add(el.getAsString());
+                    }
+                }
+            }
+        }
+
+        // Sort target keys alphabetically for stable output.
+        Map<String, Set<String>> sortedByTarget = new java.util.TreeMap<>(targetToIfaces);
+        JsonObject rebuilt = new JsonObject();
+        for (Map.Entry<String, Set<String>> e : sortedByTarget.entrySet()) {
+            JsonArray arr = new JsonArray();
+            for (String iface : e.getValue()) {
+                arr.add(iface);
+            }
+            rebuilt.add(e.getKey(), arr);
+        }
+        custom.add(INJECTED_INTERFACES_KEY, rebuilt);
+        manifest.add("custom", custom);
+    }
+
+    private static void ensureMinecraftDependency(JsonObject manifest, String minecraftVersion) {
+        JsonObject depends = manifest.has("depends") && manifest.get("depends").isJsonObject()
+                ? manifest.getAsJsonObject("depends")
+                : new JsonObject();
+        if (!depends.has("minecraft")) {
+            depends.addProperty("minecraft", Util.replacePatchWithWildcard(minecraftVersion));
+        }
+        manifest.add("depends", depends);
+    }
+
+    private static void ensureFabricApiDependency(JsonObject manifest) {
+        JsonObject depends = manifest.has("depends") && manifest.get("depends").isJsonObject()
+                ? manifest.getAsJsonObject("depends")
+                : new JsonObject();
+        if (!depends.has("fabric-api")) {
+            depends.addProperty("fabric-api", "*");
+        }
+        manifest.add("depends", depends);
+    }
+
+    private static void appendDescriptionFooter(JsonObject manifest, String allayVersion) {
+        String footer = "Built with Allay v" + allayVersion + ".";
+        String existing = manifest.has("description") && manifest.get("description").isJsonPrimitive()
+                ? manifest.get("description").getAsString()
+                : "";
+        if (existing.contains(footer)) {
+            return;
+        }
+        String updated = existing.isEmpty() ? footer : existing + " " + footer;
+        manifest.add("description", new JsonPrimitive(updated));
+    }
+
+    static String expandTokens(String value, Map<String, String> bindings) {
+        if (value == null || value.indexOf('$') < 0) {
+            return value;
+        }
+        Matcher m = TOKEN.matcher(value);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            String key = m.group(1);
+            String replacement = bindings.containsKey(key) ? bindings.get(key) : m.group();
+            m.appendReplacement(out, Matcher.quoteReplacement(replacement));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+}
