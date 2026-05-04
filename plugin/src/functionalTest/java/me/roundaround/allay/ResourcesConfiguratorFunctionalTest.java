@@ -10,6 +10,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Writer;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -76,6 +77,84 @@ class ResourcesConfiguratorFunctionalTest {
         String out = run("printDeps").getOutput();
         assertTrue(out.contains("populateModResources"),
                 "processResources depends on populateModResources: " + out);
+    }
+
+    @Test
+    void libraryLangFilesMergeIntoConsumerLangOutput() throws IOException {
+        // Build a fixture library JAR carrying assets/roundalib/lang/en_us.json.
+        File libJar = new File(projectDir, "fixtures/roundalib-core-1.0.0+26.1.jar");
+        libJar.getParentFile().mkdirs();
+        try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
+             var jos = new java.util.jar.JarOutputStream(os)) {
+            jos.putNextEntry(new java.util.jar.JarEntry("assets/roundalib/lang/en_us.json"));
+            jos.write("""
+                    {"core.title": "From Library", "library.only": "Only In Library"}
+                    """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            jos.closeEntry();
+        }
+
+        // Project lang file under the consumer's own namespace, with one
+        // collision and one project-only entry.
+        File projectLangDir = new File(projectDir, "src/main/resources/assets/testmod/lang");
+        projectLangDir.mkdirs();
+        write(new File(projectLangDir, "en_us.json"),
+                "{\"core.title\": \"From Consumer\", \"consumer.only\": \"Only In Consumer\"}");
+
+        // Stub scan-result file the task will consume in lieu of processAnnotations'.
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-lib-lang-test\"\n");
+        // Don't opt into the real library — that would force resolution of the
+        // {libId}Bundle config against a Maven repo that doesn't have our fixture.
+        // Instead, leave the consumer in non-bundling mode and manually populate
+        // the task's libraryBundleJars + libraryAssetNamespace inputs with the
+        // fixture JAR. This exercises the same code path PopulateModResourcesTask
+        // would run in production.
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                    libraryBundleJars.setFrom(files("fixtures/roundalib-core-1.0.0+26.1.jar"))
+                    libraryAssetNamespace.set("roundalib")
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+        run("populateModResources");
+
+        File mergedLang = new File(projectDir,
+                "build/allay/resources/assets/testmod/lang/en_us.json");
+        assertTrue(mergedLang.exists(),
+                "Merged lang file written under the consumer namespace: " + mergedLang);
+
+        String content = java.nio.file.Files.readString(mergedLang.toPath());
+        // Project's value WINS on key collision (SPEC §5.4 step 4).
+        assertTrue(content.contains("\"core.title\": \"From Consumer\""),
+                "Project key WINS on collision with library: " + content);
+        // Library-only entries flow through.
+        assertTrue(content.contains("\"library.only\": \"Only In Library\""),
+                "Library-only entries flow into merged output: " + content);
+        // Consumer-only entries also flow through.
+        assertTrue(content.contains("\"consumer.only\": \"Only In Consumer\""),
+                "Project-only entries also present: " + content);
+
+        // Staging dir must NOT remain in the final output (would ship in the JAR otherwise).
+        File staging = new File(projectDir, "build/allay/resources/.library-lang-extract");
+        assertFalse(staging.exists(),
+                "Staging dir wiped after merge: " + staging);
     }
 
     @Test

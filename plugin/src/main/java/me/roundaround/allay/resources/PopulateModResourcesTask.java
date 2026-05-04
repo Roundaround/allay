@@ -3,13 +3,14 @@ package me.roundaround.allay.resources;
 import com.google.gson.Gson;
 import me.roundaround.allay.annotations.ScanResult;
 import org.gradle.api.DefaultTask;
+import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
-import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputDirectory;
 import org.gradle.api.tasks.InputFile;
+import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.PathSensitive;
@@ -52,6 +53,28 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     @Optional
     public abstract DirectoryProperty getProjectResourcesDir();
+
+    /**
+     * Resolved JARs from the {@code {libId}Bundle} configuration. Used to
+     * extract per-library {@code assets/{libId}/lang/} files and merge them
+     * into the consumer's lang output (SPEC §5.4 step 4). Empty when no
+     * library is opted in. Library lang files are also implicitly excluded
+     * from the Shadow JAR output by Phase 11e — this task is the canonical
+     * carrier of merged lang content.
+     */
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getLibraryBundleJars();
+
+    /**
+     * Asset namespace under which the library publishes resources, e.g.
+     * {@code "roundalib"} or {@code "trove"}. Drives the
+     * {@code assets/{libNamespace}/lang/} extraction path. Empty when no
+     * library is opted in (the lang-extraction step short-circuits).
+     */
+    @Input
+    @Optional
+    public abstract Property<String> getLibraryAssetNamespace();
 
     @Input
     public abstract Property<String> getGroupId();
@@ -97,14 +120,37 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
         String modId = getModId().get();
 
         // Step 1: lang merging (loader-agnostic) — output to assets/{modId}/lang/.
+        // Sources are: (a) project lang files under src/main/resources/assets/{modId}/lang/,
+        // and (b) library JAR entries under assets/{libNamespace}/lang/ extracted to a temp
+        // directory inside outputDir. Project entries come BEFORE library entries in the
+        // sources list — but LangFileMerger does a putAll loop where later entries OVERWRITE
+        // earlier ones on key collisions (so we add library FIRST, project SECOND, and
+        // project keys win on collision per SPEC §5.4 step 4 "consumer overrides library").
+        Path langOutDir = outputDir.resolve("assets").resolve(modId).resolve("lang");
+        Path libraryLangExtract = outputDir.resolve(".library-lang-extract");
+        // Wipe before re-extracting so a stale entry from a previous run with different
+        // bundle contents doesn't sneak in.
+        LibraryLangExtractor.deleteRecursively(libraryLangExtract);
+
+        List<Path> langSources = new ArrayList<>();
+        if (!getLibraryBundleJars().isEmpty() && getLibraryAssetNamespace().isPresent()) {
+            langSources.addAll(LibraryLangExtractor.extract(
+                    getLibraryBundleJars(),
+                    getLibraryAssetNamespace().get(),
+                    libraryLangExtract));
+        }
         if (resourcesDir != null) {
-            Path langOutDir = outputDir.resolve("assets").resolve(modId).resolve("lang");
-            List<Path> langSources = collectLangSources(resourcesDir, modId);
+            langSources.addAll(collectLangSources(resourcesDir, modId));
+        }
+        if (!langSources.isEmpty()) {
             LangFileMerger.merge(langSources, Map.of(
                     "modId", modId,
                     "version", getFullVersion().get()
             ), langOutDir);
         }
+        // Tidy up the staging dir — its contents are merged into langOutDir
+        // and don't need to ship as standalone files inside the output dir.
+        LibraryLangExtractor.deleteRecursively(libraryLangExtract);
 
         // Step 3 (out of order — emit configs first so Step 2's manifest can reference them):
         // mixin config generation (loader-agnostic).

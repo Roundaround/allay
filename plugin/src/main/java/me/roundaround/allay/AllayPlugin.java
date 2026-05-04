@@ -57,12 +57,17 @@ public class AllayPlugin implements Plugin<Project> {
                 new RunConfigConfigurator(properties, activeLoader),
                 new ConstantsConfigurator(properties),
                 new AnnotationsConfigurator(),
+                // LibraryBundleConfigurator must run BEFORE ResourcesConfigurator: both
+                // use afterEvaluate, and Gradle invokes afterEvaluate actions in
+                // registration order. ResourcesConfigurator's afterEvaluate looks up the
+                // {libId}Bundle configuration to feed into populateModResources for
+                // library lang merging — it has to exist by then.
+                new LibraryBundleConfigurator(properties, activeLoader),
                 // ResourcesConfigurator must run AFTER AnnotationsConfigurator so its
                 // populateModResources can reference the processAnnotations task by name
                 // when wiring its scanResultFile input.
                 new ResourcesConfigurator(properties, activeLoader),
-                new VariantsConfigurator(properties, activeLoader),
-                new LibraryBundleConfigurator(properties, activeLoader)
+                new VariantsConfigurator(properties, activeLoader)
         );
         for (Configurator configurator : configurators) {
             configurator.apply(project);

@@ -4,10 +4,14 @@ import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayVersion;
 import me.roundaround.allay.annotations.ProcessAnnotationsTask;
 import me.roundaround.allay.dsl.AllayExtension;
+import me.roundaround.allay.dsl.LibraryExtension;
+import me.roundaround.allay.dsl.LibraryIdentity;
 import me.roundaround.allay.resources.PopulateModResourcesTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
+import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.file.DuplicatesStrategy;
+import org.gradle.api.file.FileCollection;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskProvider;
@@ -85,11 +89,54 @@ public final class ResourcesConfigurator implements Configurator {
 
         // Library mode: disable the task. The library project ships hand-authored
         // resources and doesn't want them clobbered by the patcher.
+        // Outside library mode: wire the {libId}Bundle configuration (registered
+        // by LibraryBundleConfigurator in afterEvaluate too) onto
+        // populateModResources so library lang files merge alongside project ones.
         project.afterEvaluate(p -> {
             AllayExtension extension = p.getExtensions().getByType(AllayExtension.class);
             if (extension.isConfiguredForLibrary()) {
                 populate.configure(t -> t.setEnabled(false));
+                return;
             }
+            wireLibraryBundleJars(p, extension, populate);
+        });
+    }
+
+    /**
+     * If the consumer opted into a library, find the {@code {libId}Bundle}
+     * configuration registered by {@link LibraryBundleConfigurator} and feed
+     * it onto the populate task as {@code libraryBundleJars}. Both
+     * configurators run in {@code afterEvaluate}; relying on configuration
+     * iteration order is fine because Gradle invokes {@code afterEvaluate}
+     * actions in registration order, and {@link LibraryBundleConfigurator}
+     * is registered later in the configurator chain — by the time this
+     * action runs, the bundle config exists.
+     */
+    private static void wireLibraryBundleJars(
+            Project project,
+            AllayExtension extension,
+            TaskProvider<PopulateModResourcesTask> populate) {
+        LibraryExtension library = extension.getLibrary();
+        if (!library.isActive()) {
+            return;
+        }
+        LibraryIdentity identity = library.getIdentity();
+        Configuration bundle = project.getConfigurations().findByName(identity.bundleConfigurationName());
+        if (bundle == null) {
+            // LibraryBundleConfigurator skipped registration — should not happen
+            // when library.isActive() is true and we're not in library mode, but
+            // a defensive log keeps a future regression visible without crashing.
+            project.getLogger().warn(
+                    "Allay: library is active but bundle configuration '{}' is missing — "
+                            + "library lang merge will skip.",
+                    identity.bundleConfigurationName());
+            return;
+        }
+        FileCollection bundleFiles = bundle;
+        populate.configure(task -> {
+            task.getLibraryBundleJars().from(bundleFiles);
+            task.getLibraryAssetNamespace().set(identity.assetNamespace());
+            task.dependsOn(bundleFiles);
         });
     }
 }
