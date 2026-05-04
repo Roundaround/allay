@@ -298,9 +298,9 @@ Three workflows are independently invocable. Build them separately.
 
 ## Phase 16 — Cleanup tasks (§6)
 
-- [ ] `cleanAllayCache` — wipes `{cache}` (per-project Allay cache).
-- [ ] `deleteCachedPlugin` — wipes `{gradleHome}/caches/modules-2/files-2.1/me.roundaround/allay` and the library group.
-- [ ] (`cleanGameArtifacts` already from Phase 5.)
+- [x] `cleanAllayCache` — wipes `{projectDir}/.gradle/allay/` (per-project Allay cache; same dir Phase 15 stores `release/published-versions.json` under).
+- [x] `deleteCachedPlugin` — wipes Allay's own artifact dir from Gradle's global module cache (`{gradleHome}/caches/modules-2/files-2.1/me.roundaround/allay`) AND the active library's group dir when one's opted in. Library group resolved at task-execution time via `Provider` so `library.coordinates` set in the build script body is reflected.
+- [x] (`cleanGameArtifacts` already landed in Phase 5 — `GameArtifactConfigurator` owns it since that's the configurator with the cache directory it deletes.)
 
 ## Phase 17 — Standard task reconfiguration (§6 reconfiguration table)
 

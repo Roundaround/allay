@@ -1,6 +1,7 @@
 package me.roundaround.allay;
 
 import me.roundaround.allay.config.AnnotationsConfigurator;
+import me.roundaround.allay.config.CleanupConfigurator;
 import me.roundaround.allay.config.CompilationConfigurator;
 import me.roundaround.allay.config.Configurator;
 import me.roundaround.allay.config.ConstantsConfigurator;
@@ -82,7 +83,9 @@ public class AllayPlugin implements Plugin<Project> {
                 // Mod-hosting publishing (Modrinth + CurseForge) runs after
                 // PublishingConfigurator so it can also derive its primary artifact
                 // from the same shadowJar/jar dispatch.
-                new ModHostingPublishingConfigurator(properties, activeLoader)
+                new ModHostingPublishingConfigurator(properties, activeLoader),
+                // Cleanup tasks — pure registration, no other state needed.
+                new CleanupConfigurator()
         );
         for (Configurator configurator : configurators) {
             configurator.apply(project);
