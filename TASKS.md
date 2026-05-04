@@ -191,7 +191,7 @@ Reads `out.json` from Phase 8 and produces the merged resources Shadow/processRe
   - `Constants.java` (sources JAR): `ConstantsSourceRewriter` does the textual rewrite of the `ACTIVE_VARIANT` initializer's RHS.
   - Variant constant name passes through `Util.toUpperSnakeCase` so `"alpha-test"` → `ALPHA_TEST` (matches Phase 7's `Variant` enum constant naming).
 - [x] BASE variant is unmodified input (no copy). The canonical `jar`/`sourcesJar` outputs ARE the BASE pair; `variantJars` only produces the non-BASE entries.
-- [~] Wire `variantJars` into `assemble` and `GenerateModuleMetadata`. (`assemble` dependency wired; `GenerateModuleMetadata` wiring lands with Phase 14 publishing — that's the configurator that owns the publication.)
+- [x] Wire `variantJars` into `assemble` and `GenerateModuleMetadata`. (`assemble` dependency wired in Phase 10; `GenerateModuleMetadata` wiring landed with Phase 14 via `GenerateModuleMetadataAdapter.dependsOnVariantJars(...)` — adds the dep on every `GenerateModuleMetadata` task so the `.module` file picks up variant artifacts.)
 
 ## Phase 11 — Library bundling and shaded JAR (§5.4, §5.9)
 
@@ -256,14 +256,14 @@ Every name below is derived from the active library's `LibraryIdentity` (parsed 
 
 ## Phase 14 — Maven publishing (§5.8)
 
-- [ ] `PublishingConfigurator` registers `maven` publication with `groupId={group_id}`, `artifactId={mod_id}`, `version={fullVersion}` only when both `selfHostedMavenUser`/`Pass` are set.
-- [ ] Remote repo with `PasswordCredentials`.
-- [ ] After-evaluation primary artifact wiring:
-  - Library mode / no-library: `java` software component.
-  - Consumer bundling library: shaded JAR task.
-- [ ] Per-variant: add binary + sources JAR from `variantJars` as additional publication artifacts; classifier parsed from filename (`{variant}` / `{variant}-sources`).
-- [ ] `publishRelease`, `publishLocal` aliases (§6).
-- [ ] `openMavenLocalRepo` task (§6).
+- [x] `PublishingConfigurator` registers `maven` publication with `groupId={group_id}`, `artifactId={mod_id}`, `version={fullVersion}` only when both `selfHostedMavenUser`/`Pass` are set. (Gating happens through `CorePluginsConfigurator` — `maven-publish` is only applied when creds exist, so the publication wiring naturally skips otherwise.)
+- [x] Remote repo with `PasswordCredentials`. (Name = `RoundaroundMaven`, URL = `https://maven.rnda.dev/releases/`.)
+- [x] After-evaluation primary artifact wiring:
+  - Library mode / no-library: `java` software component (`publication.from(components.java)`).
+  - Consumer bundling library: shaded JAR task (`publication.artifact(shadowJarTask)`). Going through `from(java)` would try to consume the `jar` task, which is disabled in bundling mode.
+- [x] Per-variant: add binary + sources JAR from `variantJars` as additional publication artifacts; classifier `{variant}` for binaries, `{variant}-sources` for sources. Each artifact's `builtBy(variantJarsTask)` is set so Gradle realizes the variant outputs in the publish task graph. (Closes Phase 10's `[~]`-marked GenerateModuleMetadata wiring too — `GenerateModuleMetadataAdapter.dependsOnVariantJars(...)` adds the dep on every `GenerateModuleMetadata` task in the project so the `.module` file picks up the variant artifacts.)
+- [x] `publishRelease`, `publishLocal` aliases (§6). (`publishLocal` → `publishMavenPublicationToMavenLocal`; `publishRelease` → `publishMavenPublicationToRoundaroundMavenRepository`.)
+- [x] `openMavenLocalRepo` task (§6). (`OpenLocalMavenRepoTask` always registered — developer-convenience task that doesn't depend on creds. Reads `mavenLocal().getUrl()` at config time; resolves to `{mavenLocal}/{groupId-as-path}/{modId}/{fullVersion}/` at execution time and opens via the `Desktop` API.)
 
 ## Phase 15 — Mod hosting platform publishing (§5.14)
 

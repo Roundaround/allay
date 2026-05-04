@@ -10,6 +10,7 @@ import me.roundaround.allay.config.ExtensionsConfigurator;
 import me.roundaround.allay.config.GameArtifactConfigurator;
 import me.roundaround.allay.config.InterfaceInjectionsConfigurator;
 import me.roundaround.allay.config.LibraryBundleConfigurator;
+import me.roundaround.allay.config.PublishingConfigurator;
 import me.roundaround.allay.config.ResourcesConfigurator;
 import me.roundaround.allay.config.RunConfigConfigurator;
 import me.roundaround.allay.config.VariantsConfigurator;
@@ -71,7 +72,12 @@ public class AllayPlugin implements Plugin<Project> {
                 new ResourcesConfigurator(properties, activeLoader),
                 new VariantsConfigurator(properties, activeLoader),
                 new DevWorldConfigurator(),
-                new InterfaceInjectionsConfigurator(activeLoader)
+                new InterfaceInjectionsConfigurator(activeLoader),
+                // PublishingConfigurator runs LAST so it sees the final state of
+                // jar/sourcesJar/shadowJar/variantJars task wiring from earlier
+                // configurators when it wires the publication's primary +
+                // additional artifacts in afterEvaluate.
+                new PublishingConfigurator(properties)
         );
         for (Configurator configurator : configurators) {
             configurator.apply(project);
