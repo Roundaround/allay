@@ -98,7 +98,7 @@ public final class ResourcesConfigurator implements Configurator {
                 populate.configure(t -> t.setEnabled(false));
                 return;
             }
-            wireLibraryBundleJars(p, extension, populate);
+            wireLibraryBundleJars(p, extension, populate, properties);
         });
     }
 
@@ -115,7 +115,8 @@ public final class ResourcesConfigurator implements Configurator {
     private static void wireLibraryBundleJars(
             Project project,
             AllayExtension extension,
-            TaskProvider<PopulateModResourcesTask> populate) {
+            TaskProvider<PopulateModResourcesTask> populate,
+            AllayProperties properties) {
         LibraryExtension library = extension.getLibrary();
         if (!library.isActive()) {
             return;
@@ -133,9 +134,18 @@ public final class ResourcesConfigurator implements Configurator {
             return;
         }
         FileCollection bundleFiles = bundle;
+        // Compute the post-Shadow relocated package prefix for the library:
+        // {groupId}.{modId}.{libId}. The Phase 11e Shadow JAR step will
+        // perform that exact relocation; PopulateModResourcesTask uses the
+        // value here to rewrite each library mixin config's `package` field
+        // so it points at the post-relocation classes (SPEC §5.4 step 5).
         populate.configure(task -> {
             task.getLibraryBundleJars().from(bundleFiles);
             task.getLibraryAssetNamespace().set(identity.assetNamespace());
+            task.getLibraryPackagePrefix().set(identity.packagePrefix());
+            task.getRelocatedLibraryPackagePrefix().set(
+                    properties.groupId.zip(properties.modId, (group, mod) ->
+                            group + "." + mod + "." + identity.id()));
             task.dependsOn(bundleFiles);
         });
     }

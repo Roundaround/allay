@@ -1,0 +1,220 @@
+package me.roundaround.allay.resources;
+
+import com.electronwill.nightconfig.core.CommentedConfig;
+import com.electronwill.nightconfig.core.Config;
+import com.electronwill.nightconfig.toml.TomlFormat;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import java.io.IOException;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Extracts mixin config files from each bundled library JAR, rewrites
+ * the embedded {@code package} field to match the Phase 11e Shadow
+ * relocation rule, renames each file with the consumer's {@code {modId}.}
+ * prefix, and returns the new filenames so the active loader's
+ * {@link ManifestPatcher} can add them to the consumer manifest's
+ * mixin reference list (SPEC §5.4 step 5).
+ *
+ * <p>Per-loader dispatch happens in {@link #readMixinFilenamesFromManifest}:
+ * Fabric/Quilt manifests are JSON ({@code mixins: [...]}); NeoForge/Forge
+ * manifests are TOML ({@code [[mixins]] config = "..."}). The output
+ * mixin configs themselves are loader-agnostic SpongePowered Mixin JSON,
+ * so the rewriting + emit steps are the same regardless.
+ *
+ * <p>The library's mixin config files (and the manifest entry itself)
+ * are excluded from the Phase 11e Shadow JAR output — the consumer's
+ * manifest is canonical, and the extracted-and-renamed configs ship
+ * inside {@code populateModResources}'s output directory.
+ */
+public final class LibraryMixinExtractor {
+
+    private LibraryMixinExtractor() {
+    }
+
+    /**
+     * Walk every bundle JAR; for each, locate the active loader's mod
+     * manifest, extract mixin config filenames from it, read each
+     * referenced mixin config, rewrite the {@code package} field per the
+     * relocation rule, write the rewritten config to {@code outputDir}
+     * with the {@code {modId}.} filename prefix, and return the new
+     * filenames in the order they were processed.
+     *
+     * @param jarFiles               Resolved bundle JARs.
+     * @param loaderId               Active loader id ({@code fabric}, {@code neoforge},
+     *                               {@code forge}, or {@code quilt} once landed).
+     * @param modManifestPath        JAR-internal path to the mod manifest
+     *                               (from {@code LoaderProfile.modManifestPath()}).
+     * @param libraryPackagePrefix   The library's own root package (e.g.
+     *                               {@code "me.roundaround.roundalib"}); matched
+     *                               against the existing {@code package} field.
+     * @param relocatedPackagePrefix The post-Shadow relocation target (e.g.
+     *                               {@code "com.example.testmod.roundalib"}).
+     * @param modId                  Consumer's mod id; used as the filename prefix.
+     * @param outputDir              Where the rewritten configs are written.
+     * @return New mixin config filenames, in iteration order, for the consumer
+     *         manifest patcher to reference.
+     */
+    public static List<String> extract(
+            Iterable<java.io.File> jarFiles,
+            String loaderId,
+            String modManifestPath,
+            String libraryPackagePrefix,
+            String relocatedPackagePrefix,
+            String modId,
+            Path outputDir) throws IOException {
+        Files.createDirectories(outputDir);
+        List<String> newFilenames = new ArrayList<>();
+
+        for (java.io.File jarFile : jarFiles) {
+            if (!jarFile.isFile()) {
+                continue;
+            }
+            try (FileSystem jarFs = FileSystems.newFileSystem(jarFile.toPath(), (ClassLoader) null)) {
+                Path manifestPath = jarFs.getPath(modManifestPath);
+                if (!Files.isRegularFile(manifestPath)) {
+                    // Library JAR doesn't carry this loader's manifest — could be a
+                    // common-jar or just a loader that doesn't ship a manifest.
+                    // Either way, no mixin configs to discover.
+                    continue;
+                }
+                String manifestContent = Files.readString(manifestPath);
+                List<String> mixinFilenames = readMixinFilenamesFromManifest(manifestContent, loaderId);
+                if (mixinFilenames.isEmpty()) {
+                    continue;
+                }
+
+                for (String originalFilename : mixinFilenames) {
+                    Path mixinConfigInJar = jarFs.getPath(originalFilename);
+                    if (!Files.isRegularFile(mixinConfigInJar)) {
+                        // Manifest references a non-existent file — nothing useful to ship.
+                        continue;
+                    }
+                    String original = Files.readString(mixinConfigInJar);
+                    String rewritten = rewritePackage(original, libraryPackagePrefix, relocatedPackagePrefix);
+                    String prefixedName = modId + "." + originalFilename;
+                    Path target = outputDir.resolve(prefixedName);
+                    if (target.getParent() != null) {
+                        Files.createDirectories(target.getParent());
+                    }
+                    Files.write(target, rewritten.getBytes(StandardCharsets.UTF_8));
+                    newFilenames.add(prefixedName);
+                }
+            }
+        }
+        return newFilenames;
+    }
+
+    /**
+     * Loader dispatch for "give me the mixin config filenames this manifest
+     * references." Fabric/Quilt = JSON {@code mixins: [...]}; NeoForge/Forge =
+     * TOML {@code [[mixins]] config = "..."}. Quilt isn't wired yet (stretch);
+     * unknown loaders return an empty list rather than throwing — the
+     * orchestrator already logged a one-time warning when the loader's
+     * patcher came back null.
+     */
+    static List<String> readMixinFilenamesFromManifest(String manifestContent, String loaderId) {
+        return switch (loaderId) {
+            case "fabric", "quilt" -> readMixinsFromJsonManifest(manifestContent);
+            case "neoforge", "forge" -> readMixinsFromTomlManifest(manifestContent);
+            default -> List.of();
+        };
+    }
+
+    private static List<String> readMixinsFromJsonManifest(String manifestContent) {
+        if (manifestContent == null || manifestContent.isBlank()) {
+            return List.of();
+        }
+        JsonElement parsed = JsonParser.parseString(manifestContent);
+        if (!parsed.isJsonObject()) {
+            return List.of();
+        }
+        JsonObject manifest = parsed.getAsJsonObject();
+        if (!manifest.has("mixins") || !manifest.get("mixins").isJsonArray()) {
+            return List.of();
+        }
+        List<String> filenames = new ArrayList<>();
+        for (JsonElement el : manifest.getAsJsonArray("mixins")) {
+            if (el.isJsonPrimitive() && el.getAsJsonPrimitive().isString()) {
+                filenames.add(el.getAsString());
+            } else if (el.isJsonObject() && el.getAsJsonObject().has("config")
+                    && el.getAsJsonObject().get("config").isJsonPrimitive()) {
+                // Fabric also supports {"config": "...", "environment": "..."} entries.
+                // Take the config value verbatim; the per-environment grouping is
+                // already inside the .mixins.json file itself, so we don't need to
+                // round-trip the environment marker here.
+                filenames.add(el.getAsJsonObject().get("config").getAsString());
+            }
+        }
+        return filenames;
+    }
+
+    private static List<String> readMixinsFromTomlManifest(String manifestContent) {
+        if (manifestContent == null || manifestContent.isBlank()) {
+            return List.of();
+        }
+        CommentedConfig config = TomlFormat.instance().createParser().parse(new StringReader(manifestContent));
+        Object mixins = config.get("mixins");
+        if (!(mixins instanceof List<?> entries)) {
+            return List.of();
+        }
+        List<String> filenames = new ArrayList<>();
+        for (Object entry : entries) {
+            if (entry instanceof Config c) {
+                Object configValue = c.get("config");
+                if (configValue instanceof String s) {
+                    filenames.add(s);
+                }
+            }
+        }
+        return filenames;
+    }
+
+    /**
+     * Rewrite the {@code package} field of a SpongePowered Mixin config so
+     * the {@code package} value the relocated library expects matches the
+     * post-Shadow class layout.
+     *
+     * <p>Two-pass:
+     * <ol>
+     *   <li>If the existing value starts with {@code libraryPackagePrefix},
+     *       splice in {@code relocatedPackagePrefix}. Preserves any sub-package
+     *       suffix the library uses (e.g.
+     *       {@code me.roundaround.roundalib.config.mixin → com.example.testmod.roundalib.config.mixin}).</li>
+     *   <li>Otherwise leave the value alone — the library's mixin lives in a
+     *       package that isn't being relocated, so it's the user's
+     *       responsibility to ensure it works.</li>
+     * </ol>
+     *
+     * <p>Output is pretty-printed JSON to match the rest of Allay's
+     * generated artifacts.
+     */
+    static String rewritePackage(String mixinConfig, String libraryPackagePrefix, String relocatedPackagePrefix) {
+        JsonElement parsed = JsonParser.parseString(mixinConfig);
+        if (!parsed.isJsonObject()) {
+            return mixinConfig;
+        }
+        JsonObject obj = parsed.getAsJsonObject();
+        if (obj.has("package") && obj.get("package").isJsonPrimitive()
+                && obj.get("package").getAsJsonPrimitive().isString()) {
+            String existing = obj.get("package").getAsString();
+            if (existing.equals(libraryPackagePrefix)) {
+                obj.addProperty("package", relocatedPackagePrefix);
+            } else if (existing.startsWith(libraryPackagePrefix + ".")) {
+                obj.addProperty("package",
+                        relocatedPackagePrefix + existing.substring(libraryPackagePrefix.length()));
+            }
+        }
+        return new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(obj);
+    }
+}

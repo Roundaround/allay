@@ -76,6 +76,29 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     @Optional
     public abstract Property<String> getLibraryAssetNamespace();
 
+    /**
+     * The library's own root package — e.g. {@code "me.roundaround.roundalib"}
+     * — derived from {@link me.roundaround.allay.dsl.LibraryIdentity#packagePrefix()}.
+     * Drives the rewrite of each library mixin config's {@code package} field
+     * so it points at the post-Shadow-relocation namespace
+     * ({@link #getRelocatedLibraryPackagePrefix()}). Empty when no library
+     * is opted in (the mixin-extraction step short-circuits).
+     */
+    @Input
+    @Optional
+    public abstract Property<String> getLibraryPackagePrefix();
+
+    /**
+     * The post-Shadow target package — {@code {groupId}.{modId}.{libId}}.
+     * Each library mixin config's {@code package} field is rewritten from
+     * {@link #getLibraryPackagePrefix()} to this value so the rewritten
+     * config matches the relocated bytecode the Shadow JAR will produce in
+     * Phase 11e.
+     */
+    @Input
+    @Optional
+    public abstract Property<String> getRelocatedLibraryPackagePrefix();
+
     @Input
     public abstract Property<String> getGroupId();
 
@@ -154,8 +177,28 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
 
         // Step 3 (out of order — emit configs first so Step 2's manifest can reference them):
         // mixin config generation (loader-agnostic).
-        List<String> mixinConfigFilenames = MixinConfigGenerator.generate(
-                modId, scanResult.mixins(), resourcesDir, outputDir);
+        List<String> mixinConfigFilenames = new ArrayList<>(MixinConfigGenerator.generate(
+                modId, scanResult.mixins(), resourcesDir, outputDir));
+
+        // Step 3b: extract + rewrite library mixin configs (SPEC §5.4 step 5).
+        // Walk each bundle JAR, parse the active loader's manifest to find the
+        // mixin config references, read each one, rewrite its `package` field to
+        // the post-Shadow-relocation target, write into outputDir with the
+        // {modId}. filename prefix, and add the new filenames to the list passed
+        // to the manifest patcher so the consumer manifest references them too.
+        if (!getLibraryBundleJars().isEmpty()
+                && getLibraryPackagePrefix().isPresent()
+                && getRelocatedLibraryPackagePrefix().isPresent()) {
+            List<String> libraryMixinFilenames = LibraryMixinExtractor.extract(
+                    getLibraryBundleJars(),
+                    getLoaderId().get(),
+                    getModManifestPath().get(),
+                    getLibraryPackagePrefix().get(),
+                    getRelocatedLibraryPackagePrefix().get(),
+                    modId,
+                    outputDir);
+            mixinConfigFilenames.addAll(libraryMixinFilenames);
+        }
 
         // Step 2: mod manifest patching (loader-specific dispatch).
         ManifestPatcher patcher = patcherFor(getLoaderId().get());
