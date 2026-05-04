@@ -247,14 +247,12 @@ Every name below is derived from the active library's `LibraryIdentity` (parsed 
 
 ## Phase 13 — Source-tree interface-injection updater (§5.13)
 
-- [ ] `updateInterfaceInjections` task scans **source files** with simple regex (imports, package, class decl, `@Mixin(value=…)`, `implements`). Loader-agnostic; the scan itself doesn't care which loader the project targets.
-- [ ] Resolves which interfaces inject into which target classes; writes the result into the active loader's source manifest at the loader-specific interface-injection key:
-  - Fabric (`fabric.mod.json`): `custom.loom:injected_interfaces` — class names use slashes.
-  - NeoForge (`META-INF/neoforge.mods.toml`): dedicated `[[interfaceInjection]]` table — TBD against real consumer.
-  - Forge (`META-INF/mods.toml`): same as NeoForge — TBD.
-  - Quilt (`quilt.mod.json`): `quilt_loader.injected_interfaces` — TBD against real consumer.
-- [ ] Invalidates the patched-game-JAR cache so the next build picks up the change.
-- [ ] Skipped if injected-interface feature disabled.
+- [x] `updateInterfaceInjections` task scans **source files** with simple regex (imports, package, class decl, `@Mixin(value=…)`, `implements`). Loader-agnostic; the scan itself doesn't care which loader the project targets. (`SourceFileScanner` returns a record per file: `className` FQN, `hasInjectedInterface`, `mixinTargets`, `implementsClauses`. Simple names in targets/implements resolve via the file's imports first, falling back to the file's package — same rule javac uses.)
+- [~] Resolves which interfaces inject into which target classes; writes the result into the active loader's source manifest at the loader-specific interface-injection key:
+  - Fabric (`fabric.mod.json`): `custom.loom:injected_interfaces` — class names use slashes. ✅ `FabricSourceManifestUpdater` inverts the resolver's `interface → targets` map into the manifest's `target → interfaces` layout, sorts both axes alphabetically, and removes the section entirely (along with the `custom` parent if it goes empty) when the resolved set is empty.
+  - NeoForge (`META-INF/neoforge.mods.toml`), Forge (`META-INF/mods.toml`), Quilt (`quilt.mod.json`): the per-loader source-manifest layout is marked TBD in SPEC. Task warns-and-skips with a clear "not yet implemented" message at lifecycle level + still prints the resolved entries so the consumer can hand-add them.
+- [~] Invalidates the patched-game-JAR cache so the next build picks up the change. (No-op for now — Phase 5's `patchGameJarForInjection` is itself deferred. Lifecycle log notes that "the next build picks up the manifest change automatically." Cache invalidation lands together with the patcher when it does.)
+- [x] No DSL toggle — the task is unconditionally registered (developer-invoked, no caching contract). Loader without a writer is the existing skip path.
 
 ## Phase 14 — Maven publishing (§5.8)
 
