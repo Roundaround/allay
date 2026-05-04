@@ -81,6 +81,21 @@ public abstract class LibraryExtension {
     }
 
     /**
+     * The full library coordinate to resolve from a Maven repo:
+     * {@code {version}+{minecraftVersion}}. Mirrors the consumer's
+     * project version layout — the library publishes the same
+     * {@code mod_version+minecraft_version} suffix Allay-built
+     * mods publish under.
+     */
+    public String fullVersion(String minecraftVersion) {
+        if (!getVersion().isPresent() || getVersion().get().isBlank()) {
+            throw new IllegalStateException(
+                    "library.version must be set before resolving a full version");
+        }
+        return getVersion().get() + "+" + minecraftVersion;
+    }
+
+    /**
      * Closes {@link #getModules()} under {@link #getModuleDependencies()}
      * and returns the result in stable iteration order (declaration order
      * of requested modules, then their deps in declaration order).

@@ -7,6 +7,7 @@ import me.roundaround.allay.config.ConstantsConfigurator;
 import me.roundaround.allay.config.CorePluginsConfigurator;
 import me.roundaround.allay.config.ExtensionsConfigurator;
 import me.roundaround.allay.config.GameArtifactConfigurator;
+import me.roundaround.allay.config.LibraryBundleConfigurator;
 import me.roundaround.allay.config.ResourcesConfigurator;
 import me.roundaround.allay.config.RunConfigConfigurator;
 import me.roundaround.allay.config.VariantsConfigurator;
@@ -60,7 +61,8 @@ public class AllayPlugin implements Plugin<Project> {
                 // populateModResources can reference the processAnnotations task by name
                 // when wiring its scanResultFile input.
                 new ResourcesConfigurator(properties, activeLoader),
-                new VariantsConfigurator(properties, activeLoader)
+                new VariantsConfigurator(properties, activeLoader),
+                new LibraryBundleConfigurator(properties, activeLoader)
         );
         for (Configurator configurator : configurators) {
             configurator.apply(project);

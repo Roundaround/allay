@@ -11,6 +11,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LibraryExtensionTest {
@@ -112,6 +113,28 @@ class LibraryExtensionTest {
         // perLoader defaults false → loader segment omitted, even when loaderId is supplied
         assertEquals(List.of("roundalib-core", "roundalib-gui"),
                 ext.resolvedArtifactIds("fabric"));
+    }
+
+    @Test
+    void fullVersionAppendsMinecraftVersion() {
+        LibraryExtension ext = newExtension();
+        ext.getVersion().set("1.0.0");
+        assertEquals("1.0.0+26.1", ext.fullVersion("26.1"));
+    }
+
+    @Test
+    void fullVersionThrowsWhenVersionUnset() {
+        LibraryExtension ext = newExtension();
+        // version unset (not even a default) — calling fullVersion before
+        // the consumer's library.version assignment is a programming error.
+        assertThrows(IllegalStateException.class, () -> ext.fullVersion("26.1"));
+    }
+
+    @Test
+    void fullVersionThrowsOnBlankVersion() {
+        LibraryExtension ext = newExtension();
+        ext.getVersion().set("   ");
+        assertThrows(IllegalStateException.class, () -> ext.fullVersion("26.1"));
     }
 
     @Test
