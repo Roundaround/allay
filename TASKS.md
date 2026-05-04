@@ -183,15 +183,16 @@ Reads `out.json` from Phase 8 and produces the merged resources Shadow/processRe
 
 ## Phase 10 — Variant builds (§5.10)
 
-- [ ] `variantJars` consumes `jar` and `sourcesJar` outputs, produces one binary + one sources JAR per non-BASE variant under `{buildDir}/variants/`.
-- [ ] Naming rule: `{base}-{variant}.jar`, `{base}-{variant}-sources.jar`.
-- [ ] Per-JAR rewrite (zip filesystem):
-  - **Active loader's mod manifest** (path from `LoaderProfile.modManifestPath()` — `fabric.mod.json` for Fabric, `META-INF/neoforge.mods.toml` for NeoForge, `META-INF/mods.toml` for Forge, `quilt.mod.json` for Quilt): append `({variant})` to the name field (`name` for Fabric/Quilt, `displayName` under `[[mods]]` for NeoForge/Forge); inject `Mod variant: {variant}.` into description before the auto-added "Built with…" footer (preserve line separators).
-  - `META-INF/MANIFEST.MF`: set `Allay-Variant: {variant}`.
-  - `Constants.class`: ASM rewrite of `<clinit>` `GETSTATIC` of `ACTIVE_VARIANT` to load the correct enum value (match by class internal-name `…Variant` and descriptor `…Variant;`). Warn but don't fail when missing (§5.10). Loader-agnostic.
-  - `Constants.java` (sources JAR): textual right-hand-side replacement for `ACTIVE_VARIANT = Variant.X` → `Variant.{name}`. Loader-agnostic.
-- [ ] BASE variant is unmodified input (no copy).
-- [ ] Wire `variantJars` into `assemble` and `GenerateModuleMetadata`.
+- [x] `variantJars` consumes `jar` and `sourcesJar` outputs, produces one binary + one sources JAR per non-BASE variant under `{buildDir}/variants/`.
+- [x] Naming rule: `{base}-{variant}.jar`, `{base}-{variant}-sources.jar`.
+- [x] Per-JAR rewrite (zip filesystem):
+  - **Active loader's mod manifest** (path from `LoaderProfile.modManifestPath()`): per-loader `VariantManifestUpdater` dispatches — `FabricVariantManifestUpdater` (JSON) for Fabric/Quilt, `TomlVariantManifestUpdater` for NeoForge/Forge. Appends ` ({variant})` to `name`/`displayName`; injects `Mod variant: {variant}.` into description before the "Built with…" footer (line separators preserved). Sources JAR has no manifest, so this is a no-op there.
+  - `META-INF/MANIFEST.MF`: upserts `Allay-Variant: {variant}` via line-based rewriter (avoids `java.util.jar.Manifest` ordering quirks).
+  - `Constants.class`: `ConstantsClassRewriter` ASM-rewrites the `<clinit>` `GETSTATIC` matching SPEC's `…Variant` internal-name + `…Variant;` descriptor rule. Warns when missing.
+  - `Constants.java` (sources JAR): `ConstantsSourceRewriter` does the textual rewrite of the `ACTIVE_VARIANT` initializer's RHS.
+  - Variant constant name passes through `Util.toUpperSnakeCase` so `"alpha-test"` → `ALPHA_TEST` (matches Phase 7's `Variant` enum constant naming).
+- [x] BASE variant is unmodified input (no copy). The canonical `jar`/`sourcesJar` outputs ARE the BASE pair; `variantJars` only produces the non-BASE entries.
+- [~] Wire `variantJars` into `assemble` and `GenerateModuleMetadata`. (`assemble` dependency wired; `GenerateModuleMetadata` wiring lands with Phase 14 publishing — that's the configurator that owns the publication.)
 
 ## Phase 11 — Library bundling and shaded JAR (§5.4, §5.9)
 
