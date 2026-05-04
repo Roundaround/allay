@@ -224,6 +224,78 @@ class CompilationConfiguratorFunctionalTest {
     }
 
     @Test
+    void filteredMavenCentralAlwaysRegisteredForJetBrainsAnnotations() throws IOException {
+        // SPEC §5.2: Maven Central is registered with an exclusive-content
+        // filter restricted to org.jetbrains. Without this, every Allay
+        // consumer's compileJava fails because the JetBrains annotations
+        // dependency Allay adds (compileOnly + testCompileOnly) lives on
+        // Central and isn't mirrored on Roundaround Maven.
+        writeBuild("""
+                tasks.register("printRepos") {
+                    val descriptors = repositories.map { repo ->
+                        if (repo is org.gradle.api.artifacts.repositories.MavenArtifactRepository) {
+                            "${repo.name}@${repo.url}"
+                        } else {
+                            repo.name
+                        }
+                    }
+                    doLast { descriptors.forEach { println("REPO: " + it) } }
+                }
+                """);
+        writeGradleProperties("");
+
+        String out = run("printRepos").getOutput();
+        assertTrue(out.contains("repo.maven.apache.org/maven2") || out.contains("MavenRepo"),
+                "Maven Central registered (under either name 'MavenRepo' or its default URL): " + out);
+    }
+
+    @Test
+    void compileJavaResolvesJetBrainsAnnotationsViaFilteredCentral() throws IOException {
+        // End-to-end regression guard for the JETBRAINS_ANNOTATIONS_RESOLUTION fix:
+        // a clean Allay-applied project must be able to resolve org.jetbrains:annotations
+        // (the artifact Allay adds to compileOnly/testCompileOnly) WITHOUT the
+        // consumer declaring repositories themselves.
+        writeBuild("""
+                tasks.register("resolveJetbrains") {
+                    val files = configurations.named("compileClasspath").get()
+                            .resolvedConfiguration.resolvedArtifacts
+                            .filter { it.moduleVersion.id.group == "org.jetbrains" }
+                            .map { it.file.name }
+                    doLast { files.forEach { println("RESOLVED: " + it) } }
+                }
+                """);
+        writeGradleProperties("");
+
+        String out = run("resolveJetbrains").getOutput();
+        assertTrue(out.contains("RESOLVED: annotations-"),
+                "JetBrains annotations JAR resolves via the filtered Central registration: " + out);
+    }
+
+    @Test
+    void filteredMavenCentralBlocksNonJetBrainsArtifacts() throws IOException {
+        // The exclusive-content filter must NOT let consumers piggy-back on
+        // Allay's Central registration to pull arbitrary Central artifacts —
+        // that would defeat SPEC §5.2's reproducibility-via-controlled-mirrors
+        // stance. A consumer wanting Guava must add their own mavenCentral().
+        writeBuild("""
+                dependencies {
+                    "implementation"("com.google.guava:guava:33.0.0-jre")
+                }
+                tasks.register("resolveGuava") {
+                    val files = configurations.named("compileClasspath").get()
+                            .resolvedConfiguration.lenientConfiguration.unresolvedModuleDependencies
+                            .map { it.selector.toString() }
+                    doLast { files.forEach { println("UNRESOLVED: " + it) } }
+                }
+                """);
+        writeGradleProperties("");
+
+        String out = run("resolveGuava").getOutput();
+        assertTrue(out.contains("UNRESOLVED: com.google.guava:guava"),
+                "Non-org.jetbrains Central artifacts blocked by the exclusive filter: " + out);
+    }
+
+    @Test
     void roundaroundRepoAlwaysRegistered_loaderRepoSwapsPerLoader() throws IOException {
         writeBuild("""
                 tasks.register("printRepos") {

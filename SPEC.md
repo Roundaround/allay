@@ -502,12 +502,19 @@ The following repositories are added in `afterEvaluate`:
   - `loader=forge` → MinecraftForge Maven (`https://maven.minecraftforge.net/`).
   - `loader=quilt` (stretch) → QuiltMC Maven (`https://maven.quiltmc.org/repository/release/`).
 - The ModMenu repository (only when `mod_menu_version` is set AND `loader=fabric|quilt`).
+- **Maven Central** (always, with an exclusive content filter limited to `org.jetbrains`).
+  Required to resolve the JetBrains annotations Allay adds to `compileOnly`/`testCompileOnly`
+  (see §5.3). The exclusive filter ensures consumers can't piggy-back on Allay's
+  Central registration to pull arbitrary Central artifacts — anything outside
+  `org.jetbrains` requires the consumer to declare their own `mavenCentral()`.
 - Maven Local (conditionally, with an exclusive content filter limited to:
   - the shared library's modules, when `library.local == true`
   - the plugin itself, when `allay_plugin_maven_local == true`).
 
-The exclusive content filter is required: an unrestricted Maven Local would bypass
-reproducibility for every dependency.
+The exclusive content filter on Maven Local is required: an unrestricted Maven Local
+would bypass reproducibility for every dependency. The same reasoning applies to
+Central — restricting it to `org.jetbrains` keeps Allay's controlled-mirrors stance
+intact for everything except the baseline annotations dependency.
 
 ### 5.3. Dependencies
 

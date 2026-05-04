@@ -110,7 +110,29 @@ public final class CompilationConfigurator implements Configurator {
             });
         }
 
+        addFilteredMavenCentral(project);
         addOptionalMavenLocal(project, extension);
+    }
+
+    /**
+     * Add Maven Central with an exclusive-content filter restricted to the
+     * groups Allay itself depends on from Central — currently only
+     * {@code org.jetbrains} (for the JetBrains annotations Allay adds to
+     * {@code compileOnly}/{@code testCompileOnly}). The exclusivity
+     * preserves SPEC §5.2's reproducibility-via-controlled-mirrors stance:
+     * a consumer can't accidentally pull a random Central artifact via
+     * Allay's registration; only the artifacts Allay itself adds are
+     * resolvable through this repo.
+     *
+     * <p>If Allay later adds another base dependency from a Central-only
+     * group (e.g. a different annotations library), extend the filter
+     * here to whitelist it.
+     */
+    private static void addFilteredMavenCentral(Project project) {
+        project.getRepositories().exclusiveContent(def -> {
+            def.forRepository(project.getRepositories()::mavenCentral);
+            def.filter(content -> content.includeGroup("org.jetbrains"));
+        });
     }
 
     /**
