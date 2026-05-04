@@ -97,6 +97,39 @@ public final class Constants {
         return "net.fabricmc:fabric-loader-junit:" + version;
     }
 
+    /**
+     * NeoForge's official testing framework
+     * ({@code net.neoforged:testframework}). Wired onto
+     * {@code testImplementation} when {@code init_loader_testing=true}
+     * on {@code loader=neoforge}. Versioned in lockstep with the
+     * {@code loader_version} property since the framework ships from the
+     * same source tree as NeoForge itself.
+     */
+    public static String neoforgeTestFrameworkCoordinates(String version) {
+        return "net.neoforged:testframework:" + version;
+    }
+
+    /**
+     * Forge's testing framework. Forge ships its testframework module
+     * alongside the loader artifact under the same Maven group; the
+     * coordinate matches the loader version. Wired onto
+     * {@code testImplementation} when {@code init_loader_testing=true}
+     * on {@code loader=forge}.
+     */
+    public static String forgeTestFrameworkCoordinates(String version) {
+        return "net.minecraftforge:testframework:" + version;
+    }
+
+    /**
+     * QSL-side test bridge for Quilt — Quilt doesn't ship a first-party
+     * JUnit harness yet, so consumers running tests on {@code loader=quilt}
+     * use the Fabric harness (Quilt is loader-binary-compatible with
+     * Fabric). Returned coordinate matches {@link #fabricLoaderJUnitCoordinates}.
+     */
+    public static String quiltLoaderJUnitCoordinates(String version) {
+        return fabricLoaderJUnitCoordinates(version);
+    }
+
     // The fabric-loader launcher coordinate moved to LoaderProfile.launcherCoordinate(),
     // which dispatches per active loader. This helper would be redundant.
 

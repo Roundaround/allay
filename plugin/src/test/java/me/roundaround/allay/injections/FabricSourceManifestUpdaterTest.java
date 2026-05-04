@@ -22,15 +22,18 @@ class FabricSourceManifestUpdaterTest {
         injections.put("com.example.testmod.Mountable",
                 new TreeSet<>(Set.of("net.minecraft.entity.Entity")));
 
-        String result = updater.update("""
+        SourceManifestUpdater.UpdateResult result = updater.update("""
                 {
                   "schemaVersion": 1,
                   "id": "testmod"
                 }
                 """, injections);
 
-        JsonObject json = JsonParser.parseString(result).getAsJsonObject();
-        assertTrue(json.has("custom"), "custom block created: " + result);
+        assertTrue(result.sidecars().isEmpty(),
+                "Fabric is inline-only — no sidecar files");
+
+        JsonObject json = JsonParser.parseString(result.manifestContent()).getAsJsonObject();
+        assertTrue(json.has("custom"), "custom block created: " + result.manifestContent());
         JsonObject custom = json.getAsJsonObject("custom");
         assertTrue(custom.has("loom:injected_interfaces"));
         JsonObject section = custom.getAsJsonObject("loom:injected_interfaces");
@@ -51,8 +54,8 @@ class FabricSourceManifestUpdaterTest {
         injections.put("com.example.testmod.Edible",
                 new TreeSet<>(Set.of("net.minecraft.entity.Entity")));
 
-        String result = updater.update("{}", injections);
-        JsonObject json = JsonParser.parseString(result).getAsJsonObject();
+        String content = updater.update("{}", injections).manifestContent();
+        JsonObject json = JsonParser.parseString(content).getAsJsonObject();
         var arr = json.getAsJsonObject("custom")
                 .getAsJsonObject("loom:injected_interfaces")
                 .getAsJsonArray("net/minecraft/entity/Entity");
@@ -70,16 +73,16 @@ class FabricSourceManifestUpdaterTest {
         injections.put("com.example.testmod.Mountable",
                 new TreeSet<>(Set.of("net.minecraft.entity.Entity")));
 
-        String result = updater.update("""
+        String content = updater.update("""
                 {
                   "schemaVersion": 1,
                   "id": "testmod",
                   "name": "Test Mod",
                   "depends": {"minecraft": "26.1.*"}
                 }
-                """, injections);
+                """, injections).manifestContent();
 
-        JsonObject json = JsonParser.parseString(result).getAsJsonObject();
+        JsonObject json = JsonParser.parseString(content).getAsJsonObject();
         assertEquals(1, json.get("schemaVersion").getAsInt());
         assertEquals("testmod", json.get("id").getAsString());
         assertEquals("Test Mod", json.get("name").getAsString());
@@ -93,7 +96,7 @@ class FabricSourceManifestUpdaterTest {
         injections.put("com.example.testmod.Mountable",
                 new TreeSet<>(Set.of("net.minecraft.entity.Entity")));
 
-        String result = updater.update("""
+        String content = updater.update("""
                 {
                   "id": "testmod",
                   "custom": {
@@ -101,9 +104,9 @@ class FabricSourceManifestUpdaterTest {
                     "loom:injected_interfaces": {}
                   }
                 }
-                """, injections);
+                """, injections).manifestContent();
 
-        JsonObject json = JsonParser.parseString(result).getAsJsonObject();
+        JsonObject json = JsonParser.parseString(content).getAsJsonObject();
         JsonObject custom = json.getAsJsonObject("custom");
         // Other custom entries preserved.
         assertTrue(custom.has("modmenu"));
@@ -117,7 +120,7 @@ class FabricSourceManifestUpdaterTest {
 
     @Test
     void emptyInjectionsRemovesExistingKey() {
-        String result = updater.update("""
+        String content = updater.update("""
                 {
                   "id": "testmod",
                   "custom": {
@@ -126,17 +129,17 @@ class FabricSourceManifestUpdaterTest {
                     }
                   }
                 }
-                """, new TreeMap<>());
+                """, new TreeMap<>()).manifestContent();
 
-        JsonObject json = JsonParser.parseString(result).getAsJsonObject();
+        JsonObject json = JsonParser.parseString(content).getAsJsonObject();
         // The custom block had only injected_interfaces — should be dropped entirely.
         assertFalse(json.has("custom"),
-                "custom dropped when its only entry was loom:injected_interfaces: " + result);
+                "custom dropped when its only entry was loom:injected_interfaces: " + content);
     }
 
     @Test
     void emptyInjectionsPreservesOtherCustomEntries() {
-        String result = updater.update("""
+        String content = updater.update("""
                 {
                   "id": "testmod",
                   "custom": {
@@ -146,9 +149,9 @@ class FabricSourceManifestUpdaterTest {
                     }
                   }
                 }
-                """, new TreeMap<>());
+                """, new TreeMap<>()).manifestContent();
 
-        JsonObject json = JsonParser.parseString(result).getAsJsonObject();
+        JsonObject json = JsonParser.parseString(content).getAsJsonObject();
         assertTrue(json.has("custom"),
                 "custom retained because modmenu still lives in it");
         JsonObject custom = json.getAsJsonObject("custom");
@@ -164,8 +167,9 @@ class FabricSourceManifestUpdaterTest {
                   "id": "testmod"
                 }
                 """;
-        String result = updater.update(input, new TreeMap<>());
-        assertEquals(input, result, "Verbatim return when there's nothing to do");
+        SourceManifestUpdater.UpdateResult result = updater.update(input, new TreeMap<>());
+        assertEquals(input, result.manifestContent(), "Verbatim return when there's nothing to do");
+        assertTrue(result.sidecars().isEmpty());
     }
 
     @Test
@@ -174,9 +178,9 @@ class FabricSourceManifestUpdaterTest {
         injections.put("com.example.testmod.Mountable",
                 new TreeSet<>(Set.of("net.minecraft.entity.Entity")));
 
-        String result = updater.update("", injections);
+        String content = updater.update("", injections).manifestContent();
 
-        JsonObject json = JsonParser.parseString(result).getAsJsonObject();
+        JsonObject json = JsonParser.parseString(content).getAsJsonObject();
         assertTrue(json.has("custom"));
         assertTrue(json.getAsJsonObject("custom")
                 .has("loom:injected_interfaces"));

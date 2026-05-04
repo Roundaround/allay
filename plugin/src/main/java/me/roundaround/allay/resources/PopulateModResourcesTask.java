@@ -225,15 +225,26 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
                 scanResult,
                 mixinConfigFilenames);
 
-        String patched = patcher.patch(sourceManifest, context);
+        ManifestPatcher.PatchResult patchResult = patcher.patch(sourceManifest, context);
         Path manifestOut = outputDir.resolve(manifestRelative);
         Files.createDirectories(manifestOut.getParent() == null ? outputDir : manifestOut.getParent());
-        Files.writeString(manifestOut, patched);
+        Files.writeString(manifestOut, patchResult.manifestContent());
+
+        // Write any patcher-requested sidecar files (NeoForge/Forge ship the
+        // interface injection map as a sidecar JSON referenced from the TOML
+        // manifest). Paths are relative to the populate output directory's
+        // root — matching what the manifest references.
+        for (ManifestPatcher.SidecarFile sidecar : patchResult.sidecars()) {
+            Path target = outputDir.resolve(sidecar.relativePath());
+            Files.createDirectories(target.getParent() == null ? outputDir : target.getParent());
+            Files.writeString(target, sidecar.content());
+        }
 
         getLogger().lifecycle(
-                "Resources: {} mixin configs, manifest written to {}",
+                "Resources: {} mixin configs, manifest written to {}, {} sidecar(s)",
                 mixinConfigFilenames.size(),
-                outputDir.relativize(manifestOut));
+                outputDir.relativize(manifestOut),
+                patchResult.sidecars().size());
     }
 
     private ScanResult readScanResult() throws IOException {

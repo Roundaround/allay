@@ -1,25 +1,30 @@
 package me.roundaround.allay.resources;
 
+import java.util.List;
+
 /**
  * Per-loader strategy for the mod-manifest patching step (SPEC §5.5
  * step 2). Implementations:
  * <ul>
  *   <li>{@link FabricManifestPatcher} — {@code fabric.mod.json} (JSON via Gson).</li>
- *   <li>NeoForge / Forge / Quilt patchers — TBD; will live alongside this
- *       interface and dispatch from {@code ResourcesConfigurator} on the
- *       active {@code LoaderProfile}.</li>
+ *   <li>{@link TomlManifestPatcher} — NeoForge ({@code META-INF/neoforge.mods.toml})
+ *       and Forge ({@code META-INF/mods.toml}); both use TOML via night-config and
+ *       share the same patcher parameterized by loader id.</li>
  * </ul>
  *
- * <p>Pure function: takes the source manifest content + the {@link PatchContext}
- * and returns the patched content as a string. No I/O — the caller writes
- * the result to the configured output path. This keeps the patchers easy
- * to unit-test and lets the orchestrating task own the file lifecycle.
+ * <p>Returns a {@link PatchResult} carrying the patched manifest plus an
+ * optional list of sidecar files (NeoForge/Forge ship the interface
+ * injection map as a separate JSON file referenced from the TOML
+ * manifest, paralleling the same shape
+ * {@link me.roundaround.allay.injections.SourceManifestUpdater} uses).
+ * Patchers do no I/O themselves — the orchestrating task owns the file
+ * lifecycle.
  */
 public interface ManifestPatcher {
 
     /**
      * Apply every step of SPEC §5.5 step 2 to the source manifest and
-     * return the patched content.
+     * return the patched content + any sidecar files.
      *
      * @param sourceContent Original manifest content. May be {@code null}
      *                      or empty when the consumer doesn't ship a
@@ -27,7 +32,35 @@ public interface ManifestPatcher {
      *                      defaults.
      * @param context       Bindings + auto-discovered data. See
      *                      {@link PatchContext}.
-     * @return Patched manifest content, ready to write.
+     * @return Patched manifest content + any sidecar files.
      */
-    String patch(String sourceContent, PatchContext context);
+    PatchResult patch(String sourceContent, PatchContext context);
+
+    /**
+     * Result of a {@link #patch} call.
+     *
+     * @param manifestContent The patched manifest content.
+     * @param sidecars        Files to write alongside the manifest. Paths are
+     *                        relative to the populate output directory's root
+     *                        (i.e. the same root the manifest lands at).
+     */
+    record PatchResult(String manifestContent, List<SidecarFile> sidecars) {
+
+        public static PatchResult inlineOnly(String manifestContent) {
+            return new PatchResult(manifestContent, List.of());
+        }
+    }
+
+    /**
+     * A sidecar file the patcher wants the task to write alongside the
+     * manifest. Patcher-side sidecars are write-only (unlike the
+     * source-manifest updater's, which can also delete) — populate
+     * always re-renders into a fresh output dir, so deletion isn't
+     * meaningful.
+     *
+     * @param relativePath Path relative to the output directory's root.
+     * @param content      Content to write.
+     */
+    record SidecarFile(String relativePath, String content) {
+    }
 }

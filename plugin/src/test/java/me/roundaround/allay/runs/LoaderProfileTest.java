@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -77,14 +78,26 @@ class LoaderProfileTest {
     }
 
     @Test
-    void onlyFabricRunConfigIsVerified() {
-        assertTrue(LoaderProfile.FABRIC.runConfigVerified());
-        // NEOFORGE/FORGE/QUILT main-class strings are aspirational placeholders;
-        // runConfigVerified() returns false until they're checked against real
-        // consumers and FML JVM args are filled in.
-        assertFalse(LoaderProfile.NEOFORGE.runConfigVerified());
-        assertFalse(LoaderProfile.FORGE.runConfigVerified());
-        assertFalse(LoaderProfile.QUILT.runConfigVerified());
+    void fmlLoadersExposeLaunchTargets_fabricLikeLoadersDoNot() {
+        // Fabric and Quilt: main class IS the launcher (KnotClient); no extra
+        // --launchTarget arg needed.
+        assertNull(LoaderProfile.FABRIC.clientLaunchTarget());
+        assertNull(LoaderProfile.FABRIC.serverLaunchTarget());
+        assertNull(LoaderProfile.QUILT.clientLaunchTarget());
+        assertNull(LoaderProfile.QUILT.serverLaunchTarget());
+
+        // NeoForge / Forge use BootstrapLauncher with --launchTarget <name>
+        // to dispatch to the correct entry point (FML's launcher convention).
+        assertEquals("neoforgeclientdev", LoaderProfile.NEOFORGE.clientLaunchTarget());
+        assertEquals("neoforgeserverdev", LoaderProfile.NEOFORGE.serverLaunchTarget());
+        assertEquals("forgeclientuserdev", LoaderProfile.FORGE.clientLaunchTarget());
+        assertEquals("forgeserveruserdev", LoaderProfile.FORGE.serverLaunchTarget());
+
+        // BootstrapLauncher is the JVM entry point for both FML loaders.
+        assertEquals("cpw.mods.bootstraplauncher.BootstrapLauncher",
+                LoaderProfile.NEOFORGE.clientMainClass());
+        assertEquals("cpw.mods.bootstraplauncher.BootstrapLauncher",
+                LoaderProfile.FORGE.clientMainClass());
     }
 
     @Test

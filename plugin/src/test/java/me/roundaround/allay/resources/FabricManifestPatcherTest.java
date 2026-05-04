@@ -20,7 +20,7 @@ class FabricManifestPatcherTest {
 
     @Test
     void emptySourceFillsTopLevelDefaultsAndExpandsTokens() {
-        String out = patcher.patch(null, ctx().build());
+        String out = patcher.patch(null, ctx().build()).manifestContent();
         JsonObject root = parse(out);
         assertEquals(1, root.get("schemaVersion").getAsInt());
         assertEquals("testmod", root.get("id").getAsString());
@@ -45,7 +45,7 @@ class FabricManifestPatcherTest {
                   "license": "MIT"
                 }
                 """;
-        String out = patcher.patch(source, ctx().build());
+        String out = patcher.patch(source, ctx().build()).manifestContent();
         JsonObject root = parse(out);
         assertEquals("custom", root.get("id").getAsString());
         assertEquals("9.9.9", root.get("version").getAsString());
@@ -57,8 +57,8 @@ class FabricManifestPatcherTest {
 
     @Test
     void footerNotDuplicatedOnSecondPatch() {
-        String firstPass = patcher.patch(null, ctx().build());
-        String secondPass = patcher.patch(firstPass, ctx().build());
+        String firstPass = patcher.patch(null, ctx().build()).manifestContent();
+        String secondPass = patcher.patch(firstPass, ctx().build()).manifestContent();
         JsonObject root = parse(secondPass);
         // The footer should appear exactly once even though we patched twice.
         String description = root.get("description").getAsString();
@@ -83,7 +83,7 @@ class FabricManifestPatcherTest {
         entrypoints.put("aextra", List.of("com.example.A"));
 
         ScanResult scan = new ScanResult(entrypoints, Map.of(), Map.of());
-        String out = patcher.patch(null, ctx().scanResult(scan).build());
+        String out = patcher.patch(null, ctx().scanResult(scan).build()).manifestContent();
         JsonObject root = parse(out);
 
         // Walk the rendered string to verify key order: main → client → server → preLaunch → modmenu → aextra → zextra
@@ -117,7 +117,7 @@ class FabricManifestPatcherTest {
         Map<String, List<String>> discovered = Map.of(
                 "main", List.of("com.example.AutoDiscovered"));
         ScanResult scan = new ScanResult(discovered, Map.of(), Map.of());
-        String out = patcher.patch(source, ctx().scanResult(scan).build());
+        String out = patcher.patch(source, ctx().scanResult(scan).build()).manifestContent();
         JsonObject root = parse(out);
         var mainArr = root.getAsJsonObject("entrypoints").getAsJsonArray("main");
         assertEquals(2, mainArr.size());
@@ -133,7 +133,7 @@ class FabricManifestPatcherTest {
                 }
                 """;
         String out = patcher.patch(source,
-                ctx().mixinConfigFilenames(List.of("zeta.mixins.json", "alpha.mixins.json", "existing.mixins.json")).build());
+                ctx().mixinConfigFilenames(List.of("zeta.mixins.json", "alpha.mixins.json", "existing.mixins.json")).build()).manifestContent();
         JsonObject root = parse(out);
         var mixinsArr = root.getAsJsonArray("mixins");
         // Sorted alphabetically: alpha, existing, zeta — deduped existing → 3 entries.
@@ -151,7 +151,7 @@ class FabricManifestPatcherTest {
                         "net.minecraft.world.entity.decoration.ArmorStand"));
         ScanResult scan = new ScanResult(Map.of(), Map.of(), ifaceToTargets);
 
-        String out = patcher.patch(null, ctx().scanResult(scan).build());
+        String out = patcher.patch(null, ctx().scanResult(scan).build()).manifestContent();
         JsonObject root = parse(out);
         JsonObject injected = root.getAsJsonObject("custom").getAsJsonObject("loom:injected_interfaces");
 
@@ -164,7 +164,7 @@ class FabricManifestPatcherTest {
 
     @Test
     void minecraftDependencyMaskedToWildcardPatch() {
-        String out = patcher.patch(null, ctx().minecraftVersion("26.1.2").build());
+        String out = patcher.patch(null, ctx().minecraftVersion("26.1.2").build()).manifestContent();
         JsonObject root = parse(out);
         assertEquals("26.1.*", root.getAsJsonObject("depends").get("minecraft").getAsString());
     }
@@ -176,7 +176,7 @@ class FabricManifestPatcherTest {
                   "depends": {"minecraft": "26.1.5"}
                 }
                 """;
-        String out = patcher.patch(source, ctx().minecraftVersion("26.1.2").build());
+        String out = patcher.patch(source, ctx().minecraftVersion("26.1.2").build()).manifestContent();
         JsonObject root = parse(out);
         assertEquals("26.1.5", root.getAsJsonObject("depends").get("minecraft").getAsString(),
                 "existing user-set depends.minecraft is preserved verbatim");
@@ -184,14 +184,14 @@ class FabricManifestPatcherTest {
 
     @Test
     void fabricApiDependencyAddedWhenVersionSet() {
-        String out = patcher.patch(null, ctx().fabricApiVersion("0.100.0").build());
+        String out = patcher.patch(null, ctx().fabricApiVersion("0.100.0").build()).manifestContent();
         JsonObject root = parse(out);
         assertEquals("*", root.getAsJsonObject("depends").get("fabric-api").getAsString());
     }
 
     @Test
     void fabricApiDependencyOmittedWhenVersionUnset() {
-        String out = patcher.patch(null, ctx().fabricApiVersion(null).build());
+        String out = patcher.patch(null, ctx().fabricApiVersion(null).build()).manifestContent();
         JsonObject root = parse(out);
         assertFalse(root.getAsJsonObject("depends").has("fabric-api"));
     }
@@ -203,7 +203,7 @@ class FabricManifestPatcherTest {
                   "name": "${unknownToken}"
                 }
                 """;
-        String out = patcher.patch(source, ctx().build());
+        String out = patcher.patch(source, ctx().build()).manifestContent();
         JsonObject root = parse(out);
         assertEquals("${unknownToken}", root.get("name").getAsString());
     }

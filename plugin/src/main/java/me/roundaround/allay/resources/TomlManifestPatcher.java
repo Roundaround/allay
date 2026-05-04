@@ -3,6 +3,9 @@ package me.roundaround.allay.resources;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import com.electronwill.nightconfig.core.Config;
 import com.electronwill.nightconfig.toml.TomlFormat;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -11,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -43,19 +47,30 @@ import java.util.regex.Pattern;
  *       the rendered TOML string.</li>
  * </ul>
  *
- * <p>What's <strong>not</strong> patched (intentional gaps):
+ * <p>Interface injections produce a SIDECAR JSON file referenced from
+ * the {@code [[mods]]} entry's {@code interfaceInjections} key (the same
+ * mechanism {@link me.roundaround.allay.injections.TomlSourceManifestUpdater}
+ * uses for the source manifest). The JSON has the same target → interfaces
+ * shape Loom uses on Fabric.
+ *
+ * <p>What's <strong>not</strong> patched (intentional gap):
  * <ul>
  *   <li>Allay's {@code @Entrypoint} annotation has no NeoForge/Forge analog
  *       in the manifest — those loaders use {@code @Mod}-annotated classes
  *       discovered by FML at runtime. Allay's entrypoint scan output is
  *       skipped here; consumer code on NeoForge/Forge is expected to
  *       carry its own {@code @Mod} class.</li>
- *   <li>Injected interfaces — NeoForge has its own table key for this and
- *       Forge's at-26.1+ mechanism is TBD. Skipped until a real consumer
- *       is wired through (SPEC §5.13).</li>
  * </ul>
  */
 public final class TomlManifestPatcher implements ManifestPatcher {
+
+    /**
+     * Sidecar path matching {@link me.roundaround.allay.injections.TomlSourceManifestUpdater#DEFAULT_SIDECAR_RELATIVE_PATH}
+     * — populate-time output and source-tree updates land at the same
+     * conventional location.
+     */
+    public static final String INTERFACE_INJECTIONS_SIDECAR_PATH =
+            "META-INF/interface_injections.json";
 
     private static final Pattern TOKEN = Pattern.compile("\\$\\{([a-zA-Z_][a-zA-Z0-9_]*)\\}");
 
@@ -66,7 +81,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
     }
 
     @Override
-    public String patch(String sourceContent, PatchContext context) {
+    public PatchResult patch(String sourceContent, PatchContext context) {
         CommentedConfig config = parseOrEmpty(sourceContent);
 
         applyTopLevelDefaults(config, context);
@@ -76,11 +91,51 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         addMixinConfigs(config, context);
         addDependencies(config, context);
 
+        // Interface injections: write the manifest key + return a sidecar
+        // JSON describing the target → interfaces map. When the scanner
+        // didn't find any, both the key and the sidecar are omitted.
+        List<SidecarFile> sidecars = new ArrayList<>();
+        Map<String, List<String>> injectedInterfaces =
+                context.scanResult().injectedInterfaces();
+        if (injectedInterfaces != null && !injectedInterfaces.isEmpty()) {
+            modsEntry.set("interfaceInjections", INTERFACE_INJECTIONS_SIDECAR_PATH);
+            sidecars.add(new SidecarFile(
+                    INTERFACE_INJECTIONS_SIDECAR_PATH,
+                    renderInjectionsJson(injectedInterfaces)));
+        }
+
         String rendered = render(config);
-        return expandTokens(rendered, Map.of(
+        String expanded = expandTokens(rendered, Map.of(
                 "modId", context.modId(),
                 "version", context.fullVersion()
         ));
+        return new PatchResult(expanded, sidecars);
+    }
+
+    /**
+     * Convert the scan result's {@code interface FQN → list of target FQNs}
+     * map to the sidecar's {@code target/Class → [iface/A, iface/B]} JSON
+     * shape (inverted, slashed FQNs, sorted on both axes). Same shape
+     * Loom uses on Fabric for {@code custom.loom:injected_interfaces}.
+     */
+    private static String renderInjectionsJson(Map<String, List<String>> ifaceToTargets) {
+        TreeMap<String, TreeSet<String>> targetToInterfaces = new TreeMap<>();
+        for (var entry : ifaceToTargets.entrySet()) {
+            String iface = entry.getKey().replace('.', '/');
+            for (String target : entry.getValue()) {
+                String targetSlashed = target.replace('.', '/');
+                targetToInterfaces.computeIfAbsent(targetSlashed, k -> new TreeSet<>()).add(iface);
+            }
+        }
+        JsonObject root = new JsonObject();
+        for (var entry : targetToInterfaces.entrySet()) {
+            JsonArray arr = new JsonArray();
+            for (String iface : entry.getValue()) {
+                arr.add(iface);
+            }
+            root.add(entry.getKey(), arr);
+        }
+        return new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
     }
 
     private static CommentedConfig parseOrEmpty(String sourceContent) {

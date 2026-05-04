@@ -163,12 +163,18 @@ public final class CompilationConfigurator implements Configurator {
         dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
                 activeLoader.launcherCoordinate(properties.loaderVersion.get()));
 
-        // Fabric JUnit harness — only meaningful for loader=fabric. NeoForge/Forge/Quilt
-        // have their own test machinery; if init_loader_testing is set on a non-Fabric
-        // loader we just don't wire anything until those harnesses are added (TBD).
-        if (properties.initLoaderTesting.get() && activeLoader == LoaderProfile.FABRIC) {
-            dependencies.add(JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME,
-                    Constants.fabricLoaderJUnitCoordinates(properties.loaderVersion.get()));
+        // Per-loader JUnit testing harness when init_loader_testing=true.
+        // Fabric: net.fabricmc:fabric-loader-junit. NeoForge: net.neoforged:testframework.
+        // Forge: net.minecraftforge:testframework. Quilt: piggybacks on the Fabric harness
+        // because Quilt loader is binary-compatible with Fabric.
+        if (properties.initLoaderTesting.get()) {
+            String coord = switch (activeLoader) {
+                case FABRIC -> Constants.fabricLoaderJUnitCoordinates(properties.loaderVersion.get());
+                case NEOFORGE -> Constants.neoforgeTestFrameworkCoordinates(properties.loaderVersion.get());
+                case FORGE -> Constants.forgeTestFrameworkCoordinates(properties.loaderVersion.get());
+                case QUILT -> Constants.quiltLoaderJUnitCoordinates(properties.loaderVersion.get());
+            };
+            dependencies.add(JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME, coord);
         }
 
         // Fabric API — Fabric/Quilt only (Quilt is Fabric-API-compatible). NeoForge/Forge

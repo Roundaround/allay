@@ -13,6 +13,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TomlManifestPatcherTest {
@@ -22,7 +23,7 @@ class TomlManifestPatcherTest {
 
     @Test
     void emptySourceProducesValidStubWithDefaults() {
-        String out = neoforge.patch(null, ctx().build());
+        String out = neoforge.patch(null, ctx().build()).manifestContent();
         Config parsed = parseToml(out);
 
         assertEquals("javafml", parsed.get("modLoader"));
@@ -54,7 +55,7 @@ class TomlManifestPatcherTest {
                 logoFile = "logo.png"
                 description = "Original."
                 """;
-        String out = neoforge.patch(source, ctx().build());
+        String out = neoforge.patch(source, ctx().build()).manifestContent();
         Config parsed = parseToml(out);
         assertEquals("lowcodefml", parsed.get("modLoader"));
         assertEquals("[20.0,)", parsed.get("loaderVersion"));
@@ -70,8 +71,8 @@ class TomlManifestPatcherTest {
 
     @Test
     void footerNotDuplicatedOnSecondPatch() {
-        String firstPass = neoforge.patch(null, ctx().build());
-        String secondPass = neoforge.patch(firstPass, ctx().build());
+        String firstPass = neoforge.patch(null, ctx().build()).manifestContent();
+        String secondPass = neoforge.patch(firstPass, ctx().build()).manifestContent();
 
         Config parsed = parseToml(secondPass);
         Config modEntry = ((List<Config>) parsed.get("mods")).get(0);
@@ -92,7 +93,7 @@ class TomlManifestPatcherTest {
                 config = "existing.mixins.json"
                 """;
         String out = neoforge.patch(source,
-                ctx().mixinConfigFilenames(List.of("zeta.mixins.json", "alpha.mixins.json", "existing.mixins.json")).build());
+                ctx().mixinConfigFilenames(List.of("zeta.mixins.json", "alpha.mixins.json", "existing.mixins.json")).build()).manifestContent();
         Config parsed = parseToml(out);
         List<Config> mixins = parsed.get("mixins");
         assertNotNull(mixins);
@@ -104,7 +105,7 @@ class TomlManifestPatcherTest {
 
     @Test
     void neoforgeAndMinecraftDependenciesAddedWhenMissing() {
-        String out = neoforge.patch(null, ctx().build());
+        String out = neoforge.patch(null, ctx().build()).manifestContent();
         Config parsed = parseToml(out);
         List<Config> deps = parsed.get(List.of("dependencies", "testmod"));
         assertNotNull(deps);
@@ -122,7 +123,7 @@ class TomlManifestPatcherTest {
 
     @Test
     void forgeUsesForgeDependencyId() {
-        String out = forge.patch(null, ctx().build());
+        String out = forge.patch(null, ctx().build()).manifestContent();
         Config parsed = parseToml(out);
         List<Config> deps = parsed.get(List.of("dependencies", "testmod"));
         assertEquals("forge", deps.get(0).get("modId"));
@@ -138,7 +139,7 @@ class TomlManifestPatcherTest {
                 ordering = "NONE"
                 side = "BOTH"
                 """;
-        String out = neoforge.patch(source, ctx().build());
+        String out = neoforge.patch(source, ctx().build()).manifestContent();
         Config parsed = parseToml(out);
         List<Config> deps = parsed.get(List.of("dependencies", "testmod"));
         // Existing neoforge dep kept verbatim; only minecraft added.
@@ -158,9 +159,66 @@ class TomlManifestPatcherTest {
                 "main", List.of("com.example.MyMod"),
                 "client", List.of("com.example.MyModClient"));
         ScanResult scan = new ScanResult(entrypoints, Map.of(), Map.of());
-        String out = neoforge.patch(null, ctx().scanResult(scan).build());
+        String out = neoforge.patch(null, ctx().scanResult(scan).build()).manifestContent();
         assertFalse(out.contains("entrypoints"),
                 "TOML output must not have an 'entrypoints' section: " + out);
+    }
+
+    @Test
+    void injectedInterfacesEmitTomlKeyAndJsonSidecar() {
+        // NeoForge / Forge ship the injection map as a sidecar JSON file
+        // referenced from the [[mods]] entry's `interfaceInjections` key.
+        Map<String, List<String>> injected = Map.of(
+                "com.example.testmod.Mountable",
+                List.of("net.minecraft.entity.Entity"));
+        ScanResult scan = new ScanResult(Map.of(), Map.of(), injected);
+        ManifestPatcher.PatchResult result = neoforge.patch(null, ctx().scanResult(scan).build());
+
+        // Manifest gains the interfaceInjections key on [[mods]] pointing at
+        // the conventional sidecar path.
+        Config parsed = parseToml(result.manifestContent());
+        Config modEntry = ((List<Config>) parsed.get("mods")).get(0);
+        assertEquals(TomlManifestPatcher.INTERFACE_INJECTIONS_SIDECAR_PATH,
+                modEntry.get("interfaceInjections"),
+                "interfaceInjections key set to conventional sidecar path");
+
+        // One sidecar requested at that path.
+        assertEquals(1, result.sidecars().size());
+        ManifestPatcher.SidecarFile sidecar = result.sidecars().get(0);
+        assertEquals(TomlManifestPatcher.INTERFACE_INJECTIONS_SIDECAR_PATH,
+                sidecar.relativePath());
+        // JSON has the inverted, slashed shape.
+        assertTrue(sidecar.content().contains("\"net/minecraft/entity/Entity\""),
+                "Target keyed by slashed FQN: " + sidecar.content());
+        assertTrue(sidecar.content().contains("\"com/example/testmod/Mountable\""),
+                "Interface listed under target: " + sidecar.content());
+    }
+
+    @Test
+    void noInjectedInterfacesProducesNoSidecarsAndNoManifestKey() {
+        ManifestPatcher.PatchResult result = neoforge.patch(null, ctx().build());
+        Config parsed = parseToml(result.manifestContent());
+        Config modEntry = ((List<Config>) parsed.get("mods")).get(0);
+        assertNull(modEntry.get("interfaceInjections"),
+                "No key when scanner found no injected interfaces");
+        assertTrue(result.sidecars().isEmpty(),
+                "No sidecar files requested");
+    }
+
+    @Test
+    void forgePatcherEmitsSameSidecarMechanism() {
+        // Forge inherits the same TOML schema. Verifies our shared
+        // patcher behavior covers both loaders symmetrically.
+        Map<String, List<String>> injected = Map.of(
+                "com.example.testmod.Mountable",
+                List.of("net.minecraft.entity.Entity"));
+        ScanResult scan = new ScanResult(Map.of(), Map.of(), injected);
+        ManifestPatcher.PatchResult result = forge.patch(null, ctx().scanResult(scan).build());
+        assertEquals(1, result.sidecars().size());
+        Config parsed = parseToml(result.manifestContent());
+        Config modEntry = ((List<Config>) parsed.get("mods")).get(0);
+        assertEquals(TomlManifestPatcher.INTERFACE_INJECTIONS_SIDECAR_PATH,
+                modEntry.get("interfaceInjections"));
     }
 
     @Test
@@ -170,7 +228,7 @@ class TomlManifestPatcherTest {
                 modId = "testmod"
                 displayName = "${unknownToken}"
                 """;
-        String out = neoforge.patch(source, ctx().build());
+        String out = neoforge.patch(source, ctx().build()).manifestContent();
         Config parsed = parseToml(out);
         Config modEntry = ((List<Config>) parsed.get("mods")).get(0);
         assertEquals("${unknownToken}", modEntry.get("displayName"));
@@ -183,7 +241,7 @@ class TomlManifestPatcherTest {
         // real-loader integration testing but catches "we accidentally rendered as inline
         // tables instead of arrays".
         String out = neoforge.patch(null,
-                ctx().mixinConfigFilenames(List.of("a.mixins.json")).build());
+                ctx().mixinConfigFilenames(List.of("a.mixins.json")).build()).manifestContent();
         assertTrue(out.contains("[[mods]]"),
                 "Rendered output uses [[mods]] array-of-tables syntax: " + out);
         assertTrue(out.contains("[[mixins]]"),

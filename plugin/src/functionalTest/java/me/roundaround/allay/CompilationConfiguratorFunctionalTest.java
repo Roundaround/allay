@@ -78,6 +78,51 @@ class CompilationConfiguratorFunctionalTest {
     }
 
     @Test
+    void neoforgeLoaderTestingWiresNeoforgeTestframework() throws IOException {
+        writeBuild("");
+        writeGradleProperties("""
+                loader=neoforge
+                loader_version=21.0.0
+                init_loader_testing=true
+                """);
+
+        String testImplementation = depsOf("testImplementation");
+        assertTrue(testImplementation.contains("net.neoforged:testframework:21.0.0"),
+                "NeoForge consumers get net.neoforged:testframework on testImplementation: " + testImplementation);
+        assertFalse(testImplementation.contains("net.fabricmc:fabric-loader-junit"),
+                "Fabric harness must NOT appear on neoforge: " + testImplementation);
+    }
+
+    @Test
+    void forgeLoaderTestingWiresForgeTestframework() throws IOException {
+        writeBuild("");
+        writeGradleProperties("""
+                loader=forge
+                loader_version=51.0.0
+                init_loader_testing=true
+                """);
+
+        String testImplementation = depsOf("testImplementation");
+        assertTrue(testImplementation.contains("net.minecraftforge:testframework:51.0.0"),
+                "Forge consumers get net.minecraftforge:testframework on testImplementation: " + testImplementation);
+    }
+
+    @Test
+    void quiltLoaderTestingPiggybacksOnFabricHarness() throws IOException {
+        writeBuild("");
+        writeGradleProperties("""
+                loader=quilt
+                loader_version=0.20.0
+                init_loader_testing=true
+                """);
+
+        String testImplementation = depsOf("testImplementation");
+        // Quilt loader is binary-compatible with Fabric, so the Fabric harness works.
+        assertTrue(testImplementation.contains("net.fabricmc:fabric-loader-junit:0.20.0"),
+                "Quilt consumers piggyback on the Fabric harness: " + testImplementation);
+    }
+
+    @Test
     void modMenuCompileOnlyMovesModMenuToCompileOnlyConfiguration() throws IOException {
         writeBuild("");
         writeGradleProperties("""

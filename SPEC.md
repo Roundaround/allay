@@ -527,7 +527,9 @@ analogous concept):
 
 - Loader JUnit harness on `testImplementation` (when `init_loader_testing == true`).
   - `loader=fabric` → `net.fabricmc:fabric-loader-junit:{loader_version}`.
-  - `loader=neoforge|forge|quilt` → TBD per loader; documented on the property in §3.2.
+  - `loader=neoforge` → `net.neoforged:testframework:{loader_version}`.
+  - `loader=forge` → `net.minecraftforge:testframework:{loader_version}`.
+  - `loader=quilt` → `net.fabricmc:fabric-loader-junit:{loader_version}` (Quilt loader is binary-compatible with Fabric, so the Fabric harness is reused).
 - Fabric API on `implementation` (when `fabric_version` is set; `loader=fabric|quilt`
   only — `quilt` reuses the Fabric API artifact verbatim). If the version contains
   `+`, it's used as-is; otherwise the game version is appended.
@@ -895,10 +897,10 @@ into the source mod manifest under the active loader's interface-injection key:
 
 | Loader | Manifest | Interface-injection location |
 |---|---|---|
-| Fabric | `fabric.mod.json` | `custom.loom:injected_interfaces` |
-| NeoForge | `META-INF/neoforge.mods.toml` | dedicated `[[interfaceInjection]]` table (TBD — verify against NeoForge's at-26.1+ mechanism when wiring) |
-| Forge | `META-INF/mods.toml` | same as NeoForge for the runtime mechanism (TBD) |
-| Quilt (stretch) | `quilt.mod.json` | `quilt_loader.injected_interfaces` (assumption — verify) |
+| Fabric | `fabric.mod.json` | inline at `custom.loom:injected_interfaces` (slashed FQNs, target → interfaces) |
+| NeoForge | `META-INF/neoforge.mods.toml` | `interfaceInjections = "META-INF/interface_injections.json"` key on the `[[mods]]` entry, with the JSON sidecar carrying the same target → interfaces map |
+| Forge | `META-INF/mods.toml` | same `interfaceInjections` key + sidecar layout as NeoForge |
+| Quilt (stretch) | `quilt.mod.json` | `quilt_loader.injected_interfaces` (matches Quilt's documented schema; not yet driven by a real Quilt-only consumer) |
 
 This is a workaround for a chicken-and-egg problem: compilation depends on the
 interface-injection patch having already been applied to the game JAR (so that
@@ -1146,27 +1148,27 @@ Each run config is composed of:
 
 - **Main class** — loader-specific, looked up via the active `LoaderProfile`:
   - Fabric: `net.fabricmc.loader.impl.launch.knot.KnotClient` /
-    `net.fabricmc.loader.impl.launch.knot.KnotServer`. Verified.
+    `net.fabricmc.loader.impl.launch.knot.KnotServer` — the main class IS the launcher.
   - Quilt (stretch): `org.quiltmc.loader.impl.launch.knot.KnotClient` /
-    `KnotServer` (Quilt forked Fabric's launcher). Verified-by-symmetry only.
-  - NeoForge: typically `cpw.mods.bootstraplauncher.BootstrapLauncher` with
-    `--launchTarget forgeclientuserdev` (or NeoForge's renamed equivalent) +
-    additional FML program args. **TBD.** The exact main class + arg set must
-    be verified against a real NeoForge consumer when wiring; the placeholder
-    in `LoaderProfile.NEOFORGE` is aspirational and `runClient`/`runServer`
-    will fail until the profile is filled in correctly.
-  - Forge: same shape as NeoForge with Forge's launch target. **TBD.**
+    `KnotServer` (Quilt forked Fabric's launcher).
+  - NeoForge: `cpw.mods.bootstraplauncher.BootstrapLauncher` with the launch
+    target supplied via the `--launchTarget` program arg
+    (`neoforgeclientdev` / `neoforgeserverdev`).
+  - Forge: same launcher (`BootstrapLauncher`) with Forge's launch target
+    (`forgeclientuserdev` / `forgeserveruserdev`).
 - **Classpath** — the game JAR + Mojang libraries + loader libraries + consumer mod
   output (`classes/java/main` and `resources/main`) + any include-jar mods. Computed
   lazily from configuration outputs. Loader-agnostic at the FileCollection level.
 - **JVM args** — heap settings (default `-Xmx2G`), `-Djava.library.path` pointing at
   the native-extraction dir, Mixin bootstrap args, the active loader's "development
   mode" property (`-Dfabric.development=true` for Fabric, `-Dquilt.development=true`
-  for Quilt, NeoForge/Forge use FML environment markers — TBD), and any
-  user-supplied additions.
+  for Quilt, `-Dfml.production=false` for NeoForge/Forge), and any user-supplied
+  additions.
 - **Program args** — game directory (the dev world dir from §5.11), asset index ID,
-  assets root path, version name, version type, user properties. Identical across
-  Fabric/Quilt; NeoForge/Forge inject additional FML/launch-target args.
+  assets root path, version name, version type, user properties. NeoForge/Forge
+  prepend `--launchTarget <name>` so `BootstrapLauncher` dispatches to the correct
+  entry point; Fabric/Quilt skip that prefix because their main class is the
+  launcher.
 - **Working directory** — `{projectDir}/run/`.
 - **Environment variables** — none required by default.
 
@@ -1350,24 +1352,14 @@ re-shaped freely in a port.
   unlock.
 - Multi-loader (common + loader-specific) project support.
 - Optional integration with cross-loader mod libraries.
-- **NeoForge / Forge run-config verification.** The architectural plumbing for all
-  three loaders is in place (LoaderProfile entries, per-loader repos + launcher
-  deps, manifest-format dispatch in §5.5/§5.13), but the NeoForge and Forge
-  run-config main classes + program args carried in `LoaderProfile` are
-  aspirational placeholders. Verifying them against real consumer projects (and
-  filling in the FML-specific JVM args those loaders need at dev time) is the
-  remaining work to ship `runClient`/`runServer` for non-Fabric loaders. Until
-  this lands, NeoForge/Forge subprojects can compile + publish + populate
-  manifests, but `runClient`/`runServer` may not work — users launch from their
-  IDE or via the loader's own dev tooling.
-- **Quilt support (stretch).** Quilt is largely Fabric-compatible (forked from
-  Fabric Loader, same Mixin platform, similar entrypoint conventions, mostly
-  identical run config). Adding it requires extending the LoaderProfile catalog
-  with `QUILT` (Maven repo, `org.quiltmc:quilt-loader` launcher coordinate,
-  `quilt.mod.json` manifest path, `quilt_loader.injected_interfaces` injection
-  key — the latter two are assumptions that need verifying), plus the Quilt-
-  specific addons (`qsl_version` for the Quilt Standard Library, ModMenu
-  compatibility). Most Fabric mods build on Quilt unmodified; explicit Quilt
-  support is only valuable when a Fabric-specific dependency or behavior
-  conflicts and the consumer needs to publish a true Quilt-only artifact.
+- **Quilt-only consumer validation (stretch).** Quilt is largely Fabric-compatible
+  (forked from Fabric Loader, same Mixin platform, similar entrypoint conventions,
+  mostly identical run config). `LoaderProfile.QUILT` carries documented values for
+  the Maven repo, `org.quiltmc:quilt-loader` launcher coordinate, `quilt.mod.json`
+  manifest path, and `quilt_loader.injected_interfaces` injection key, plus the
+  Quilt-specific add-ons (`qsl_version` for the Quilt Standard Library, ModMenu
+  compatibility), but no Quilt-only consumer has been driven through the suite yet.
+  Most Fabric mods build on Quilt unmodified; explicit Quilt support is only
+  valuable when a Fabric-specific dependency or behavior conflicts and the consumer
+  needs to publish a true Quilt-only artifact.
 

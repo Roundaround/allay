@@ -122,9 +122,11 @@ public abstract class UpdateInterfaceInjectionsTask extends DefaultTask {
 
         SourceManifestUpdater updater = updaterFor(getLoaderId().get());
         if (updater == null) {
+            // The only path that lands here is an unrecognized loader id —
+            // Fabric, NeoForge, Forge are all wired. (Quilt is a stretch goal
+            // that lands separately.)
             getLogger().warn(
-                    "Allay: source-manifest interface-injection writing for loader '{}' "
-                            + "is not yet implemented (SPEC §5.13 marks the per-loader layout as TBD). "
+                    "Allay: no source-manifest updater available for loader '{}'. "
                             + "Skipping the manifest write — the {} resolved entries above can be added manually.",
                     getLoaderId().get(), resolved.size());
             return;
@@ -141,31 +143,103 @@ public abstract class UpdateInterfaceInjectionsTask extends DefaultTask {
         }
 
         String original = Files.readString(manifestPath, StandardCharsets.UTF_8);
-        String updated = updater.update(original, resolved);
-        if (updated.equals(original)) {
+        SourceManifestUpdater.UpdateResult result = updater.update(original, resolved);
+        boolean manifestChanged = !result.manifestContent().equals(original);
+
+        Path resourcesRoot = resolveResourcesRoot(manifestPath);
+
+        if (manifestChanged) {
+            String updated = result.manifestContent();
+            // Preserve the original line separator so the diff stays clean for
+            // editors / source control on systems with non-LF line endings.
+            String lineSep = detectLineSeparator(original);
+            if (!lineSep.equals("\n")) {
+                updated = updated.replace("\n", lineSep);
+            }
+            if (!updated.endsWith(lineSep)) {
+                updated = updated + lineSep;
+            }
+            Files.writeString(manifestPath, updated, StandardCharsets.UTF_8);
             getLogger().lifecycle(
-                    "Allay: source manifest already matches resolved entries; no changes written.");
+                    "Allay: updated {} with {} interface-injection entries.",
+                    manifestPath.getFileName(), resolved.size());
+        } else if (allSidecarsAlreadyMatch(result.sidecars(), resourcesRoot)) {
+            getLogger().lifecycle(
+                    "Allay: source manifest and sidecar(s) already match resolved entries; no changes written.");
             return;
         }
 
-        // Preserve the original line separator so the diff stays clean for
-        // editors / source control on systems with non-LF line endings.
-        String lineSep = detectLineSeparator(original);
-        if (!lineSep.equals("\n")) {
-            updated = updated.replace("\n", lineSep);
+        // Apply sidecar writes/deletes (NeoForge/Forge ship the injection map
+        // as a sidecar JSON file referenced from the TOML manifest).
+        for (SourceManifestUpdater.SidecarFile sidecar : result.sidecars()) {
+            Path target = resourcesRoot.resolve(sidecar.relativePath());
+            if (sidecar.isDelete()) {
+                if (Files.exists(target)) {
+                    Files.delete(target);
+                    getLogger().lifecycle("Allay: removed empty interface-injection sidecar {}",
+                            target.getFileName());
+                }
+                continue;
+            }
+            Files.createDirectories(target.getParent() == null ? target : target.getParent());
+            Files.writeString(target, sidecar.content(), StandardCharsets.UTF_8);
+            getLogger().lifecycle(
+                    "Allay: wrote interface-injection sidecar {} ({} entries)",
+                    target.getFileName(), resolved.size());
         }
-        if (!updated.endsWith(lineSep)) {
-            updated = updated + lineSep;
-        }
-        Files.writeString(manifestPath, updated, StandardCharsets.UTF_8);
 
-        getLogger().lifecycle(
-                "Allay: updated {} with {} interface-injection entries.",
-                manifestPath.getFileName(), resolved.size());
         getLogger().lifecycle(
                 "Note: when patchGameJarForInjection is wired (currently deferred), "
                         + "this task should also invalidate the patched-JAR cache. For now, "
                         + "the next build picks up the manifest change automatically.");
+    }
+
+    /**
+     * Returns true when the file at {@code path} exists and its content
+     * exactly matches {@code expected}. Used to detect "no-op" runs where
+     * both the manifest and the sidecar are already up to date.
+     */
+    private static boolean fileMatches(Path path, String expected) {
+        try {
+            return Files.isRegularFile(path)
+                    && Files.readString(path, StandardCharsets.UTF_8).equals(expected);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Walk up from the manifest file by the number of segments in
+     * {@link #getModManifestPath()} to recover the resources root the
+     * sidecar paths are relative to. For Fabric this is just the manifest's
+     * parent (one segment, {@code fabric.mod.json}); for NeoForge this is
+     * one level above {@code META-INF/}.
+     */
+    private Path resolveResourcesRoot(Path manifestPath) {
+        Path root = manifestPath.getParent();
+        String relativeModManifest = getModManifestPath().get();
+        for (int i = 0; i < relativeModManifest.split("/").length - 1; i++) {
+            root = root.getParent();
+        }
+        return root;
+    }
+
+    /**
+     * Returns true when every requested write sidecar is already present
+     * with matching content. Delete-sidecars don't participate — they're
+     * always processed when present.
+     */
+    private static boolean allSidecarsAlreadyMatch(
+            List<SourceManifestUpdater.SidecarFile> sidecars, Path resourcesRoot) {
+        for (SourceManifestUpdater.SidecarFile sidecar : sidecars) {
+            if (sidecar.isDelete()) {
+                return false;
+            }
+            if (!fileMatches(resourcesRoot.resolve(sidecar.relativePath()), sidecar.content())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -183,16 +257,22 @@ public abstract class UpdateInterfaceInjectionsTask extends DefaultTask {
     }
 
     /**
-     * Per-loader dispatch. Only Fabric is implemented; NeoForge/Forge/Quilt
-     * return {@code null} so the task logs a clear "not yet wired" warning
-     * and skips the write step (the resolved entries are still printed at
-     * lifecycle level so the consumer can hand-add them).
+     * Per-loader dispatch. Fabric, NeoForge, and Forge are first-class.
+     * Quilt is the only stretch loader and isn't wired yet — it returns
+     * {@code null} so the task logs a clear "not wired" warning and skips
+     * the write step (resolved entries still print at lifecycle level so
+     * the consumer can hand-add them).
      */
     private static SourceManifestUpdater updaterFor(String loaderId) {
         return switch (loaderId) {
             case "fabric" -> new FabricSourceManifestUpdater();
-            // Stretch-goal loaders. SPEC §5.13 marks the NeoForge/Forge/Quilt
-            // source-manifest layout as TBD pending real-consumer verification.
+            // NeoForge and Forge share the TOML manifest contract — both use
+            // an `interfaceInjections = "..."` key in [[mods]] pointing at a
+            // sidecar JSON file with the same shape Fabric's loom uses
+            // (target → interfaces, slashed names).
+            case "neoforge", "forge" -> new TomlSourceManifestUpdater();
+            // Quilt: stretch goal — wires similarly to Fabric (different key,
+            // same JSON shape) but isn't validated yet.
             default -> null;
         };
     }

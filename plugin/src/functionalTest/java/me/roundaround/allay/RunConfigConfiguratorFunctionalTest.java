@@ -10,6 +10,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Writer;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -44,6 +45,7 @@ class RunConfigConfiguratorFunctionalTest {
                         println("WORKING_DIR: " + task.workingDir.name)
                         println("JVM_ARGS: " + task.jvmArgs)
                         println("JVM_ARG_PROVIDERS: " + task.jvmArgumentProviders.flatMap { it.asArguments() })
+                        println("PROGRAM_ARGS: " + task.args)
                         println("PROGRAM_ARG_PROVIDERS: " + task.argumentProviders.flatMap { it.asArguments() })
                         val deps = task.taskDependencies.getDependencies(task).map { it.name }.sorted()
                         println("DEPENDS_ON: " + deps)
@@ -62,6 +64,9 @@ class RunConfigConfiguratorFunctionalTest {
                 "JVM arg provider injects -Djava.library.path: " + out);
         assertTrue(out.contains("--gameDir") && out.contains("--assetIndex"),
                 "program args include client-required flags: " + out);
+        // Fabric main class IS the launcher — no --launchTarget arg needed.
+        assertFalse(out.contains("--launchTarget"),
+                "Fabric runs Knot directly; no --launchTarget arg: " + out);
         assertTrue(out.contains("assemble"), "depends on assemble");
         assertTrue(out.contains("fetchAssets"), "depends on fetchAssets");
         assertTrue(out.contains("extractNatives"), "depends on extractNatives");
@@ -88,6 +93,81 @@ class RunConfigConfiguratorFunctionalTest {
         assertTrue(out.contains("--nogui"), "server has --nogui flag: " + out);
         assertTrue(out.contains("assemble") && out.contains("fetchAssets") && out.contains("extractNatives"),
                 "all expected dependencies present: " + out);
+    }
+
+    @Test
+    void neoforgeRunClientUsesBootstrapLauncherWithLaunchTarget() throws IOException {
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-runs-neoforge-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                plugins {
+                    id("me.roundaround.allay")
+                }
+                tasks.register("printRunClient") {
+                    val rc = tasks.named<JavaExec>("runClient")
+                    doLast {
+                        val task = rc.get()
+                        println("MAIN_CLASS: " + task.mainClass.get())
+                        println("PROGRAM_ARGS: " + task.args)
+                        println("JVM_ARGS: " + task.jvmArgs)
+                    }
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=21.0.0
+                loader=neoforge
+                """);
+
+        String out = run("printRunClient").getOutput();
+        assertTrue(out.contains("MAIN_CLASS: cpw.mods.bootstraplauncher.BootstrapLauncher"),
+                "NeoForge runClient main class is BootstrapLauncher: " + out);
+        assertTrue(out.contains("--launchTarget"),
+                "NeoForge runClient prepends --launchTarget to program args: " + out);
+        assertTrue(out.contains("neoforgeclientdev"),
+                "Launch target is neoforgeclientdev: " + out);
+        assertTrue(out.contains("-Dfml.production=false"),
+                "FML dev marker JVM arg present: " + out);
+    }
+
+    @Test
+    void forgeRunServerUsesBootstrapLauncherWithLaunchTargetAndNogui() throws IOException {
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-runs-forge-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                plugins {
+                    id("me.roundaround.allay")
+                }
+                tasks.register("printRunServer") {
+                    val rs = tasks.named<JavaExec>("runServer")
+                    doLast {
+                        val task = rs.get()
+                        println("MAIN_CLASS: " + task.mainClass.get())
+                        println("PROGRAM_ARGS: " + task.args)
+                    }
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=51.0.0
+                loader=forge
+                """);
+
+        String out = run("printRunServer").getOutput();
+        assertTrue(out.contains("MAIN_CLASS: cpw.mods.bootstraplauncher.BootstrapLauncher"),
+                "Forge runServer main class is BootstrapLauncher: " + out);
+        assertTrue(out.contains("--launchTarget"),
+                "Forge runServer prepends --launchTarget: " + out);
+        assertTrue(out.contains("forgeserveruserdev"),
+                "Launch target is forgeserveruserdev: " + out);
+        assertTrue(out.contains("--nogui"),
+                "Server still passes --nogui: " + out);
     }
 
     private BuildResult run(String... args) {

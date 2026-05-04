@@ -31,7 +31,7 @@ public final class FabricSourceManifestUpdater implements SourceManifestUpdater 
     private static final String INJECTED_INTERFACES_KEY = "loom:injected_interfaces";
 
     @Override
-    public String update(String sourceContent, TreeMap<String, TreeSet<String>> injections) {
+    public UpdateResult update(String sourceContent, TreeMap<String, TreeSet<String>> injections) {
         JsonObject manifest;
         if (sourceContent == null || sourceContent.isBlank()) {
             manifest = new JsonObject();
@@ -47,7 +47,7 @@ public final class FabricSourceManifestUpdater implements SourceManifestUpdater 
         if (injections.isEmpty()) {
             if (!custom.has(INJECTED_INTERFACES_KEY)) {
                 // Nothing to remove and nothing to add — return verbatim.
-                return sourceContent;
+                return UpdateResult.inlineOnly(sourceContent);
             }
             custom.remove(INJECTED_INTERFACES_KEY);
             if (custom.isEmpty()) {
@@ -55,7 +55,7 @@ public final class FabricSourceManifestUpdater implements SourceManifestUpdater 
             } else {
                 manifest.add("custom", custom);
             }
-            return render(manifest);
+            return UpdateResult.inlineOnly(render(manifest));
         }
 
         // Invert: (interface → targets) → (target → interfaces).
@@ -79,7 +79,7 @@ public final class FabricSourceManifestUpdater implements SourceManifestUpdater 
         }
         custom.add(INJECTED_INTERFACES_KEY, section);
         manifest.add("custom", custom);
-        return render(manifest);
+        return UpdateResult.inlineOnly(render(manifest));
     }
 
     private static String render(JsonObject manifest) {

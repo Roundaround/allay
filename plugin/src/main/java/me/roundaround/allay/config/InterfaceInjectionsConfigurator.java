@@ -13,11 +13,12 @@ import java.io.File;
  * roots and resources dir come from the main source set; loader id and
  * manifest path come from the active {@link LoaderProfile}.
  *
- * <p>The task is registered unconditionally — it's developer-invoked, has
- * no caching contract, and disabling it for non-bundling or library-mode
- * projects would just hide a useful tool. If a consumer's loader doesn't
- * have a source-manifest writer wired yet (NeoForge/Forge/Quilt — TBD),
- * the task itself logs a warn-and-skip rather than failing.
+ * <p>The task is registered unconditionally — it's developer-invoked,
+ * has no caching contract, and disabling it for non-bundling or
+ * library-mode projects would just hide a useful tool. Fabric, NeoForge,
+ * and Forge are first-class loaders and write the resolved entries via
+ * their respective source-manifest updaters; the only loader that
+ * warn-and-skips is Quilt (stretch).
  */
 public final class InterfaceInjectionsConfigurator implements Configurator {
 

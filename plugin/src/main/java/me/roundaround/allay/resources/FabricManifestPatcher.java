@@ -58,7 +58,7 @@ public final class FabricManifestPatcher implements ManifestPatcher {
     private static final Pattern TOKEN = Pattern.compile("\\$\\{([a-zA-Z_][a-zA-Z0-9_]*)\\}");
 
     @Override
-    public String patch(String sourceContent, PatchContext context) {
+    public PatchResult patch(String sourceContent, PatchContext context) {
         JsonObject manifest = parseOrEmpty(sourceContent);
 
         applyTopLevelDefaults(manifest);
@@ -72,10 +72,13 @@ public final class FabricManifestPatcher implements ManifestPatcher {
         appendDescriptionFooter(manifest, context.allayVersion());
 
         String rendered = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(manifest);
-        return expandTokens(rendered, Map.of(
+        String expanded = expandTokens(rendered, Map.of(
                 "modId", context.modId(),
                 "version", context.fullVersion()
         ));
+        // Fabric ships injected interfaces inline under custom.loom:injected_interfaces;
+        // no sidecar needed.
+        return PatchResult.inlineOnly(expanded);
     }
 
     private static JsonObject parseOrEmpty(String sourceContent) {

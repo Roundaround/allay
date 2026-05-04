@@ -56,18 +56,6 @@ public final class RunConfigConfigurator implements Configurator {
                 .getSourceSets()
                 .getByName(SourceSet.MAIN_SOURCE_SET_NAME);
 
-        // For non-Fabric loaders the LoaderProfile main classes + dev JVM args are
-        // aspirational placeholders (see SPEC §11). Surface a single warning at config
-        // time so a developer who tries ./gradlew runClient against loader=neoforge knows
-        // why the launch may fail rather than chasing a confusing main-class error.
-        if (!activeLoader.runConfigVerified()) {
-            project.getLogger().warn(
-                    "Allay: runClient/runServer for loader={} use unverified main classes; "
-                            + "the launch may fail until the {} run config is filled in. "
-                            + "Launch from your IDE or the loader's dev tooling for now.",
-                    activeLoader.id(), activeLoader.id());
-        }
-
         project.getTasks().register("runClient", JavaExec.class, task -> {
             task.setGroup("Allay");
             task.setDescription("Launches the Minecraft client (" + activeLoader.id() + " loader).");
@@ -79,7 +67,20 @@ public final class RunConfigConfigurator implements Configurator {
             task.setWorkingDir(runDir);
             task.jvmArgs("-Xmx2G", activeLoader.developmentJvmArg());
             task.getJvmArgumentProviders().add(new NativesPathArgs(nativesDir));
-            task.getArgumentProviders().add(new ClientProgramArgs(runDir, version, assetsDir));
+            // FML loaders (NeoForge/Forge) need a --launchTarget program arg before
+            // the standard Minecraft args; Fabric/Quilt's main class IS the launcher
+            // so the launch target is null and we skip the prefix.
+            if (activeLoader.clientLaunchTarget() != null) {
+                task.args("--launchTarget", activeLoader.clientLaunchTarget());
+            }
+            task.args(
+                    "--gameDir", runDir.getAbsolutePath(),
+                    "--assetIndex", version,
+                    "--username", "Player",
+                    "--accessToken", "0",
+                    "--versionType", "release",
+                    "--version", version);
+            task.getArgumentProviders().add(new AssetsDirArg(assetsDir));
 
             // run/ doesn't exist on a fresh checkout; create it before launch so the
             // working-dir and --gameDir args resolve.
@@ -97,6 +98,9 @@ public final class RunConfigConfigurator implements Configurator {
             task.setWorkingDir(runDir);
             task.jvmArgs("-Xmx2G", activeLoader.developmentJvmArg());
             task.getJvmArgumentProviders().add(new NativesPathArgs(nativesDir));
+            if (activeLoader.serverLaunchTarget() != null) {
+                task.args("--launchTarget", activeLoader.serverLaunchTarget());
+            }
             task.args("--nogui");
 
             task.doFirst("createRunDir", t -> ensureExists(runDir));
@@ -127,33 +131,20 @@ public final class RunConfigConfigurator implements Configurator {
     }
 
     /**
-     * Minecraft client program args. {@code assetIndex} is set to the
-     * configured {@code minecraft_version} as an approximation — for older
-     * MC versions the launcher's assetIndex.id can differ (1.20.1 → "5"),
-     * but for 26.1+ they typically match. A future revision will read the
-     * actual value from version metadata at task execution time.
+     * The {@code --assetsDir} arg is wrapped in a provider so the absolute
+     * path serializes cleanly into the configuration cache (rather than
+     * being captured eagerly at config time).
      */
-    private static final class ClientProgramArgs implements CommandLineArgumentProvider {
-        private final File runDir;
-        private final String version;
+    private static final class AssetsDirArg implements CommandLineArgumentProvider {
         private final Path assetsDir;
 
-        ClientProgramArgs(File runDir, String version, Path assetsDir) {
-            this.runDir = runDir;
-            this.version = version;
+        AssetsDirArg(Path assetsDir) {
             this.assetsDir = assetsDir;
         }
 
         @Override
         public Iterable<String> asArguments() {
-            return List.of(
-                    "--gameDir", runDir.getAbsolutePath(),
-                    "--assetIndex", version,
-                    "--assetsDir", assetsDir.toAbsolutePath().toString(),
-                    "--username", "Player",
-                    "--accessToken", "0",
-                    "--versionType", "release",
-                    "--version", version);
+            return List.of("--assetsDir", assetsDir.toAbsolutePath().toString());
         }
     }
 }

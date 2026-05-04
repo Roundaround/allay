@@ -132,9 +132,10 @@ class InterfaceInjectionsConfiguratorFunctionalTest {
     }
 
     @Test
-    void neoforgeLoaderWarnsAndSkipsButDoesNotFail() throws IOException {
-        // SPEC §5.13 marks NeoForge's source-manifest layout as TBD. Task
-        // should warn-and-skip rather than fail.
+    void neoforgeLoaderWritesTomlKeyAndJsonSidecar() throws IOException {
+        // NeoForge declares interface injection via an `interfaceInjections = "..."`
+        // key on the [[mods]] entry in neoforge.mods.toml, pointing at a
+        // sidecar JSON file with the same shape Loom uses for Fabric.
         File srcDir = new File(projectDir, "src/main/java/com/example/testmod");
         srcDir.mkdirs();
         write(new File(srcDir, "Mountable.java"), """
@@ -145,9 +146,32 @@ class InterfaceInjectionsConfiguratorFunctionalTest {
                 @InjectedInterface
                 public interface Mountable {}
                 """);
+        File mixinDir = new File(projectDir, "src/main/java/com/example/testmod/mixin");
+        mixinDir.mkdirs();
+        write(new File(mixinDir, "EntityMixin.java"), """
+                package com.example.testmod.mixin;
+
+                import com.example.testmod.Mountable;
+                import net.minecraft.entity.Entity;
+                import org.spongepowered.asm.mixin.Mixin;
+
+                @Mixin(Entity.class)
+                public abstract class EntityMixin implements Mountable {}
+                """);
+
+        // Source manifest must exist for the task to write into it.
+        File resourcesDir = new File(projectDir, "src/main/resources/META-INF");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "neoforge.mods.toml"), """
+                modLoader = "javafml"
+                loaderVersion = "[1,)"
+
+                [[mods]]
+                modId = "testmod"
+                version = "0.1.0"
+                """);
 
         writeBuild("");
-        // Override gradle.properties to switch to neoforge.
         write(new File(projectDir, "gradle.properties"), """
                 group_id=com.example
                 mod_id=testmod
@@ -159,9 +183,27 @@ class InterfaceInjectionsConfiguratorFunctionalTest {
 
         String out = run("updateInterfaceInjections").getOutput();
         assertTrue(out.contains("BUILD SUCCESSFUL"),
-                "NeoForge loader doesn't fail the task — warns and skips: " + out);
-        assertTrue(out.contains("not yet implemented"),
-                "Warning calls out the unimplemented per-loader writer: " + out);
+                "NeoForge interface injection writes cleanly: " + out);
+        assertTrue(out.contains("interface_injections.json"),
+                "Sidecar write logged: " + out);
+
+        // The TOML manifest gained the interfaceInjections key.
+        String manifest = java.nio.file.Files.readString(
+                new File(resourcesDir, "neoforge.mods.toml").toPath());
+        assertTrue(manifest.contains("interfaceInjections"),
+                "interfaceInjections key added to [[mods]]: " + manifest);
+        assertTrue(manifest.contains("META-INF/interface_injections.json"),
+                "Key points at conventional sidecar path: " + manifest);
+
+        // The sidecar JSON exists with the expected layout.
+        File sidecar = new File(projectDir, "src/main/resources/META-INF/interface_injections.json");
+        assertTrue(sidecar.exists(),
+                "Sidecar JSON written: " + sidecar);
+        String json = java.nio.file.Files.readString(sidecar.toPath());
+        assertTrue(json.contains("\"net/minecraft/entity/Entity\""),
+                "Target keyed by slashed FQN: " + json);
+        assertTrue(json.contains("\"com/example/testmod/Mountable\""),
+                "Interface listed under target: " + json);
     }
 
     private BuildResult run(String... args) {
