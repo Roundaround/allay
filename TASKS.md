@@ -201,38 +201,42 @@ This phase is large; split sub-tasks by concern.
 Every name below is derived from the active library's `LibraryIdentity` (parsed from `library.coordinates`). The example values in parentheses use RoundaLib (`me.roundaround:roundalib`); a different library would substitute its own `{libGroup}/{libId}` everywhere.
 
 ### 11a — Resolution
-- [ ] `{libId}Bundle` configuration (e.g. `roundalibBundle`, `troveBundle`); non-transitive past the library's own module graph.
-- [ ] Per-module artifact coordinates: `{libGroup}:{libId}-{module}` or `{libGroup}:{libId}-{loader}-{module}` when `library.perLoader=true`.
-- [ ] Sources JAR resolved on a separate configuration suitable for IDE attach (NOT added to any source set).
+- [x] `{libId}Bundle` configuration (e.g. `roundalibBundle`, `troveBundle`); non-transitive past the library's own module graph. (Created via `configurations.create()` + `setCanBeConsumed(false)` + `setCanBeResolved(true)`; Gradle 9 deprecates `setVisible(false)` so it's omitted — visibility is irrelevant for non-published configs.)
+- [x] Per-module artifact coordinates: `{libGroup}:{libId}-{module}` or `{libGroup}:{libId}-{loader}-{module}` when `library.perLoader=true`. (Built from `LibraryIdentity.moduleArtifactId(...)` so the perLoader axis flows through; `LibraryExtension.fullVersion(mc)` adds the `+game-version` suffix.)
+- [x] Sources JAR resolved on a separate configuration suitable for IDE attach (NOT added to any source set). (`{libId}BundleSources` with `:sources` classifier per coord; uses the single-string colon form since the multi-string `Map<String,String>` form is deprecated in Gradle 9.)
 
 ### 11b — `generateBundleInfo` (§5.7)
-- [ ] Writes `{libPackagePrefix}.gen.BundleInfo` (e.g. `me.roundaround.roundalib.gen.BundleInfo`) into the consumer's main source set with `MOD_ID`, `GROUP_ID`, `VERSION`, `MINECRAFT_VERSION`, `FULL_VERSION`.
-- [ ] Output path follows `{buildDir}/generated/sources/java/{libGroup-as-path}/{libId}/gen/BundleInfo.java`.
-- [ ] Same `srcDir(taskProvider)` wiring pattern as `generateConstants`.
-- [ ] Registered only when library is active.
+- [x] Writes `{libPackagePrefix}.gen.BundleInfo` (e.g. `me.roundaround.roundalib.gen.BundleInfo`) into the consumer's main source set with `MOD_ID`, `GROUP_ID`, `VERSION`, `MINECRAFT_VERSION`, `FULL_VERSION`. (FQN comes from `LibraryIdentity.bundleInfoClass()` — read lazily via `project.provider` so the value materializes after the consumer's `library.coordinates` assignment.)
+- [x] Output path follows `{buildDir}/generated/sources/java/bundle-info/{libGroup-as-path}/{libId}/gen/BundleInfo.java`. (Sub-dir matches the per-generator convention Phase 7 established with `generated/sources/java/constants/`.)
+- [x] Same `srcDir(taskProvider)` wiring pattern as `generateConstants`.
+- [x] Always-registered, disabled in `afterEvaluate` when library inactive or library mode (matches the pattern Phase 10 settled on for `variantJars` — registering inside `afterEvaluate` makes `tasks.named` lookups from build scripts fail at config time).
 
 ### 11c — Lang merging from library JARs (§5.4 step 4)
-- [ ] During `populateModResources`, read `assets/{libId}/lang/` from each bundled library JAR; expand `${modId}`; merge with project lang; output under `assets/{modId}/lang/`.
-- [ ] Library originals excluded from Shadow output.
+- [x] During `populateModResources`, read `assets/{libId}/lang/` from each bundled library JAR; expand `${modId}`; merge with project lang; output under `assets/{modId}/lang/`. (`LibraryLangExtractor` walks each JAR via the zip filesystem and stages entries to `outputDir/.library-lang-extract/{jarBaseName}/{filename}` so multiple JARs shipping the same `en_us.json` don't collide on disk before `LangFileMerger` groups by filename.)
+- [x] Library lang sources come BEFORE project sources in the merge list, so on key collisions the project wins (SPEC §5.4 step 4 "consumer overrides library").
+- [x] Library originals excluded from Shadow output (handled by Phase 11e's `task.exclude("assets/{libId}/lang/**")`).
+- [x] Staging dir wiped before extraction (so stale entries from previous builds don't sneak in) AND after merging (so it never ships in the JAR).
 
 ### 11d — Library mixin config discovery (§5.4 step 5)
-- [ ] Parse each library JAR's mod manifest (per-loader: `fabric.mod.json` / `META-INF/neoforge.mods.toml` / `META-INF/mods.toml` / `quilt.mod.json`); for each mixin config reference (`mixins[]` array for Fabric/Quilt; `[[mixins]]` table for NeoForge/Forge): read the JSON, rewrite `package` to the relocated namespace, rename the file with the consumer mod's `{modId}.` prefix, write into `populateModResources` output, and add the renamed path back into the consumer's manifest in the format the active loader expects.
-- [ ] Library originals excluded from Shadow output regardless of which loader's manifest format the library JAR ships.
+- [x] Parse each library JAR's mod manifest (per-loader dispatch in `LibraryMixinExtractor.readMixinFilenamesFromManifest`: Fabric/Quilt JSON `mixins[]` array — including the object form `{"config": "...", "environment": "..."}` — and NeoForge/Forge TOML `[[mixins]] config = "..."`); for each referenced `.mixins.json`: read it, rewrite `package` from `{libGroup}.{libId}.*` to `{groupId}.{modId}.{libId}.*` (matching the Phase 11e Shadow relocation), write into `populateModResources` output with the `{modId}.` filename prefix, and add the renamed filename to `mixinConfigFilenames` so the consumer manifest patcher references it.
+- [x] Library originals excluded from Shadow output via Phase 11e's `task.exclude("*.mixins.json")` + per-loader manifest excludes.
+- [x] `PopulateModResourcesTask` gains two new `@Optional` inputs: `libraryPackagePrefix` and `relocatedLibraryPackagePrefix`. Both wired lazily via `properties.groupId.zip(properties.modId, ...)` so configuration-cache serialization captures the property values.
 
 ### 11e — Shaded JAR (§5.9)
-- [ ] Disable standard `jar` task in this mode; rewire `assemble` onto the shaded JAR.
-- [ ] Include all library JAR `.class` files and non-excluded resources.
-- [ ] Relocate `{libPackagePrefix}.*` → `{groupId}.{modId}.{libId}.*` in bytecode.
-- [ ] Resource path rewrite at copy time: `assets/{libId}/` → `assets/{modId}/`.
-- [ ] Excludes: `assets/{libId}/lang/**`, library `*.mixins.json`, any library mod manifest inside a bundled JAR (the exclusion check matches by manifest filename — `fabric.mod.json` / `META-INF/neoforge.mods.toml` — not by literal name), library stub `BundleInfo.class`.
-- [ ] `doLast` step opens the assembled JAR as a zip filesystem and applies the relocation rule to text content of remaining `*.mixins.json` and mod-manifest entries (Shadow only rewrites bytecode).
-- [ ] Merge `META-INF/services/`.
-- [ ] Include root `LICENSE` as `LICENSE_{modId}`.
-- [ ] Set `Allay-Plugin-Version` manifest attribute.
-- [ ] Set archive classifier to `""`.
+- [x] Disable standard `jar` task in this mode; rewire `assemble` onto the shaded JAR.
+- [x] Include all library JAR `.class` files and non-excluded resources.
+- [x] Relocate `{libPackagePrefix}.*` → `{groupId}.{modId}.{libId}.*` in bytecode.
+- [x] Resource path rewrite at copy time: `assets/{libId}/` → `assets/{modId}/`. (Uses `RelativePath.parse(true, ...)` — the `getRelativeSourcePath().getParent().append(true, ...)` form CONCATENATES rather than replaces; verified the hard way during bring-up.)
+- [x] Excludes: `assets/{libId}/lang/**`, library `*.mixins.json`, every loader's mod manifest filename (`fabric.mod.json`, `META-INF/neoforge.mods.toml`, `META-INF/mods.toml`, `quilt.mod.json`), library stub `BundleInfo.class`.
+- [x] `doLast` `relocateJsonResources` opens the assembled JAR as a zip filesystem and applies the relocation rule to text content of remaining `*.mixins.json` (at the JAR root) and the consumer's mod manifest (Shadow only rewrites bytecode).
+- [x] `mergeServiceFiles()`.
+- [x] Include root `LICENSE` as `LICENSE_{modId}`.
+- [x] Set `Allay-Plugin-Version` manifest attribute.
+- [x] Set archive classifier to `""` (overrides Shadow's default `"all"`).
+- [x] **Apply timing**: Shadow plugin applied at plugin-apply time (not afterEvaluate) so build scripts can reference `shadowJar` via `tasks.named<ShadowJar>("shadowJar") { ... }` at config time, AND the configurator's own `tasks.named` configuration action is registered in `apply()` so it runs BEFORE consumer customizations — consumer overrides win on conflict.
 
 ### 11f — Library mode (§4.5)
-- [ ] `configureForLibrary()` disables `populateModResources`, `generateConstants`, the shaded JAR task. Library publishes a normal `jar`.
+- [x] `configureForLibrary()` disables `populateModResources`, `generateConstants`, `generateBundleInfo`, and the shaded JAR task. Library publishes a normal `jar` (standard `jar` STAYS enabled in library mode). (Contract satisfied cumulatively by the library-mode branches in 11b/11c/11d/11e — confirmation test in `LibraryBundleConfiguratorFunctionalTest.libraryModeKeepsStandardJarEnabledAndDisablesEverythingBundlingSpecific` exercises all five tasks at once.)
 
 ## Phase 12 — Dev world preparation (§5.11)
 
