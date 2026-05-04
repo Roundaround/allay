@@ -1,0 +1,220 @@
+package me.roundaround.allay;
+
+import org.gradle.testkit.runner.BuildResult;
+import org.gradle.testkit.runner.GradleRunner;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.io.Writer;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * SPEC §5.14 — mod-hosting publishing wiring. The actual upload + patch
+ * HTTP behavior is exhaustively covered by the per-platform client unit
+ * tests against a localhost HttpServer; this functional suite asserts
+ * the configurator-side wiring contract: tasks registered, dependency
+ * graph correct, skip-vs-fail behavior on missing projectId / token.
+ */
+class ModHostingPublishingFunctionalTest {
+    @TempDir
+    File projectDir;
+
+    @Test
+    void allFiveTasksRegisteredUnderAllayGroup() throws IOException {
+        writeBuild("");
+        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        assertTrue(out.contains("publishToModrinth"),
+                "publishToModrinth: " + out);
+        assertTrue(out.contains("publishToCurseForge"),
+                "publishToCurseForge: " + out);
+        assertTrue(out.contains("updateCompatibility"),
+                "updateCompatibility: " + out);
+        assertTrue(out.contains("updateDescription"),
+                "updateDescription: " + out);
+        assertTrue(out.contains("publishMod"),
+                "publishMod: " + out);
+    }
+
+    @Test
+    void publishModDependsOnPlatformUploadsAndDescriptionRefresh() throws IOException {
+        writeBuild("""
+                tasks.register("printPublishMod") {
+                    val pm = tasks.named("publishMod")
+                    val deps = pm.get().taskDependencies.getDependencies(pm.get())
+                            .map { it.name }.sorted()
+                    doLast { println("PUBLISH_MOD_DEPS: " + deps) }
+                }
+                """);
+        String out = run("printPublishMod").getOutput();
+        assertTrue(out.contains("publishToModrinth"));
+        assertTrue(out.contains("publishToCurseForge"));
+        assertTrue(out.contains("updateDescription"));
+        assertTrue(out.contains("assemble"),
+                "publishMod also depends on assemble (artifacts must exist): " + out);
+    }
+
+    @Test
+    void publishToModrinthSkipsSilentlyWhenProjectIdUnset() throws IOException {
+        // No allay { modrinth { projectId = ... } } → silent skip per SPEC §5.14.
+        writeBuild("");
+        String out = run("publishToModrinth").getOutput();
+        assertTrue(out.contains("BUILD SUCCESSFUL"),
+                "Task succeeds without projectId — silent skip: " + out);
+        assertTrue(out.contains("skipping publish"),
+                "Lifecycle log explains the skip: " + out);
+    }
+
+    @Test
+    void publishToModrinthFailsLoudWhenProjectIdSetButTokenMissing() throws IOException {
+        writeBuild("""
+                allay {
+                    modrinth {
+                        projectId = "abc123"
+                    }
+                }
+                """);
+        // No modrinth_token in gradle.properties — SPEC §5.14 says: fail with explicit message.
+        BuildResult result = GradleRunner.create()
+                .forwardOutput()
+                .withPluginClasspath()
+                .withArguments("publishToModrinth")
+                .withProjectDir(projectDir)
+                .buildAndFail();
+        String out = result.getOutput();
+        assertTrue(out.contains("modrinth_token is missing"),
+                "Failure message names the missing credential: " + out);
+    }
+
+    @Test
+    void publishToCurseForgeSkipsSilentlyWhenProjectIdUnset() throws IOException {
+        writeBuild("");
+        String out = run("publishToCurseForge").getOutput();
+        assertTrue(out.contains("BUILD SUCCESSFUL"));
+        assertTrue(out.contains("skipping publish"));
+    }
+
+    @Test
+    void publishToCurseForgeFailsLoudWhenProjectIdSetButTokenMissing() throws IOException {
+        writeBuild("""
+                allay {
+                    curseforge {
+                        projectId = 67890
+                    }
+                }
+                """);
+        BuildResult result = GradleRunner.create()
+                .forwardOutput()
+                .withPluginClasspath()
+                .withArguments("publishToCurseForge")
+                .withProjectDir(projectDir)
+                .buildAndFail();
+        String out = result.getOutput();
+        assertTrue(out.contains("curseforge_token is missing"),
+                "Failure message names the missing credential: " + out);
+    }
+
+    @Test
+    void updateDescriptionShortCircuitsWhenNoPlatformsConfigured() throws IOException {
+        // README.md absent + neither projectId — the task short-circuits without
+        // even checking for the description file, so a project that never publishes
+        // mod-hosting can still register the task.
+        writeBuild("");
+        String out = run("updateDescription").getOutput();
+        assertTrue(out.contains("BUILD SUCCESSFUL"),
+                "Both platforms unconfigured + no README → succeeds: " + out);
+        assertTrue(out.contains("Modrinth: projectId not set"));
+        assertTrue(out.contains("CurseForge: projectId not set"));
+    }
+
+    @Test
+    void updateDescriptionFailsWhenPlatformConfiguredButFileMissing() throws IOException {
+        writeBuild("""
+                allay {
+                    modrinth {
+                        projectId = "abc123"
+                    }
+                }
+                """);
+        // README.md absent + projectId set + token set → task throws on file check.
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                modrinth_token=fake-token
+                """);
+        BuildResult result = GradleRunner.create()
+                .forwardOutput()
+                .withPluginClasspath()
+                .withArguments("updateDescription")
+                .withProjectDir(projectDir)
+                .buildAndFail();
+        String out = result.getOutput();
+        assertTrue(out.contains("README.md") || out.contains("descriptionFile"),
+                "Failure mentions the missing description source: " + out);
+    }
+
+    @Test
+    void updateDescriptionWithReadmeAndNoPlatformsSucceedsAsNoop() throws IOException {
+        writeBuild("");
+        write(new File(projectDir, "README.md"), "# Test mod\n");
+        String out = run("updateDescription").getOutput();
+        assertTrue(out.contains("BUILD SUCCESSFUL"),
+                "No platforms → task succeeds: " + out);
+        assertTrue(out.contains("Modrinth: projectId not set"),
+                "Modrinth skip logged: " + out);
+        assertTrue(out.contains("CurseForge: projectId not set"),
+                "CurseForge skip logged: " + out);
+    }
+
+    @Test
+    void updateCompatibilityRespectsPlatformScopeOption() throws IOException {
+        writeBuild("");
+        // No platforms set → both branches hit "skipped (projectId not set)" but the
+        // task still completes. With --platform=modrinth, only the modrinth branch runs.
+        String out = run("updateCompatibility", "--platform=modrinth").getOutput();
+        assertTrue(out.contains("BUILD SUCCESSFUL"));
+        assertTrue(out.contains("Modrinth: skipped"),
+                "Modrinth path executed: " + out);
+        assertTrue(!out.contains("CurseForge: skipped"),
+                "CurseForge path NOT executed when --platform=modrinth: " + out);
+    }
+
+    private BuildResult run(String... args) {
+        return GradleRunner.create()
+                .forwardOutput()
+                .withPluginClasspath()
+                .withArguments(args)
+                .withProjectDir(projectDir)
+                .build();
+    }
+
+    private void writeBuild(String extraScript) throws IOException {
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-mod-hosting-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                """ + extraScript);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+    }
+
+    private static void write(File file, String content) throws IOException {
+        try (Writer writer = new FileWriter(file)) {
+            writer.write(content);
+        }
+    }
+}

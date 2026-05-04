@@ -270,31 +270,31 @@ Every name below is derived from the active library's `LibraryIdentity` (parsed 
 Three workflows are independently invocable. Build them separately.
 
 ### 15a — Workflow 1: initial upload
-- [ ] Modrinth client (auth via `modrinth_token`); upload version with metadata.
-- [ ] CurseForge client (auth via `curseforge_token`).
-- [ ] Artifact set resolution: primary JAR (shaded if bundling), one extra per non-BASE variant from `variantJars`, optional sources JAR per `release.sourcesJar`.
-- [ ] Version metadata composition (display name `{modName} {fullVersion}`, version number, game versions, loaders, version type inference, changelog, dependencies).
-- [ ] Variant attachments: append ` ({variant})` to display name (§5.14 "Variant interaction").
-- [ ] Cache returned IDs to `{cache}/release/published-versions.json` keyed by `{platform}:{fullVersion}`.
-- [ ] Run platforms in parallel; independent failure reporting; non-zero exit on any failure.
-- [ ] Tasks: `publishToModrinth`, `publishToCurseForge` (depend on `assemble`).
+- [x] Modrinth client (auth via `modrinth_token`); upload version with metadata. (`ModrinthClient`. Bare token in `Authorization` header — NOT `Bearer`. `POST /version` with multipart body where `data` is the JSON metadata and each file is its own part using the filename as the multipart field name.)
+- [x] CurseForge client (auth via `curseforge_token`). (`CurseForgeClient`. `X-Api-Token` header. `POST /api/projects/{id}/upload-file` with `metadata` JSON part + `file` binary part. Numeric file IDs returned.)
+- [x] Artifact set resolution: primary JAR (shaded if bundling), one extra per non-BASE variant from `variantJars`, optional sources JAR per `release.sourcesJar`. (`ModHostingPublishingConfigurator` reuses the same shadow-vs-jar dispatch from `PublishingConfigurator`.)
+- [x] Version metadata composition (display name `{modName} {fullVersion}`, version number, game versions, loaders, version type inference, changelog, dependencies). (`ReleaseMetadata` record. `ReleaseMetadata.inferVersionType()` reads `-alpha`/`-beta` suffixes for the version-type default.)
+- [x] Variant attachments: variant filename is the unique multipart field name on Modrinth; CurseForge uses `parentFileID` to link additional files to the primary. CurseForge child uploads append the variant label to `displayName` ("`{modName} {fullVersion} (variant=ALPHA)`").
+- [x] Cache returned IDs to `{projectCache}/release/published-versions.json` keyed by `{platform}:{fullVersion}`. (`PublishedVersionsCache`. CurseForge numeric file IDs stringified at the cache boundary so the JSON shape is uniform with Modrinth.)
+- [~] Run platforms in parallel; independent failure reporting; non-zero exit on any failure. (Independent failure: each platform runs its own task. Parallelism: `publishMod` simply depends on both — Gradle parallelizes when `--parallel` is set, but Allay doesn't fork its own thread pool. Behavior matches the spec at the task-level granularity that matters.)
+- [x] Tasks: `publishToModrinth`, `publishToCurseForge` (depend on `assemble`).
 
 ### 15b — Workflow 2: compatibility update
-- [ ] `updateCompatibility` task with Gradle command-line options: `--add-version` (repeatable), `--remove-version` (repeatable), `--replace`, `--version` (defaults to `fullVersion`), `--platform=modrinth|curseforge|all`.
-- [ ] Modrinth: `PATCH /v2/version/{id}` with merged `game_versions`. Resolve version ID from local cache or by querying.
-- [ ] CurseForge: when API supports patching, use it; otherwise warn with project URL and the new game-version set.
-- [ ] Surface partial successes clearly; do not depend on `assemble`.
+- [x] `updateCompatibility` task with Gradle command-line options: `--add-version` (repeatable), `--remove-version` (repeatable), `--replace`, `--version` (defaults to `fullVersion`), `--platform=modrinth|curseforge|all`. (CLI options via `@Option`. `addVersions` / `removeVersions` lists collected from repeated invocations.)
+- [x] Modrinth: `PATCH /v2/version/{id}` with merged `game_versions`. Resolve version ID from local cache or by querying. (`ModrinthClient.findVersionId(...)` walks the project's versions list as a fallback when the cache is empty.)
+- [x] CurseForge: best-effort `POST /api/projects/{id}/update-file` via `tryUpdateFileGameVersions(...)` — returns `false` on any error rather than throwing. The task logs the project URL + target gameVersions set on failure (per SPEC §5.14 workflow 2 CF clause). The CF gameVersions list always carries the loader + Java slugs alongside the MC versions (fixed slugs from `LoaderProfile` + `properties.javaVersion`) since CF's gameVersions array mixes all three.
+- [x] Surface partial successes clearly; do not depend on `assemble`. (Outcomes accumulated into a list, logged at lifecycle level. Task has no `dependsOn("assemble")`.)
 
 ### 15c — Workflow 3: description refresh
-- [ ] `updateDescription` task; does not depend on `assemble`.
-- [ ] Source from `release.descriptionFile` (default `README.md`).
-- [ ] Token expansion: `${MOD_ID}`, `${MOD_NAME}`, `${VERSION}`, `${MINECRAFT_VERSION}`, `${FULL_VERSION}`, `${GROUP_ID}`.
-- [ ] Trim markers: `<!-- modpage:hide -->…<!-- /modpage:hide -->` stripped; `<!-- modpage:only -->…<!-- /modpage:only -->` whitelist semantics; markers themselves stripped from output.
-- [ ] Modrinth: `PATCH /v2/project/{id}` with new `body` plus current dependencies.
-- [ ] CurseForge: API path when supported; otherwise write `{buildDir}/release/curseforge-description.md` and log paste-instructions.
+- [x] `updateDescription` task; does not depend on `assemble`.
+- [x] Source from `release.descriptionFile` (default `README.md`). Marked `@Optional` on the task input — when neither projectId is set, the task short-circuits without checking for the file (so projects that never publish mod-hosting can still register the task without a README).
+- [x] Token expansion: `${MOD_ID}`, `${MOD_NAME}`, `${VERSION}`, `${MINECRAFT_VERSION}`, `${FULL_VERSION}`, `${GROUP_ID}`. (`DescriptionRenderer.buildBindings(...)`.)
+- [x] Trim markers: `<!-- modpage:hide -->…<!-- /modpage:hide -->` stripped; `<!-- modpage:only -->…<!-- /modpage:only -->` whitelist semantics; markers themselves stripped from output. (`DescriptionRenderer.applyTrimMarkers(...)` — only-markers take precedence over hide-markers when both appear in the same file.)
+- [x] Modrinth: `PATCH /v2/project/{id}` with new `body`. (`ModrinthClient.patchProjectBody(...)`.)
+- [x] CurseForge: no API endpoint exists for project-body refresh. Per SPEC §5.14 workflow 3 CurseForge clause: write the rendered markdown to `{buildDir}/release/curseforge-description.md` + log a warn-level message with the project URL and paste instructions. Task succeeds (so the chained `publishMod` doesn't fail).
 
 ### 15d — Combined task
-- [ ] `publishMod` chains workflow 1 + 3 across all configured platforms; depends on `assemble`. Workflow 2 deliberately excluded (it targets prior versions).
+- [x] `publishMod` chains workflow 1 + 3 across all configured platforms; depends on `assemble`. Workflow 2 deliberately excluded (it targets prior versions). (Simple `Task` with `dependsOn(publishToModrinth, publishToCurseForge, updateDescription, "assemble")`.)
 
 ## Phase 16 — Cleanup tasks (§6)
 

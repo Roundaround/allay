@@ -1,0 +1,236 @@
+package me.roundaround.allay.publish.curseforge;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import me.roundaround.allay.publish.ReleaseMetadata;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class CurseForgeClientTest {
+
+    @TempDir
+    Path tempDir;
+
+    private HttpServer server;
+    private int port;
+    private final List<RecordedRequest> requests = new ArrayList<>();
+
+    @BeforeEach
+    void startServer() throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        port = server.getAddress().getPort();
+        server.start();
+    }
+
+    @AfterEach
+    void stopServer() {
+        server.stop(0);
+    }
+
+    @Test
+    void uploadVersionWithSingleAttachmentReturnsPrimaryFileIdAsString() throws Exception {
+        AtomicInteger nextId = new AtomicInteger(12345678);
+        registerUploadFile(nextId);
+
+        Path jar = tempDir.resolve("testmod-0.1.0+26.1.jar");
+        Files.writeString(jar, "fake jar bytes");
+
+        ReleaseMetadata metadata = new ReleaseMetadata(
+                "Test Mod 0.1.0+26.1",
+                "0.1.0+26.1",
+                List.of("26.1"),
+                List.of("fabric"),
+                "release",
+                "Initial release",
+                List.of(new ReleaseMetadata.Attachment(jar, "primary")));
+
+        String fileId = client().uploadVersion(67890, metadata, List.of(9990, 8000), List.of());
+        assertEquals("12345678", fileId,
+                "CurseForge file IDs returned as strings to keep cache shape uniform with Modrinth");
+
+        // Single upload — exactly one POST.
+        assertEquals(1, requests.size());
+        RecordedRequest req = requests.get(0);
+        assertEquals("/api/projects/67890/upload-file", req.path);
+        assertEquals("test-token", req.apiToken,
+                "X-Api-Token header carries the bare token");
+        assertTrue(req.body.contains("\"releaseType\":\"release\""));
+        assertTrue(req.body.contains("\"gameVersions\":[9990,8000]"),
+                "Numeric IDs in gameVersions: " + req.body);
+        assertTrue(req.body.contains("\"changelog\":\"Initial release\""));
+        assertTrue(req.body.contains("\"changelogType\":\"markdown\""),
+                "Changelog tagged as markdown so CF renders it correctly");
+        assertTrue(req.body.contains("fake jar bytes"),
+                "JAR bytes present in multipart body");
+    }
+
+    @Test
+    void uploadVersionWithMultipleAttachmentsParentsAdditionalFilesToPrimary() throws Exception {
+        AtomicInteger nextId = new AtomicInteger(11111);
+        registerUploadFile(nextId);
+
+        Path primary = tempDir.resolve("primary.jar");
+        Path variant = tempDir.resolve("variant-ALPHA.jar");
+        Files.writeString(primary, "primary");
+        Files.writeString(variant, "variant");
+
+        ReleaseMetadata metadata = new ReleaseMetadata(
+                "Test", "0.1.0+26.1", List.of("26.1"), List.of("fabric"), "release", "",
+                List.of(
+                        new ReleaseMetadata.Attachment(primary, "primary"),
+                        new ReleaseMetadata.Attachment(variant, "variant=ALPHA")));
+
+        String fileId = client().uploadVersion(67890, metadata, List.of(9990), List.of());
+        assertEquals("11111", fileId);
+
+        // Two POSTs: primary, then child.
+        assertEquals(2, requests.size());
+        RecordedRequest primaryReq = requests.get(0);
+        RecordedRequest childReq = requests.get(1);
+
+        // Primary carries gameVersions; child does not.
+        assertTrue(primaryReq.body.contains("\"gameVersions\":[9990]"));
+        assertFalse(childReq.body.contains("\"gameVersions\""),
+                "Child file omits gameVersions (CF rejects them on parented uploads): " + childReq.body);
+        assertTrue(childReq.body.contains("\"parentFileID\":11111"),
+                "Child references the primary's ID via parentFileID: " + childReq.body);
+        assertTrue(childReq.body.contains("\"displayName\":\"Test (variant=ALPHA)\""),
+                "Child's displayName appends the attachment label per SPEC §5.14: " + childReq.body);
+    }
+
+    @Test
+    void uploadVersionSerializesRelations() throws Exception {
+        registerUploadFile(new AtomicInteger(42));
+        Path jar = tempDir.resolve("a.jar");
+        Files.writeString(jar, "x");
+
+        List<CurseForgeRelation> relations = List.of(
+                new CurseForgeRelation("fabric-api", "requiredDependency"),
+                new CurseForgeRelation("modmenu", "optionalDependency"));
+        ReleaseMetadata metadata = new ReleaseMetadata(
+                "Test", "1.0", List.of("26.1"), List.of("fabric"), "release", "",
+                List.of(new ReleaseMetadata.Attachment(jar, "primary")));
+
+        client().uploadVersion(67890, metadata, List.of(9990), relations);
+
+        String body = requests.get(0).body;
+        assertTrue(body.contains("\"slug\":\"fabric-api\""));
+        assertTrue(body.contains("\"type\":\"requiredDependency\""));
+        assertTrue(body.contains("\"slug\":\"modmenu\""));
+        assertTrue(body.contains("\"type\":\"optionalDependency\""));
+    }
+
+    @Test
+    void tryUpdateFileGameVersionsSucceedsOn200() {
+        server.createContext("/api/projects/67890/update-file", exchange -> {
+            requests.add(captureRequest(exchange));
+            byte[] resp = "{}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, resp.length);
+            exchange.getResponseBody().write(resp);
+            exchange.close();
+        });
+
+        boolean ok = client().tryUpdateFileGameVersions(67890, 12345, List.of(9990, 9991));
+        assertTrue(ok);
+        String body = requests.get(0).body;
+        assertTrue(body.contains("\"fileID\":12345"));
+        assertTrue(body.contains("\"gameVersions\":[9990,9991]"));
+    }
+
+    @Test
+    void tryUpdateFileGameVersionsReturnsFalseOn4xx() {
+        server.createContext("/api/projects/67890/update-file", exchange -> {
+            requests.add(captureRequest(exchange));
+            exchange.sendResponseHeaders(400, -1);
+            exchange.close();
+        });
+
+        // Best-effort: returns false rather than throwing — caller logs the project URL
+        // and falls back to a "manual edit" warning per SPEC §5.14 workflow 2 CF clause.
+        boolean ok = client().tryUpdateFileGameVersions(67890, 12345, List.of(9990));
+        assertFalse(ok);
+    }
+
+    @Test
+    void lookupGameVersionIdsResolvesBySlugAndName() throws Exception {
+        // CF's response mixes Minecraft versions, loaders, and Java versions
+        // in one flat array — the lookup matches by slug OR name.
+        server.createContext("/api/game/versions", exchange -> {
+            String body = """
+                    [
+                      {"id": 9990, "slug": "1-21", "name": "1.21"},
+                      {"id": 9991, "slug": "1-21-1", "name": "1.21.1"},
+                      {"id": 7000, "slug": "fabric", "name": "Fabric"},
+                      {"id": 7001, "slug": "neoforge", "name": "NeoForge"},
+                      {"id": 8000, "slug": "java-21", "name": "Java 21"}
+                    ]
+                    """;
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+
+        Map<String, Integer> result = client().lookupGameVersionIds(
+                List.of("1.21", "Fabric", "Java 21", "unknown-slug"));
+
+        assertEquals(3, result.size(),
+                "Unknown slugs silently dropped: " + result);
+        assertEquals(9990, result.get("1.21"));
+        assertEquals(7000, result.get("Fabric"));
+        assertEquals(8000, result.get("Java 21"));
+    }
+
+    private CurseForgeClient client() {
+        return new CurseForgeClient("http://127.0.0.1:" + port, "test-token");
+    }
+
+    /**
+     * Register an upload-file handler that returns sequential IDs from {@code nextId}
+     * for each invocation. CurseForge's upload-file returns {@code {"id": <int>}}.
+     */
+    private void registerUploadFile(AtomicInteger nextId) {
+        server.createContext("/api/projects/67890/upload-file", exchange -> {
+            requests.add(captureRequest(exchange));
+            int id = nextId.getAndIncrement();
+            byte[] resp = ("{\"id\":" + id + "}").getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, resp.length);
+            exchange.getResponseBody().write(resp);
+            exchange.close();
+        });
+    }
+
+    private static RecordedRequest captureRequest(HttpExchange exchange) throws IOException {
+        RecordedRequest req = new RecordedRequest();
+        req.method = exchange.getRequestMethod();
+        req.path = exchange.getRequestURI().getPath();
+        req.apiToken = exchange.getRequestHeaders().getFirst("X-Api-Token");
+        req.contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+        req.body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        return req;
+    }
+
+    private static class RecordedRequest {
+        String method;
+        String path;
+        String apiToken;
+        String contentType;
+        String body;
+    }
+}
