@@ -30,6 +30,10 @@ dependencies {
     implementation(libs.asm)
     implementation(libs.asm.tree)
     implementation(libs.night.config.toml)
+    // Shadow plugin pulled in as a library dep (not via plugins{}) so Allay
+    // can apply it via PluginManager only when a consumer opts into library
+    // bundling — keeps it off the classpath of consumers that don't bundle.
+    implementation(libs.shadow)
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -69,6 +73,12 @@ val functionalTestSourceSet = sourceSets.create("functionalTest")
 
 configurations["functionalTestImplementation"].extendsFrom(configurations["testImplementation"])
 configurations["functionalTestRuntimeOnly"].extendsFrom(configurations["testRuntimeOnly"])
+
+dependencies {
+    // ASM available in functional tests for synthesizing real .class files in
+    // fixture JARs (Shadow's relocation fails on fake CAFEBABE blobs).
+    "functionalTestImplementation"(libs.asm)
+}
 
 val functionalTest by tasks.registering(Test::class) {
     testClassesDirs = functionalTestSourceSet.output.classesDirs

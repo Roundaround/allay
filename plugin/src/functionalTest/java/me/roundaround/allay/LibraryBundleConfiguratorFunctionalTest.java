@@ -229,6 +229,295 @@ class LibraryBundleConfiguratorFunctionalTest {
     }
 
     @Test
+    void shadowJarRegisteredButDisabledWhenLibraryInactive() throws IOException {
+        // Shadow is applied at plugin-apply time so build scripts can reference
+        // shadowJar via tasks.named at config time. When bundling isn't active,
+        // the task is registered but disabled — produces nothing on assemble.
+        writeBuild("""
+                tasks.register("printState") {
+                    val shadow = tasks.named("shadowJar")
+                    doLast {
+                        println("SHADOW_PRESENT: " + (shadow.get() != null))
+                        println("SHADOW_ENABLED: " + shadow.get().enabled)
+                    }
+                }
+                """);
+        writeGradleProperties("");
+
+        String out = run("printState").getOutput();
+        assertTrue(out.contains("SHADOW_PRESENT: true"),
+                "shadowJar registered (Shadow applied at plugin-apply): " + out);
+        assertTrue(out.contains("SHADOW_ENABLED: false"),
+                "shadowJar disabled when library not opted in: " + out);
+    }
+
+    @Test
+    void libraryModeKeepsStandardJarEnabledAndDisablesEverythingBundlingSpecific() throws IOException {
+        // SPEC §4.5 / Phase 11f: when configureForLibrary() is set, the project
+        // IS the library — standard `jar` stays enabled (the library publishes
+        // a normal JAR), and every bundling-specific task is disabled.
+        writeBuild("""
+                allay {
+                    configureForLibrary()
+                    library {
+                        version.set("1.0.0")
+                        modules.set(setOf("core"))
+                    }
+                }
+                tasks.register("printAllStates") {
+                    val jar = tasks.named("jar")
+                    val shadow = tasks.named("shadowJar")
+                    val bi = tasks.named("generateBundleInfo")
+                    val pmr = tasks.named("populateModResources")
+                    val gc = tasks.named("generateConstants")
+                    doLast {
+                        println("JAR: " + jar.get().enabled)
+                        println("SHADOW: " + shadow.get().enabled)
+                        println("GEN_BUNDLE_INFO: " + bi.get().enabled)
+                        println("POPULATE: " + pmr.get().enabled)
+                        println("GEN_CONSTANTS: " + gc.get().enabled)
+                    }
+                }
+                """);
+        writeGradleProperties("");
+
+        String out = run("printAllStates").getOutput();
+        assertTrue(out.contains("JAR: true"),
+                "Standard jar STAYS enabled in library mode (library publishes a normal jar): " + out);
+        assertTrue(out.contains("SHADOW: false"),
+                "shadowJar disabled in library mode (the project IS the library — doesn't bundle itself): " + out);
+        assertTrue(out.contains("GEN_BUNDLE_INFO: false"),
+                "generateBundleInfo disabled in library mode (library doesn't generate per-consumer info): " + out);
+        assertTrue(out.contains("POPULATE: false"),
+                "populateModResources disabled in library mode (library ships hand-authored resources): " + out);
+        assertTrue(out.contains("GEN_CONSTANTS: false"),
+                "generateConstants disabled in library mode (library uses its own runtime info): " + out);
+    }
+
+    @Test
+    void shadowJarDisabledInLibraryMode() throws IOException {
+        writeBuild("""
+                allay {
+                    configureForLibrary()
+                    library {
+                        version.set("1.0.0")
+                        modules.set(setOf("core"))
+                    }
+                }
+                tasks.register("printState") {
+                    val shadow = tasks.named("shadowJar")
+                    doLast { println("SHADOW_ENABLED: " + shadow.get().enabled) }
+                }
+                """);
+        writeGradleProperties("");
+
+        String out = run("printState").getOutput();
+        assertTrue(out.contains("SHADOW_ENABLED: false"),
+                "library-mode projects don't bundle themselves — shadowJar disabled: " + out);
+    }
+
+    @Test
+    void shadowJarEnabledWhenLibraryActiveAndStandardJarDisabled() throws IOException {
+        writeBuild("""
+                allay {
+                    library {
+                        version.set("1.0.0")
+                        modules.set(setOf("core"))
+                    }
+                }
+                tasks.register("printState") {
+                    val shadow = tasks.named("shadowJar")
+                    val jar = tasks.named("jar")
+                    val assemble = tasks.named("assemble")
+                    val assembleDeps = assemble.get().taskDependencies.getDependencies(assemble.get()).map { it.name }
+                    doLast {
+                        println("SHADOW_ENABLED: " + shadow.get().enabled)
+                        println("SHADOW_CLASSIFIER: " + (shadow.get() as org.gradle.jvm.tasks.Jar).archiveClassifier.get())
+                        println("JAR_ENABLED: " + jar.get().enabled)
+                        println("ASSEMBLE_DEPS: " + assembleDeps)
+                    }
+                }
+                """);
+        writeGradleProperties("");
+
+        String out = run("printState").getOutput();
+        assertTrue(out.contains("SHADOW_ENABLED: true"),
+                "shadowJar enabled when library is active: " + out);
+        assertTrue(out.contains("SHADOW_CLASSIFIER: \n") || out.contains("SHADOW_CLASSIFIER: "),
+                "shadowJar's archive classifier is empty (it IS the canonical artifact): " + out);
+        assertFalse(out.contains("SHADOW_CLASSIFIER: shadow"),
+                "Default Shadow classifier 'shadow' overridden: " + out);
+        assertFalse(out.contains("SHADOW_CLASSIFIER: all"),
+                "Default Shadow classifier 'all' overridden: " + out);
+        assertTrue(out.contains("JAR_ENABLED: false"),
+                "Standard jar disabled when shadowJar takes over: " + out);
+        assertTrue(out.contains("ASSEMBLE_DEPS: ") && out.contains("shadowJar"),
+                "assemble depends on shadowJar: " + out);
+    }
+
+    @Test
+    void shadowJarRelocatesLibraryClassesAndExcludesLangPlusManifest() throws IOException {
+        // Build a fixture library JAR carrying:
+        //   - A trivial library .class under the library namespace
+        //   - assets/roundalib/lang/en_us.json (must be excluded — already merged)
+        //   - core.mixins.json (must be excluded — already extracted by 11d)
+        //   - fabric.mod.json (must be excluded — consumer's is canonical)
+        //   - me/roundaround/roundalib/gen/BundleInfo.class (must be excluded — replaced)
+        File libsDir = new File(projectDir, "fixture-libs");
+        libsDir.mkdirs();
+        File libJar = new File(libsDir, "roundalib-core-1.0.0+26.1.jar");
+        try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
+             var jos = new java.util.jar.JarOutputStream(os)) {
+            // Real .class file synthesis with ASM — Shadow rejects fake CAFEBABE
+            // magic at parse time when applying relocations.
+            putEntry(jos, "me/roundaround/roundalib/core/Foo.class",
+                    synthesizeEmptyClass("me/roundaround/roundalib/core/Foo"));
+            putEntry(jos, "me/roundaround/roundalib/gen/BundleInfo.class",
+                    synthesizeEmptyClass("me/roundaround/roundalib/gen/BundleInfo"));
+            putEntry(jos, "assets/roundalib/lang/en_us.json", "{\"library.entry\": \"v\"}");
+            putEntry(jos, "assets/roundalib/textures/icon.png", new byte[]{1, 2, 3});
+            putEntry(jos, "core.mixins.json",
+                    "{\"package\": \"me.roundaround.roundalib.core.mixin\"}");
+            putEntry(jos, "fabric.mod.json", "{\"id\": \"roundalib\"}");
+            putEntry(jos, "META-INF/services/com.example.Service",
+                    "me.roundaround.roundalib.core.FooImpl");
+        }
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-shadow-test\"\n");
+        // The library{} block is required to make LibraryBundleConfigurator
+        // wire up the shadow JAR. We override shadowJar's inputs directly
+        // with the fixture JAR AND disable every upstream task in the chain
+        // (game-artifact fetch, compileJava) so the test stays hermetic while
+        // still exercising the actual ShadowJar task's relocate + exclude +
+        // eachFile + doLast logic against a real Shadow plugin invocation.
+        write(new File(projectDir, "build.gradle.kts"), """
+                import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                allay {
+                    library {
+                        version.set("1.0.0")
+                        modules.set(setOf("core"))
+                    }
+                }
+
+                // Disable everything upstream of shadowJar so we don't hit the
+                // game-artifact fetch + compileJava + library bundle resolve
+                // chain. We're testing Shadow's behavior on the fixture JAR.
+                listOf("compileJava", "compileApiJava", "processResources",
+                       "processAnnotations", "populateModResources",
+                       "fetchVersionManifest", "fetchVersionMetadata",
+                       "fetchGameJars", "fetchAssetIndex", "fetchAssets",
+                       "extractNatives", "resolveGameLibraries",
+                       "generateConstants", "generateBundleInfo").forEach { name ->
+                    tasks.findByName(name)?.enabled = false
+                }
+
+                tasks.named<ShadowJar>("shadowJar") {
+                    setDependsOn(emptySet<Any>())
+                    configurations.set(emptyList<org.gradle.api.artifacts.Configuration>())
+                    from(zipTree(file("fixture-libs/roundalib-core-1.0.0+26.1.jar")))
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+
+        run("shadowJar");
+
+        File shadedJar = new File(projectDir, "build/libs/testmod-0.1.0+26.1.jar");
+        assertTrue(shadedJar.exists(),
+                "shadowJar produced the canonical primary artifact (no classifier): " + shadedJar);
+
+        try (java.util.jar.JarFile jar = new java.util.jar.JarFile(shadedJar)) {
+            // Dump everything for context if any assertion below fails.
+            StringBuilder allEntries = new StringBuilder();
+            jar.stream().forEach(e -> allEntries.append("  ").append(e.getName()).append("\n"));
+
+            // RELOCATED: library .class file moved to the consumer's namespace.
+            assertTrue(jar.getEntry("com/example/testmod/roundalib/core/Foo.class") != null,
+                    "Library .class relocated to {groupId}.{modId}.{libId} namespace.\nEntries:\n" + allEntries);
+            assertTrue(jar.getEntry("me/roundaround/roundalib/core/Foo.class") == null,
+                    "Original library .class no longer present at the unrelocated path");
+
+            // EXCLUDED: library lang file (already merged via populateModResources).
+            assertTrue(jar.getEntry("assets/roundalib/lang/en_us.json") == null,
+                    "Library lang file excluded from shadowJar output");
+            // EXCLUDED: library mixin config (already rewritten + emitted by 11d).
+            assertTrue(jar.getEntry("core.mixins.json") == null,
+                    "Library mixin config excluded from shadowJar output");
+            // EXCLUDED: library fabric.mod.json (consumer's is canonical).
+            assertTrue(jar.getEntry("fabric.mod.json") == null,
+                    "Library fabric.mod.json excluded — consumer's manifest is canonical");
+            // EXCLUDED: library BundleInfo stub (per-consumer copy lives elsewhere).
+            assertTrue(jar.getEntry("me/roundaround/roundalib/gen/BundleInfo.class") == null,
+                    "Library BundleInfo stub excluded");
+            assertTrue(jar.getEntry("com/example/testmod/roundalib/gen/BundleInfo.class") == null,
+                    "Relocated path of library BundleInfo also absent");
+
+            // RESOURCE PATH REWRITE: assets/roundalib/textures/* → assets/testmod/textures/*
+            assertTrue(jar.getEntry("assets/testmod/textures/icon.png") != null,
+                    "Library asset path rewritten to consumer's namespace.\nEntries:\n" + allEntries);
+            assertTrue(jar.getEntry("assets/roundalib/textures/icon.png") == null,
+                    "Original library asset path no longer present");
+
+            // mergeServiceFiles preserved + relocated content.
+            String svc = new String(jar.getInputStream(jar.getEntry(
+                    "META-INF/services/com.example.Service")).readAllBytes(),
+                    java.nio.charset.StandardCharsets.UTF_8).trim();
+            assertTrue(svc.contains("com.example.testmod.roundalib.core.FooImpl"),
+                    "META-INF/services entry rewritten to relocated FQN: " + svc);
+
+            // Allay-Plugin-Version manifest attribute set.
+            String mf = new String(jar.getInputStream(jar.getEntry("META-INF/MANIFEST.MF"))
+                    .readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(mf.contains("Allay-Plugin-Version:"),
+                    "Allay-Plugin-Version attribute set on shadowJar: " + mf);
+        }
+    }
+
+    private static void putEntry(java.util.jar.JarOutputStream jos, String name, String content)
+            throws IOException {
+        jos.putNextEntry(new java.util.jar.JarEntry(name));
+        jos.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        jos.closeEntry();
+    }
+
+    private static void putEntry(java.util.jar.JarOutputStream jos, String name, byte[] content)
+            throws IOException {
+        jos.putNextEntry(new java.util.jar.JarEntry(name));
+        jos.write(content);
+        jos.closeEntry();
+    }
+
+    /**
+     * Build a minimal but PARSE-VALID class file for the given internal name.
+     * Shadow's relocation visits each class with ASM at task execution; a
+     * not-actually-a-class blob like {@code CAFEBABE} (4 bytes) will throw
+     * mid-relocation, so we hand it a real class.
+     */
+    private static byte[] synthesizeEmptyClass(String internalName) {
+        org.objectweb.asm.ClassWriter cw =
+                new org.objectweb.asm.ClassWriter(org.objectweb.asm.ClassWriter.COMPUTE_MAXS);
+        cw.visit(org.objectweb.asm.Opcodes.V17,
+                org.objectweb.asm.Opcodes.ACC_PUBLIC | org.objectweb.asm.Opcodes.ACC_FINAL,
+                internalName,
+                null,
+                "java/lang/Object",
+                null);
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    @Test
     void moduleDependencyExpansionIncludesTransitiveModules() throws IOException {
         writeBuild("""
                 allay {

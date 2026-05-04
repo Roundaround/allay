@@ -1,6 +1,8 @@
 package me.roundaround.allay.config;
 
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar;
 import me.roundaround.allay.AllayProperties;
+import me.roundaround.allay.AllayVersion;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
@@ -13,8 +15,20 @@ import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskProvider;
+import org.gradle.api.tasks.bundling.Jar;
 
+import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * Registers the library bundle configurations (SPEC §5.4 step 1).
@@ -56,6 +70,16 @@ public final class LibraryBundleConfigurator implements Configurator {
     public void apply(Project project) {
         AllayExtension extension = project.getExtensions().getByType(AllayExtension.class);
 
+        // Apply Shadow at apply-time (not in afterEvaluate) so the shadowJar
+        // task is registered before the build script body runs. Build scripts
+        // commonly reference shadowJar via tasks.named<ShadowJar>("shadowJar")
+        // {...} for further customization; that lookup happens before
+        // afterEvaluate fires. The task is later disabled in afterEvaluate
+        // when bundling isn't active. The plugin classpath cost is the
+        // already-bundled Shadow library — no additional consumer classpath
+        // bloat (same rationale as Phase 10's always-registered variantJars).
+        project.getPluginManager().apply("com.gradleup.shadow");
+
         // Register generateBundleInfo at apply time so build scripts and other
         // configurators can reference it via tasks.named at config time. The
         // task is disabled in afterEvaluate when the library isn't active.
@@ -78,9 +102,21 @@ public final class LibraryBundleConfigurator implements Configurator {
                             project.getLayout().getBuildDirectory().dir("generated/sources/java/bundle-info"));
                 });
 
+        // Register the shadowJar configuration action HERE (in apply, not
+        // afterEvaluate) so consumer customizations via
+        // tasks.named<ShadowJar>("shadowJar") { ... } run AFTER ours and win
+        // on conflict. Configuration actions execute in registration order
+        // at task realization; an action registered inside afterEvaluate
+        // would run last and silently overwrite consumer overrides.
+        // The action body itself reads the library state lazily — by the
+        // time the task realizes, afterEvaluate has fired and the DSL is
+        // settled.
+        registerShadowJarConfigurationAction(project, extension);
+
         // Library DSL is populated from the consumer's allay { library { ... } }
         // block, which only runs after plugin-apply. Defer the
-        // configuration-creation + source-set wiring to afterEvaluate.
+        // configuration-creation + source-set wiring to afterEvaluate so we
+        // read the final library state.
         project.afterEvaluate(p -> {
             LibraryExtension library = extension.getLibrary();
 
@@ -93,7 +129,44 @@ public final class LibraryBundleConfigurator implements Configurator {
 
             registerBundleConfigurations(p, library);
             wireBundleInfoIntoSourceSet(p, generateBundleInfo);
+            wireShadowJarOutputIntoAssemble(p);
         });
+    }
+
+    /**
+     * Register the shadowJar configuration action and the dependent jar/
+     * assemble rewiring. All of this runs at task realization time, so
+     * library DSL state is read lazily inside the action body — by the
+     * time the action runs, the consumer's library {} block has been
+     * evaluated.
+     */
+    private void registerShadowJarConfigurationAction(Project project, AllayExtension extension) {
+        project.getTasks().named("shadowJar", ShadowJar.class, task -> {
+            LibraryExtension library = extension.getLibrary();
+            if (!library.isActive() || extension.isConfiguredForLibrary()) {
+                // Bundling not active: shadowJar stays registered (so build scripts
+                // that reference it don't fail) but produces nothing.
+                task.setEnabled(false);
+                return;
+            }
+            applyShadowJarConfiguration(project, task, library);
+        });
+
+        // Disable the standard jar when bundling is active — its output would
+        // be redundant with shadowJar and downstream artifact-selection would
+        // be ambiguous. Read library state lazily for the same reason.
+        project.getTasks().named("jar", Jar.class, task -> {
+            AllayExtension ext = project.getExtensions().getByType(AllayExtension.class);
+            LibraryExtension library = ext.getLibrary();
+            if (library.isActive() && !ext.isConfiguredForLibrary()) {
+                task.setEnabled(false);
+            }
+        });
+    }
+
+    private static void wireShadowJarOutputIntoAssemble(Project project) {
+        project.getTasks().named("assemble").configure(task ->
+                task.dependsOn(project.getTasks().named("shadowJar")));
     }
 
     private void registerBundleConfigurations(Project project, LibraryExtension library) {
@@ -148,5 +221,152 @@ public final class LibraryBundleConfigurator implements Configurator {
         JavaPluginExtension java = project.getExtensions().getByType(JavaPluginExtension.class);
         SourceSet main = java.getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME);
         main.getJava().srcDir(generateBundleInfo);
+    }
+
+    /**
+     * Apply the Shadow plugin (only when bundling is active — the dep is
+     * intentionally not on the consumer's plugin classpath until needed)
+     * and configure {@code shadowJar} for the SPEC §5.9 contract:
+     *
+     * <ul>
+     *   <li>Pull files off {@code {libId}Bundle} (binary JARs, never sources).</li>
+     *   <li>Relocate {@code {libGroup}.{libId}} → {@code {groupId}.{modId}.{libId}}.
+     *       Shadow rewrites bytecode references; the {@code doLast} hook below
+     *       handles the JSON resource files Shadow doesn't touch.</li>
+     *   <li>Resource path rewrite ({@code assets/{libId}/} →
+     *       {@code assets/{modId}/}) at copy time via {@code eachFile}.</li>
+     *   <li>Excludes: library lang files (already merged by
+     *       {@code populateModResources}), library mixin configs (already
+     *       extracted-and-renamed by {@code populateModResources}), the
+     *       library's own mod manifest (the consumer's is canonical), and
+     *       the unrelocated {@code BundleInfo.class} stub from the library
+     *       (the per-consumer copy generated by {@code generateBundleInfo}
+     *       carries the runtime values).</li>
+     *   <li>{@code mergeServiceFiles()} so {@code META-INF/services} entries
+     *       from the library survive shading.</li>
+     *   <li>Empty archive classifier so {@code shadowJar}'s output IS the
+     *       canonical primary artifact.</li>
+     *   <li>Root {@code LICENSE} included as {@code LICENSE_{modId}}.</li>
+     *   <li>{@code Allay-Plugin-Version} manifest attribute.</li>
+     *   <li>{@code doLast} that opens the assembled JAR as a zip filesystem
+     *       and rewrites the relocation prefix in any remaining
+     *       {@code *.mixins.json} and the consumer's mod manifest.</li>
+     * </ul>
+     *
+     * <p>Standard {@code jar} disabled, {@code assemble} routed through
+     * {@code shadowJar}.
+     */
+    private void applyShadowJarConfiguration(Project project, ShadowJar task, LibraryExtension library) {
+        LibraryIdentity identity = library.getIdentity();
+        String groupId = properties.groupId.get();
+        String modId = properties.modId.get();
+        String modManifestPath = activeLoader.modManifestPath();
+        String libNamespace = identity.assetNamespace();
+        String originalPackage = identity.packagePrefix();
+        String relocatedPackage = groupId + "." + modId + "." + identity.id();
+        String allayVersion = AllayVersion.read();
+
+        Configuration bundle = project.getConfigurations()
+                .getByName(identity.bundleConfigurationName());
+
+        // Source: bundle config (the binary library JARs) plus the consumer's
+        // own compiled output. The output's BundleInfo.class (generated under the
+        // library namespace) gets caught by the relocation rule and ends up at
+        // the per-consumer FQN.
+        task.getConfigurations().set(List.of(bundle));
+
+        task.relocate(originalPackage, relocatedPackage);
+        task.getArchiveClassifier().set("");
+        task.mergeServiceFiles();
+
+        // Resource path rewrite: assets/{libId}/<rest> → assets/{modId}/<rest>.
+        // Shadow inherits the standard CopySpec API; eachFile lets us mutate the
+        // path at copy time before the file is written into the JAR. Use
+        // RelativePath.parse so the new path REPLACES the source path rather
+        // than being appended to it (the .append(true, …) overload concatenates
+        // — verified the hard way during Phase 11e bring-up).
+        String libAssetPrefix = "assets/" + libNamespace + "/";
+        String modAssetPrefix = "assets/" + modId + "/";
+        task.eachFile(spec -> {
+            String path = spec.getRelativePath().getPathString();
+            if (path.startsWith(libAssetPrefix)) {
+                String relocatedPath = modAssetPrefix + path.substring(libAssetPrefix.length());
+                spec.setRelativePath(org.gradle.api.file.RelativePath.parse(true, relocatedPath));
+            }
+        });
+
+        // Excludes — see method javadoc on registerShadowJarConfigurationAction
+        // for rationale on each.
+        task.exclude("assets/" + libNamespace + "/lang/**");
+        task.exclude("*.mixins.json");
+        task.exclude(modManifestPath);
+        task.exclude("quilt.mod.json");      // ride-along when Quilt support lands
+        task.exclude("fabric.mod.json");
+        task.exclude("META-INF/neoforge.mods.toml");
+        task.exclude("META-INF/mods.toml");
+        // BundleInfo stub from the library JAR — replaced by the consumer-
+        // specific generated copy from generateBundleInfo. The library's stub
+        // lives at me/roundaround/{libId}/gen/BundleInfo.class (under the
+        // library namespace before relocation).
+        task.exclude(originalPackage.replace('.', '/') + "/gen/BundleInfo.class");
+
+        // LICENSE_{modId} — root LICENSE included with a per-consumer name so
+        // bundling consumers aren't accidentally distributing under just the
+        // library's name.
+        task.from(new File(project.getRootDir(), "LICENSE"),
+                copySpec -> copySpec.rename(name -> "LICENSE_" + modId));
+
+        task.getManifest().getAttributes().put("Allay-Plugin-Version", allayVersion);
+
+        // doLast: Shadow only relocates BYTECODE; JSON/text resources need a
+        // separate text-substitution pass. Open the assembled JAR as a zip
+        // filesystem, walk every remaining .mixins.json (the consumer's own
+        // configs already reference relocated packages via Phase 11d's
+        // rewriter, but a stray one shipped from src/main/resources may still
+        // contain the unrelocated string) AND the consumer's mod manifest, and
+        // do a verbatim string replacement.
+        task.doLast("relocateJsonResources", action ->
+                relocateJsonResources(task.getArchiveFile().get().getAsFile(),
+                        modManifestPath, originalPackage, relocatedPackage));
+    }
+
+    /**
+     * Open the assembled JAR as a zip filesystem and rewrite the original
+     * library package prefix to the relocated one in (a) every remaining
+     * {@code *.mixins.json} at the JAR root, and (b) the consumer's mod
+     * manifest at {@code modManifestPath}. Mirrors the predecessor's
+     * {@code relocateJsonResources} doLast — Shadow only rewrites
+     * bytecode, so this catches the JSON/TOML resources.
+     *
+     * <p>Package-private so the unit test can drive it against a fixture
+     * JAR without spinning up Gradle's TestKit.
+     */
+    static void relocateJsonResources(
+            File jarFile, String modManifestPath, String originalPackage, String relocatedPackage) {
+        URI jarUri = URI.create("jar:" + jarFile.toURI());
+        try (FileSystem fs = FileSystems.newFileSystem(jarUri, Map.of())) {
+            try (Stream<Path> entries = Files.list(fs.getPath("/"))) {
+                entries.filter(p -> p.getFileName().toString().endsWith(".mixins.json"))
+                        .forEach(p -> rewriteFileContent(p, originalPackage, relocatedPackage));
+            }
+            Path manifest = fs.getPath("/" + modManifestPath);
+            if (Files.exists(manifest)) {
+                rewriteFileContent(manifest, originalPackage, relocatedPackage);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to relocate JSON/TOML resources in shadow JAR", e);
+        }
+    }
+
+    private static void rewriteFileContent(Path path, String original, String relocated) {
+        try {
+            String content = Files.readString(path, StandardCharsets.UTF_8);
+            String rewritten = content.replace(original, relocated);
+            if (!rewritten.equals(content)) {
+                Files.writeString(path, rewritten, StandardCharsets.UTF_8);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to rewrite content in " + path, e);
+        }
     }
 }
