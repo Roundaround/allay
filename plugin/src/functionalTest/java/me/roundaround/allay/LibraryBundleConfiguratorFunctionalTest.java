@@ -142,6 +142,93 @@ class LibraryBundleConfiguratorFunctionalTest {
     }
 
     @Test
+    void generateBundleInfoTaskAlwaysRegisteredButDisabledWhenLibraryInactive() throws IOException {
+        writeBuild("""
+                tasks.register("printState") {
+                    val task = tasks.named("generateBundleInfo")
+                    doLast { println("ENABLED: " + task.get().enabled) }
+                }
+                """);
+        writeGradleProperties("");
+
+        String out = run("printState").getOutput();
+        assertTrue(out.contains("ENABLED: false"),
+                "generateBundleInfo registered but disabled when library not opted in: " + out);
+    }
+
+    @Test
+    void generateBundleInfoTaskDisabledInLibraryMode() throws IOException {
+        writeBuild("""
+                allay {
+                    configureForLibrary()
+                    library {
+                        version.set("1.0.0")
+                        modules.set(setOf("core"))
+                    }
+                }
+                tasks.register("printState") {
+                    val task = tasks.named("generateBundleInfo")
+                    doLast { println("ENABLED: " + task.get().enabled) }
+                }
+                """);
+        writeGradleProperties("");
+
+        String out = run("printState").getOutput();
+        assertTrue(out.contains("ENABLED: false"),
+                "library-mode projects don't generate BundleInfo for themselves: " + out);
+    }
+
+    @Test
+    void generateBundleInfoEmitsClassUnderLibraryNamespace() throws IOException {
+        writeBuild("""
+                allay {
+                    library {
+                        version.set("1.0.0")
+                        modules.set(setOf("core"))
+                    }
+                }
+                """);
+        writeGradleProperties("");
+
+        run("generateBundleInfo");
+
+        File generated = new File(projectDir,
+                "build/generated/sources/java/bundle-info/me/roundaround/roundalib/gen/BundleInfo.java");
+        assertTrue(generated.exists(),
+                "BundleInfo.java written under the LIBRARY namespace, not the consumer's. "
+                        + "Path = " + generated);
+
+        String content = java.nio.file.Files.readString(generated.toPath());
+        assertTrue(content.contains("package me.roundaround.roundalib.gen;"),
+                "package matches library namespace: " + content);
+        assertTrue(content.contains("MOD_ID = \"testmod\""),
+                "consumer's mod_id injected into the library namespace: " + content);
+        assertTrue(content.contains("FULL_VERSION = \"0.1.0+26.1\""),
+                "FULL_VERSION uses {modVersion}+{minecraftVersion} layout: " + content);
+    }
+
+    @Test
+    void generateBundleInfoHonorsAlternativeLibraryCoordinates() throws IOException {
+        writeBuild("""
+                allay {
+                    library {
+                        coordinates.set("me.roundaround:trove")
+                        version.set("0.2.0")
+                        modules.set(setOf("core"))
+                    }
+                }
+                """);
+        writeGradleProperties("");
+
+        run("generateBundleInfo");
+
+        File generated = new File(projectDir,
+                "build/generated/sources/java/bundle-info/me/roundaround/trove/gen/BundleInfo.java");
+        assertTrue(generated.exists(),
+                "Trove namespace honored: " + generated);
+    }
+
+    @Test
     void moduleDependencyExpansionIncludesTransitiveModules() throws IOException {
         writeBuild("""
                 allay {

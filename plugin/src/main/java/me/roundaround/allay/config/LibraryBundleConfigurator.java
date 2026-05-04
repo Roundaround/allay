@@ -4,11 +4,15 @@ import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
+import me.roundaround.allay.library.GenerateBundleInfoTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ConfigurationContainer;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
+import org.gradle.api.plugins.JavaPluginExtension;
+import org.gradle.api.tasks.SourceSet;
+import org.gradle.api.tasks.TaskProvider;
 
 import java.util.List;
 
@@ -50,63 +54,99 @@ public final class LibraryBundleConfigurator implements Configurator {
 
     @Override
     public void apply(Project project) {
+        AllayExtension extension = project.getExtensions().getByType(AllayExtension.class);
+
+        // Register generateBundleInfo at apply time so build scripts and other
+        // configurators can reference it via tasks.named at config time. The
+        // task is disabled in afterEvaluate when the library isn't active.
+        // (Same lesson as Phase 10's VariantsConfigurator: registering inside
+        // afterEvaluate means tasks.named<...>("generateBundleInfo") fails
+        // for build scripts that try to look it up.)
+        TaskProvider<GenerateBundleInfoTask> generateBundleInfo = project.getTasks().register(
+                "generateBundleInfo", GenerateBundleInfoTask.class, task -> {
+                    task.getGroupId().set(properties.groupId);
+                    task.getModId().set(properties.modId);
+                    task.getModVersion().set(properties.modVersion);
+                    task.getMinecraftVersion().set(properties.minecraftVersion);
+                    task.getFullVersion().set(properties.fullVersion());
+                    // BundleInfoFqn comes from the library identity — read lazily
+                    // via project.provider so the value materializes after the
+                    // consumer's library.coordinates assignment in afterEvaluate.
+                    task.getBundleInfoFqn().set(project.provider(() ->
+                            extension.getLibrary().getIdentity().bundleInfoClass()));
+                    task.getOutputDirectory().set(
+                            project.getLayout().getBuildDirectory().dir("generated/sources/java/bundle-info"));
+                });
+
         // Library DSL is populated from the consumer's allay { library { ... } }
-        // block, which only runs after plugin-apply. Defer to afterEvaluate so
-        // we see the final state (matches CompilationConfigurator's pattern).
+        // block, which only runs after plugin-apply. Defer the
+        // configuration-creation + source-set wiring to afterEvaluate.
         project.afterEvaluate(p -> {
-            AllayExtension extension = p.getExtensions().getByType(AllayExtension.class);
             LibraryExtension library = extension.getLibrary();
 
             if (!library.isActive() || extension.isConfiguredForLibrary()) {
                 // No bundling needed — either the consumer didn't opt in, or
                 // this project IS the library (it doesn't bundle itself).
+                generateBundleInfo.configure(t -> t.setEnabled(false));
                 return;
             }
 
-            LibraryIdentity identity = library.getIdentity();
-            ConfigurationContainer configurations = p.getConfigurations();
-            DependencyHandler dependencies = p.getDependencies();
-
-            String bundleName = identity.bundleConfigurationName();
-            String sourcesName = bundleName + "Sources";
-
-            // Single-config bucket form: accepts dependency declarations AND
-            // can be resolved into files (the Shadow JAR pulls files off this
-            // configuration). The role-based dependencyScope+resolvable pair
-            // would be cleaner long-term but the consumer DSL ergonomics —
-            // adding deps to a single named config — match this form.
-            // setVisible is deprecated in Gradle 9; visibility is irrelevant
-            // here since this configuration isn't published.
-            Configuration bundle = configurations.create(bundleName, c -> {
-                c.setTransitive(false);
-                c.setCanBeConsumed(false);
-                c.setCanBeResolved(true);
-                c.setDescription(
-                        "Binary JARs of the bundled library (" + identity.group()
-                                + ":" + identity.id() + ") that the Shadow JAR consumes.");
-            });
-
-            Configuration sources = configurations.create(sourcesName, c -> {
-                c.setTransitive(false);
-                c.setCanBeConsumed(false);
-                c.setCanBeResolved(true);
-                c.setDescription(
-                        "Source JARs of the bundled library (" + identity.group()
-                                + ":" + identity.id() + ") for IDE attach. "
-                                + "NEVER added to a source set.");
-            });
-
-            String fullVersion = library.fullVersion(properties.minecraftVersion.get());
-            List<String> artifactIds = library.resolvedArtifactIds(activeLoader.id());
-
-            for (String artifactId : artifactIds) {
-                String coord = identity.group() + ":" + artifactId + ":" + fullVersion;
-                dependencies.add(bundle.getName(), coord);
-                // Sources sibling — same coord with :sources classifier appended
-                // via the single-string colon form. The Map<String,String> form
-                // is deprecated in Gradle 9.
-                dependencies.add(sources.getName(), coord + ":sources");
-            }
+            registerBundleConfigurations(p, library);
+            wireBundleInfoIntoSourceSet(p, generateBundleInfo);
         });
+    }
+
+    private void registerBundleConfigurations(Project project, LibraryExtension library) {
+        LibraryIdentity identity = library.getIdentity();
+        ConfigurationContainer configurations = project.getConfigurations();
+        DependencyHandler dependencies = project.getDependencies();
+
+        String bundleName = identity.bundleConfigurationName();
+        String sourcesName = bundleName + "Sources";
+
+        // Single-config bucket form: accepts dependency declarations AND
+        // can be resolved into files (the Shadow JAR pulls files off this
+        // configuration). The role-based dependencyScope+resolvable pair
+        // would be cleaner long-term but the consumer DSL ergonomics —
+        // adding deps to a single named config — match this form.
+        // setVisible is deprecated in Gradle 9; visibility is irrelevant
+        // here since this configuration isn't published.
+        Configuration bundle = configurations.create(bundleName, c -> {
+            c.setTransitive(false);
+            c.setCanBeConsumed(false);
+            c.setCanBeResolved(true);
+            c.setDescription(
+                    "Binary JARs of the bundled library (" + identity.group()
+                            + ":" + identity.id() + ") that the Shadow JAR consumes.");
+        });
+
+        Configuration sources = configurations.create(sourcesName, c -> {
+            c.setTransitive(false);
+            c.setCanBeConsumed(false);
+            c.setCanBeResolved(true);
+            c.setDescription(
+                    "Source JARs of the bundled library (" + identity.group()
+                            + ":" + identity.id() + ") for IDE attach. "
+                            + "NEVER added to a source set.");
+        });
+
+        String fullVersion = library.fullVersion(properties.minecraftVersion.get());
+        List<String> artifactIds = library.resolvedArtifactIds(activeLoader.id());
+
+        for (String artifactId : artifactIds) {
+            String coord = identity.group() + ":" + artifactId + ":" + fullVersion;
+            dependencies.add(bundle.getName(), coord);
+            // Sources sibling — same coord with :sources classifier appended
+            // via the single-string colon form. The Map<String,String> form
+            // is deprecated in Gradle 9.
+            dependencies.add(sources.getName(), coord + ":sources");
+        }
+    }
+
+    private static void wireBundleInfoIntoSourceSet(
+            Project project, TaskProvider<GenerateBundleInfoTask> generateBundleInfo) {
+        JavaPluginExtension java = project.getExtensions().getByType(JavaPluginExtension.class);
+        SourceSet main = java.getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME);
+        main.getJava().srcDir(generateBundleInfo);
     }
 }
