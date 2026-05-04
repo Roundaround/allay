@@ -9,6 +9,7 @@ import me.roundaround.allay.config.ExtensionsConfigurator;
 import me.roundaround.allay.config.GameArtifactConfigurator;
 import me.roundaround.allay.config.ResourcesConfigurator;
 import me.roundaround.allay.config.RunConfigConfigurator;
+import me.roundaround.allay.config.VariantsConfigurator;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
@@ -58,7 +59,8 @@ public class AllayPlugin implements Plugin<Project> {
                 // ResourcesConfigurator must run AFTER AnnotationsConfigurator so its
                 // populateModResources can reference the processAnnotations task by name
                 // when wiring its scanResultFile input.
-                new ResourcesConfigurator(properties, activeLoader)
+                new ResourcesConfigurator(properties, activeLoader),
+                new VariantsConfigurator(properties, activeLoader)
         );
         for (Configurator configurator : configurators) {
             configurator.apply(project);
