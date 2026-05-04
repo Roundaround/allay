@@ -97,9 +97,38 @@ public final class ClassFileScanner {
     }
 
     private void scanBytes(byte[] bytes) {
-        ClassReader cr = new ClassReader(bytes);
+        ClassReader cr;
+        try {
+            cr = new ClassReader(bytes);
+        } catch (IllegalArgumentException ex) {
+            // ASM throws IAE("Unsupported class file major version N") for
+            // class files newer than the bundled ASM supports. Wrap with the
+            // major-version → Java-version → ASM-bump-target hint so a future
+            // JDK rev (and the consumer's resulting confusing stack trace)
+            // points straight at the fix.
+            int major = bytes.length >= 8 ? ((bytes[6] & 0xFF) << 8) | (bytes[7] & 0xFF) : -1;
+            throw new IllegalStateException(
+                    "ASM " + asmVersion() + " can't parse class file major version " + major
+                            + " (Java " + (major - 44) + ")."
+                            + " Bump the `asm` version in gradle/libs.versions.toml — see"
+                            + " https://asm.ow2.io/versions.html for the supported-Java table.",
+                    ex);
+        }
         cr.accept(new ScanningClassVisitor(),
                 ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+    }
+
+    /**
+     * ASM exposes its own version via {@link Opcodes#ASM10_EXPERIMENTAL}-
+     * style constants but no clean string lookup. Read the version from the
+     * library's manifest at diagnostic time so the error message stays
+     * accurate when {@code libs.versions.toml} bumps without anyone
+     * touching this scanner.
+     */
+    private static String asmVersion() {
+        Package pkg = ClassReader.class.getPackage();
+        String version = pkg == null ? null : pkg.getImplementationVersion();
+        return version == null ? "(unknown)" : version;
     }
 
     /**

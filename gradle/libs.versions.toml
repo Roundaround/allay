@@ -4,7 +4,7 @@
 [versions]
 junit-jupiter = "5.12.1"
 gson = "2.11.0"
-asm = "9.7.1"
+asm = "9.8"
 night-config = "3.8.0"
 # Shadow JAR plugin used by Phase 11e for library bundling. Pulled in as a
 # library dependency (not applied via the plugins block) so Allay can apply

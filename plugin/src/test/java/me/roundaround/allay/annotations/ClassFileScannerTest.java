@@ -205,6 +205,67 @@ class ClassFileScannerTest {
                 "library mixins fold into the same scan result");
     }
 
+    @Test
+    void readsJava25ClassFile() throws IOException {
+        // Allay's documented default is java_version=25 (SPEC §3.2). The
+        // bundled ASM must read class files emitted by JDK 25 (major 69) —
+        // anything else breaks every consumer running on the documented
+        // configuration. Synthesize a minimal Java-25-major-version class
+        // and run it through the scanner. The patch synthesis only changes
+        // the major-version short — the rest of the bytecode is whatever
+        // TestClassFactory's V17 emits, which is shape-compatible.
+        byte[] v17 = classWithTypeEntrypoint("com.example.Mod", "main");
+        byte[] v25 = patchClassFileMajor(v17, 69);
+
+        Path classes = Files.createTempDirectory(tempDir, "v25-classes-");
+        Path file = classes.resolve(internal("com.example.Mod") + ".class");
+        Files.createDirectories(file.getParent());
+        Files.write(file, v25);
+
+        ScanResult result = scan(classes);
+        assertEquals(List.of("com.example.Mod"), result.entrypoints().get("main"),
+                "Java 25 class file (major 69) read cleanly by the bundled ASM");
+    }
+
+    @Test
+    void unsupportedClassFileVersionGivesActionableMessage() throws IOException {
+        // Forward-version smoke: when a future JDK ships before Allay's ASM
+        // bumps to match, the scanner should fail with a message that names
+        // the major version + the corresponding Java release + the file
+        // (libs.versions.toml) where the bump lands. ASM 9.8 supports up to
+        // major 69 (Java 25), so major 99 is comfortably ahead of any real
+        // JDK release for the next decade.
+        byte[] futureBytes = patchClassFileMajor(
+                classWithTypeEntrypoint("com.example.Mod", "main"), 99);
+
+        Path classes = Files.createTempDirectory(tempDir, "future-classes-");
+        Path file = classes.resolve(internal("com.example.Mod") + ".class");
+        Files.createDirectories(file.getParent());
+        Files.write(file, futureBytes);
+
+        IllegalStateException ex = org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalStateException.class, () -> scan(classes));
+        assertTrue(ex.getMessage().contains("major version 99"),
+                "Failure cites the encountered major version: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("Java 55"),
+                "Failure translates to the corresponding Java release (99 - 44 = 55): " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("libs.versions.toml"),
+                "Failure points at the file where the ASM bump lands: " + ex.getMessage());
+    }
+
+    /**
+     * Patch the major-version short in a class file to {@code targetMajor}.
+     * Bytes 6-7 of every class file are the major version. Used by the
+     * Java-25 + future-version scanner tests so we don't have to ship
+     * pre-built class files at every JDK version.
+     */
+    private static byte[] patchClassFileMajor(byte[] classBytes, int targetMajor) {
+        byte[] patched = classBytes.clone();
+        patched[6] = (byte) ((targetMajor >>> 8) & 0xFF);
+        patched[7] = (byte) (targetMajor & 0xFF);
+        return patched;
+    }
+
     /** Write each (fqn, bytecode) pair into a fresh classes/ directory tree. */
     private Path writeClasses(Object... pairs) throws IOException {
         Path dir = Files.createTempDirectory(tempDir, "classes-");
