@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "samplelib",
+  "version": "0.1.0+26.1",
+  "name": "Sample Library",
+  "description": "Tiny library demonstrating Allay's library mode (configureForLibrary).",
+  "license": "MIT",
+  "environment": "*",
+  "depends": {
+    "minecraft": "26.1.*",
+    "fabricloader": ">=0.16.0"
+  }
+}

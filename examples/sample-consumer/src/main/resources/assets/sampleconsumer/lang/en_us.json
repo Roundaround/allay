@@ -1,0 +1,4 @@
+{
+  "modmenu.summaryTranslation.sampleconsumer": "Demo of Allay's DSL surface (${modId}).",
+  "sampleconsumer.entity.mountable.tooltip": "Right-click to mount."
+}

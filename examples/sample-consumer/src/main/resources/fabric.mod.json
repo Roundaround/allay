@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "sampleconsumer",
+  "version": "0.1.0-beta+26.1",
+  "name": "Sample Consumer",
+  "description": "Demo mod that exercises Allay's DSL surface end-to-end.",
+  "license": "MIT",
+  "environment": "*",
+  "depends": {
+    "minecraft": "26.1.*",
+    "fabricloader": ">=0.16.0"
+  }
+}
