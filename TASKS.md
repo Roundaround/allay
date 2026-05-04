@@ -304,11 +304,11 @@ Three workflows are independently invocable. Build them separately.
 
 ## Phase 17 — Standard task reconfiguration (§6 reconfiguration table)
 
-- [ ] `processResources`: `populateModResources` output as input source, INCLUDE duplicate strategy.
-- [ ] `jar`: include `LICENSE` as `LICENSE_{modId}`; set `Allay-Plugin-Version`. Disabled when shaded JAR active.
-- [ ] `assemble`: depends on shaded JAR (when active) and `variantJars` (when variants).
-- [ ] `compileJava`: lazy `srcDir` on `generateConstants` and (when applicable) `generateBundleInfo`.
-- [ ] `test`: JUnit Platform with working dir `run/`, when `init_loader_testing` set.
+- [x] `processResources`: `populateModResources` output as input source, INCLUDE duplicate strategy. (Wired in Phase 9 by `ResourcesConfigurator`.)
+- [x] `jar`: include `LICENSE` as `LICENSE_{modId}`; set `Allay-Plugin-Version`. Disabled when shaded JAR active. (LICENSE + manifest attribute always-applied by `StandardTasksConfigurator`. Disable-in-bundling-mode lives in Phase 11e's `LibraryBundleConfigurator`, which also configures `shadowJar` with its own LICENSE + plugin-version handling so the bundling-mode artifact still carries them.)
+- [x] `assemble`: depends on shaded JAR (when active) and `variantJars` (when variants). (Phase 11e via `LibraryBundleConfigurator`; Phase 10 via `VariantsConfigurator`.)
+- [x] `compileJava`: lazy `srcDir` on `generateConstants` and (when applicable) `generateBundleInfo`. (Phase 7's `ConstantsConfigurator` and Phase 11b's `LibraryBundleConfigurator`.)
+- [x] `test`: JUnit Platform with working dir `run/`, when `init_loader_testing` set. (`StandardTasksConfigurator` — both per-loader testing harnesses Allay wires in Phase 4 — `fabric-loader-junit` for Fabric, NeoForge/Forge `testframework` — run on the JUnit Platform engine.)
 
 ## Phase 18 — Configuration cache and reproducibility validation
 

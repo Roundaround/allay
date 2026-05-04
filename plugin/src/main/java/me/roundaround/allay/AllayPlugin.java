@@ -15,6 +15,7 @@ import me.roundaround.allay.config.ModHostingPublishingConfigurator;
 import me.roundaround.allay.config.PublishingConfigurator;
 import me.roundaround.allay.config.ResourcesConfigurator;
 import me.roundaround.allay.config.RunConfigConfigurator;
+import me.roundaround.allay.config.StandardTasksConfigurator;
 import me.roundaround.allay.config.VariantsConfigurator;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Plugin;
@@ -85,7 +86,11 @@ public class AllayPlugin implements Plugin<Project> {
                 // from the same shadowJar/jar dispatch.
                 new ModHostingPublishingConfigurator(properties, activeLoader),
                 // Cleanup tasks — pure registration, no other state needed.
-                new CleanupConfigurator()
+                new CleanupConfigurator(),
+                // Standard-task reconfigurations (jar LICENSE + manifest, test
+                // JUnit Platform + working dir). Last so it sees every other
+                // configurator's task wiring already in place.
+                new StandardTasksConfigurator(properties)
         );
         for (Configurator configurator : configurators) {
             configurator.apply(project);
