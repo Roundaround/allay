@@ -235,6 +235,15 @@ work must happen and the same configuration-time discipline must be respected.
 The plugin reads these from `gradle.properties` (or any other property source). Required
 properties have no default and must be present.
 
+#### Resolution order
+
+Each property is resolved in this order — first non-null wins:
+
+1. **Subproject `gradle.properties`** — `{projectDir}/gradle.properties` if it exists. The more specific (subproject) source wins over the broader (root) source, mirroring Gradle's own `findProperty` resolution. Read via a configuration-cache-friendly `ValueSource` so the file is registered as a fingerprinted CC input and edits invalidate the cache cleanly.
+2. **Gradle properties** — root `gradle.properties`, `~/.gradle/gradle.properties`, `-P` CLI flags, `org.gradle.project.<name>`/`ORG_GRADLE_PROJECT_<name>` system properties / env vars.
+
+This split lets multi-subproject library layouts (e.g. one Allay subproject per `(module × loader)` pair) carry per-subproject identity — every subproject keeps its own `mod_id` / `loader_version` — while shared values (typically `group_id` / `mod_version` / `minecraft_version`) live once in the root file. A subproject without its own `gradle.properties` still sees every root-set value through the Gradle-properties fallback.
+
 ### 3.1. Required
 
 | Property | Purpose |

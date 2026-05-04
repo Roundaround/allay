@@ -1,5 +1,6 @@
 package me.roundaround.allay;
 
+import me.roundaround.allay.properties.SubprojectPropertyValueSource;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.provider.Provider;
@@ -20,6 +21,30 @@ import java.util.List;
  * eagerly checks presence and throws a {@link GradleException} listing every
  * missing property at once, so a misconfigured project gets one actionable
  * failure instead of N successive ones.
+ *
+ * <h2>Resolution order</h2>
+ *
+ * Each property is resolved in this order, first non-null wins:
+ *
+ * <ol>
+ *   <li><strong>Subproject {@code gradle.properties}</strong> —
+ *       {@code {projectDir}/gradle.properties} if it exists. Read via
+ *       {@link SubprojectPropertyValueSource} so the file is registered
+ *       as a configuration-cache input and edits invalidate the CC entry.
+ *       Subproject (more specific) wins over root (broader), matching
+ *       Gradle's own {@code findProperty} resolution intuition.</li>
+ *   <li><strong>Gradle properties</strong> — root {@code gradle.properties},
+ *       {@code ~/.gradle/gradle.properties}, {@code -P} CLI flags,
+ *       {@code org.gradle.project.<name>}/{@code ORG_GRADLE_PROJECT_<name>}.</li>
+ * </ol>
+ *
+ * <p>This split lets multi-subproject library layouts (e.g. one Allay
+ * subproject per (module × loader) pair) carry per-subproject identity
+ * — every subproject keeps its own {@code mod_id} / {@code loader_version}
+ * — while shared values (typically {@code group_id} /
+ * {@code mod_version} / {@code minecraft_version}) live once in the root
+ * file. A subproject without its own {@code gradle.properties} still
+ * sees every root-set value through the Gradle-properties fallback.
  */
 public final class AllayProperties {
 
@@ -47,34 +72,66 @@ public final class AllayProperties {
     public final Provider<String> modrinthToken;
     public final Provider<String> curseforgeToken;
 
-    private AllayProperties(ProviderFactory providers) {
-        this.groupId = providers.gradleProperty("group_id");
-        this.modId = providers.gradleProperty("mod_id");
-        this.modVersion = providers.gradleProperty("mod_version");
-        this.minecraftVersion = providers.gradleProperty("minecraft_version");
-        this.loaderVersion = providers.gradleProperty("loader_version");
+    private final ProviderFactory providers;
+    private final java.io.File subprojectPropertiesFile;
 
-        this.loader = providers.gradleProperty("loader").orElse("fabric");
-        this.allayDisabled = providers.gradleProperty("allay_disabled").map(Boolean::parseBoolean).orElse(false);
-        this.javaVersion = providers.gradleProperty("java_version").map(Integer::parseInt).orElse(25);
-        this.fabricVersion = providers.gradleProperty("fabric_version");
-        this.modMenuVersion = providers.gradleProperty("mod_menu_version");
-        this.modMenuCompileOnly = providers.gradleProperty("mod_menu_compile_only").map(Boolean::parseBoolean).orElse(false);
-        this.devLoginVersion = providers.gradleProperty("dev_login_version");
-        this.initLoaderTesting = providers.gradleProperty("init_loader_testing").map(Boolean::parseBoolean).orElse(false);
-        this.qslVersion = providers.gradleProperty("qsl_version");
-        this.jetbrainsAnnotations = providers.gradleProperty("jetbrains_annotations");
-        this.allayPluginMavenLocal = providers.gradleProperty("allay_plugin_maven_local").map(Boolean::parseBoolean).orElse(true);
-        this.allayPluginSnapshot = providers.gradleProperty("allay_plugin_snapshot").map(Boolean::parseBoolean).orElse(false);
-        this.selfHostedMavenUser = providers.gradleProperty("selfHostedMavenUser");
-        this.selfHostedMavenPass = providers.gradleProperty("selfHostedMavenPass");
-        this.activeVariant = providers.gradleProperty("activeVariant").orElse("");
-        this.modrinthToken = providers.gradleProperty("modrinth_token");
-        this.curseforgeToken = providers.gradleProperty("curseforge_token");
+    private AllayProperties(Project project) {
+        this.providers = project.getProviders();
+        this.subprojectPropertiesFile =
+                project.getLayout().getProjectDirectory().file("gradle.properties").getAsFile();
+
+        this.groupId = property("group_id");
+        this.modId = property("mod_id");
+        this.modVersion = property("mod_version");
+        this.minecraftVersion = property("minecraft_version");
+        this.loaderVersion = property("loader_version");
+
+        this.loader = property("loader").orElse("fabric");
+        this.allayDisabled = property("allay_disabled").map(Boolean::parseBoolean).orElse(false);
+        this.javaVersion = property("java_version").map(Integer::parseInt).orElse(25);
+        this.fabricVersion = property("fabric_version");
+        this.modMenuVersion = property("mod_menu_version");
+        this.modMenuCompileOnly = property("mod_menu_compile_only").map(Boolean::parseBoolean).orElse(false);
+        this.devLoginVersion = property("dev_login_version");
+        this.initLoaderTesting = property("init_loader_testing").map(Boolean::parseBoolean).orElse(false);
+        this.qslVersion = property("qsl_version");
+        this.jetbrainsAnnotations = property("jetbrains_annotations");
+        this.allayPluginMavenLocal = property("allay_plugin_maven_local").map(Boolean::parseBoolean).orElse(true);
+        this.allayPluginSnapshot = property("allay_plugin_snapshot").map(Boolean::parseBoolean).orElse(false);
+        this.selfHostedMavenUser = property("selfHostedMavenUser");
+        this.selfHostedMavenPass = property("selfHostedMavenPass");
+        this.activeVariant = property("activeVariant").orElse("");
+        this.modrinthToken = property("modrinth_token");
+        this.curseforgeToken = property("curseforge_token");
+    }
+
+    /**
+     * Resolution helper applied to every property. Tries the subproject's
+     * {@code gradle.properties} first via {@link SubprojectPropertyValueSource}
+     * (more specific = wins), falls back to standard Gradle properties
+     * ({@code providers.gradleProperty}) for shared values inherited from the
+     * root or {@code ~/.gradle/gradle.properties}.
+     *
+     * <p>Both sources participate in the configuration cache: the subproject
+     * side via the {@link SubprojectPropertyValueSource.Params#getPropertiesFile()}
+     * fingerprint, the Gradle-properties side via Gradle's standard
+     * property-change invalidation.
+     */
+    private Provider<String> property(String name) {
+        Provider<String> fromSubproject = providers.of(
+                SubprojectPropertyValueSource.class,
+                spec -> spec.parameters(p -> {
+                    if (subprojectPropertiesFile.isFile()) {
+                        p.getPropertiesFile().set(subprojectPropertiesFile);
+                    }
+                    p.getPropertyName().set(name);
+                }));
+        Provider<String> fromGradle = providers.gradleProperty(name);
+        return fromSubproject.orElse(fromGradle);
     }
 
     public static AllayProperties read(Project project) {
-        return new AllayProperties(project.getProviders());
+        return new AllayProperties(project);
     }
 
     /**
