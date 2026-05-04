@@ -240,10 +240,10 @@ Every name below is derived from the active library's `LibraryIdentity` (parsed 
 
 ## Phase 12 — Dev world preparation (§5.11)
 
-- [ ] `prepareDevWorld` task targeting `{projectDir}/run/` by default.
-- [ ] `options.txt`: known-key rewrite preserving unknown keys; defaults `overrideWidth: 1920`, `overrideHeight: 1080`, `soundCategory_master: 0.69`, `soundCategory_music: 0.0`.
-- [ ] `eula.txt`: Java `Properties` file with `eula=true`.
-- [ ] Per-property toggles: `initializeOptionsTxt`, `overwriteOptionsTxt`, `initializeEulaTxt`, plus per-value overrides.
+- [x] `prepareDevWorld` task targeting `{projectDir}/run/` by default. (Always-registered, loader-agnostic; same task is useful for client OR server work.)
+- [x] `options.txt`: known-key rewrite preserving unknown keys; defaults `overrideWidth: 1920`, `overrideHeight: 1080`, `soundCategory_master: 0.69`, `soundCategory_music: 0.0`. (`OptionsTxtWriter` is a pure-string-in/out helper. In-place rewrite preserves unknown-key positions; missing known keys append at the end in canonical order. Comment lines, blank lines, and value-internal colons all preserved verbatim. **Predecessor bug fixed**: it had width/height/sound *properties* but ignored them and used hardcoded literals during rewrite — Allay's writer honors the configured values.)
+- [x] `eula.txt`: Java `Properties` file with `eula=true`. (Uses `Properties.store(...)` rather than hand-written line emission so the file shape — including the timestamp comment line — matches what Minecraft itself produces.)
+- [x] Per-property toggles: `initializeOptionsTxt`, `overwriteOptionsTxt`, `initializeEulaTxt`, plus per-value overrides for the four `options.txt` defaults. (All eight live as `@Input Property<...>` on the task itself; consumers customize via `tasks.named<PrepareDevWorldTask>("prepareDevWorld") { ... }`. No separate DSL extension — adding one is a no-op refactor if a consumer asks.)
 
 ## Phase 13 — Source-tree interface-injection updater (§5.13)
 
