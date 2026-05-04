@@ -3,6 +3,8 @@ package me.roundaround.allay.config;
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayVersion;
 import org.gradle.api.Project;
+import org.gradle.api.plugins.BasePluginExtension;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.bundling.Jar;
 import org.gradle.api.tasks.testing.Test;
 
@@ -54,17 +56,23 @@ public final class StandardTasksConfigurator implements Configurator {
     }
 
     private static void configureJar(Project project) {
+        // Hoist the Provider<String> + LICENSE File OUT of the named lambda
+        // so the rename action only captures CC-serializable values
+        // (Provider<String>, File). Capturing `project` would put a
+        // DefaultProject into the task's CopySpec chain, which CC rejects:
+        //   "cannot serialize object of type DefaultProject … as these are
+        //    not supported with the configuration cache."
+        Provider<String> archivesName = project.getExtensions()
+                .getByType(BasePluginExtension.class)
+                .getArchivesName();
+        File licenseFile = new File(project.getRootDir(), "LICENSE");
+
         project.getTasks().named("jar", Jar.class, task -> {
-            // Bundle the root LICENSE under LICENSE_{modId} per SPEC §6. Use a
-            // closure-over-file pattern so the rename function is recomputed at
-            // task-execution time — archivesName might still be set after this
-            // configurator runs (CompilationConfigurator owns it, but a consumer
-            // could re-set it in their own afterEvaluate block).
-            task.from(new File(project.getRootDir(), "LICENSE"),
-                    copySpec -> copySpec.rename(name ->
-                            "LICENSE_" + project.getExtensions()
-                                    .getByType(org.gradle.api.plugins.BasePluginExtension.class)
-                                    .getArchivesName().get()));
+            // Bundle the root LICENSE under LICENSE_{modId} per SPEC §6. The
+            // rename closure reads archivesName.get() at task-execution time
+            // so a consumer's afterEvaluate re-set still wins.
+            task.from(licenseFile, copySpec -> copySpec.rename(name ->
+                    "LICENSE_" + archivesName.get()));
 
             task.getManifest().getAttributes().put(
                     "Allay-Plugin-Version", AllayVersion.read());
@@ -72,6 +80,12 @@ public final class StandardTasksConfigurator implements Configurator {
     }
 
     private void configureTest(Project project) {
+        // Hoist the working-dir File out of the named lambda for the same
+        // CC-discipline reason as configureJar above. Property lookups
+        // capture nothing project-shaped — they read from final fields on
+        // the AllayProperties record.
+        File runDir = new File(project.getProjectDir(), "run");
+
         project.getTasks().named("test", Test.class, task -> {
             // Read init_loader_testing inside the configuration action so the
             // value materializes lazily from the property — keeps configuration
@@ -83,7 +97,7 @@ public final class StandardTasksConfigurator implements Configurator {
             // run/ is the dev working dir prepareDevWorld initializes
             // (SPEC §5.11). Tests that need a Minecraft-shaped runtime — the
             // loader JUnit harnesses do — expect this layout.
-            task.setWorkingDir(new File(project.getProjectDir(), "run"));
+            task.setWorkingDir(runDir);
         });
     }
 }
