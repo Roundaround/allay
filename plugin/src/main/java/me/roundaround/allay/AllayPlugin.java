@@ -1,6 +1,7 @@
 package me.roundaround.allay;
 
 import me.roundaround.allay.config.AnnotationsConfigurator;
+import me.roundaround.allay.config.BootstrapConfigurator;
 import me.roundaround.allay.config.CleanupConfigurator;
 import me.roundaround.allay.config.CompilationConfigurator;
 import me.roundaround.allay.config.Configurator;
@@ -28,6 +29,13 @@ public class AllayPlugin implements Plugin<Project> {
     @Override
     public void apply(Project project) {
         project.getLogger().lifecycle("Allay v{}", AllayVersion.read());
+
+        // Register the loader-subproject bootstrap task BEFORE the disabled-mode
+        // early return + the required-property validation so the typical
+        // multi-loader umbrella project (which itself sets allay_disabled=true
+        // and has no loader of its own) can still invoke
+        // `bootstrapLoaderSubprojects` to scaffold its child loader dirs.
+        new BootstrapConfigurator().apply(project);
 
         AllayProperties properties = AllayProperties.read(project);
 
