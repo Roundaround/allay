@@ -502,19 +502,24 @@ The following repositories are added in `afterEvaluate`:
   - `loader=forge` → MinecraftForge Maven (`https://maven.minecraftforge.net/`).
   - `loader=quilt` (stretch) → QuiltMC Maven (`https://maven.quiltmc.org/repository/release/`).
 - The ModMenu repository (only when `mod_menu_version` is set AND `loader=fabric|quilt`).
-- **Maven Central** (always, with an exclusive content filter limited to `org.jetbrains`).
-  Required to resolve the JetBrains annotations Allay adds to `compileOnly`/`testCompileOnly`
-  (see §5.3). The exclusive filter ensures consumers can't piggy-back on Allay's
-  Central registration to pull arbitrary Central artifacts — anything outside
-  `org.jetbrains` requires the consumer to declare their own `mavenCentral()`.
+- **Maven Central** (always, unfiltered). Required to resolve the JetBrains
+  annotations Allay adds to `compileOnly`/`testCompileOnly`, AND the Central
+  transitives that Fabric's installer-listed libraries pull in
+  (e.g. `sponge-mixin` requires `com.google.guava` and `com.google.code.gson`).
+  Originally registered with an `exclusiveContent` filter restricted to
+  `org.jetbrains`, but that broke transitive resolution as soon as loader
+  libraries landed on classpath; whitelisting every group Mojang + Fabric +
+  ASM transitively need would be a maintenance burden. A consumer who wants
+  tighter reproducibility can layer their own exclusive filter on top.
 - Maven Local (conditionally, with an exclusive content filter limited to:
   - the shared library's modules, when `library.local == true`
   - the plugin itself, when `allay_plugin_maven_local == true`).
 
 The exclusive content filter on Maven Local is required: an unrestricted Maven Local
-would bypass reproducibility for every dependency. The same reasoning applies to
-Central — restricting it to `org.jetbrains` keeps Allay's controlled-mirrors stance
-intact for everything except the baseline annotations dependency.
+would bypass reproducibility for every dependency. (Maven Central doesn't get the
+same treatment because its inclusion is necessary for loader-library transitives —
+the controlled-mirrors stance bends here, but only for Central where the universe
+of artifacts is well-known and audited.)
 
 ### 5.3. Dependencies
 
@@ -535,8 +540,31 @@ Added via Allay's game-artifact resolver (§5.15):
   26.1+, this artifact is the named/un-obfuscated game JAR fetched from Mojang's CDN;
   no accompanying mappings dependency is added. Allay produces this entry directly
   from the Mojang version manifest, not via an upstream toolchain plugin.
-- The Mojang-declared library set (LWJGL, AuthLib, datafixerupper, etc.) on the
-  `runtimeOnly` configuration, filtered for the running platform's natives.
+- The Mojang-declared library set (LWJGL, log4j, slf4j, brigadier, datafixerupper,
+  joml, …) on the `minecraft` configuration as a `FileTree` over the cached
+  libraries directory. The `minecraft` configuration extends `compileOnly` and
+  `runtimeOnly`, so consumer compileClasspath sees these libraries automatically.
+  Native JARs are downloaded the same way and exposed to `extractNatives` for the
+  `runClient`/`runServer` JVM args; including them on the compile classpath is
+  harmless (they contain no Java types the consumer would import).
+
+Added when `loader=fabric|quilt`, via {@code FabricInstallerLibrariesValueSource}:
+
+- The libraries declared inside the resolved Fabric loader JAR's
+  `fabric-installer.json` resource (sponge-mixin, ASM 9.x, mixinextras,
+  tiny-mappings-parser, access-widener, …) on `implementation`. Required because
+  `fabric-loader-X.pom` is a stub with no `<dependencies>` element — Fabric ships
+  its compile-time library list inside the loader JAR. Loom does the same read at
+  configuration time.
+
+Added when `loader=neoforge|forge`, via Gradle attribute-based variant selection:
+
+- The launcher artifact's `modDevApiElements` variant (FML, the event bus,
+  sponge-mixin, ASM, fancymodloader, …) on `implementation`. Without explicit
+  `Category.LIBRARY` + `Usage.JAVA_API` attributes, Gradle's default matching
+  picks the published `universalJar` variant which has only NeoForge/Forge's
+  helper APIs (no FML, no bus). ModDevGradle solves this the same way; Allay
+  does it directly so consumers don't need a separate plugin.
 
 Added conditionally (loader-scoped — only consulted on the loaders that have an
 analogous concept):

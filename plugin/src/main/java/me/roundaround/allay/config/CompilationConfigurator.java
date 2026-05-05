@@ -6,13 +6,19 @@ import me.roundaround.allay.Constants;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
+import me.roundaround.allay.properties.FabricInstallerLibrariesValueSource;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
+import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.artifacts.ModuleDependency;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.artifacts.dsl.RepositoryHandler;
+import org.gradle.api.attributes.Category;
+import org.gradle.api.attributes.Usage;
 import org.gradle.api.plugins.BasePluginExtension;
 import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.plugins.JavaPluginExtension;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.compile.JavaCompile;
 
 import java.util.List;
@@ -110,29 +116,32 @@ public final class CompilationConfigurator implements Configurator {
             });
         }
 
-        addFilteredMavenCentral(project);
+        addMavenCentral(project);
         addOptionalMavenLocal(project, extension);
     }
 
     /**
-     * Add Maven Central with an exclusive-content filter restricted to the
-     * groups Allay itself depends on from Central — currently only
-     * {@code org.jetbrains} (for the JetBrains annotations Allay adds to
-     * {@code compileOnly}/{@code testCompileOnly}). The exclusivity
-     * preserves SPEC §5.2's reproducibility-via-controlled-mirrors stance:
-     * a consumer can't accidentally pull a random Central artifact via
-     * Allay's registration; only the artifacts Allay itself adds are
-     * resolvable through this repo.
+     * Add Maven Central as a project repository.
      *
-     * <p>If Allay later adds another base dependency from a Central-only
-     * group (e.g. a different annotations library), extend the filter
-     * here to whitelist it.
+     * <p>Originally registered with an {@code exclusiveContent} filter
+     * restricted to {@code org.jetbrains} (for the JetBrains annotations
+     * Allay adds to {@code compileOnly}/{@code testCompileOnly}) — the
+     * intent was to preserve SPEC §5.2's reproducibility-via-controlled-
+     * mirrors stance. That filter became untenable when Allay started
+     * pulling loader libraries (e.g. Fabric's {@code sponge-mixin}, whose
+     * POM declares Central transitives like {@code com.google.guava} and
+     * {@code com.google.code.gson}). Whitelisting every group Mojang +
+     * Fabric + ASM transitively need would be a maintenance burden that
+     * breaks every time one of those publishers adds a new dep.
+     *
+     * <p>Removing the filter keeps Allay's "we register the repos
+     * consumers need" promise without forcing the consumer to declare
+     * {@code mavenCentral()} themselves. A consumer that wants tighter
+     * reproducibility can still add an exclusive content filter on top
+     * in their own build script — Allay isn't preventing that.
      */
-    private static void addFilteredMavenCentral(Project project) {
-        project.getRepositories().exclusiveContent(def -> {
-            def.forRepository(project.getRepositories()::mavenCentral);
-            def.filter(content -> content.includeGroup("org.jetbrains"));
-        });
+    private static void addMavenCentral(Project project) {
+        project.getRepositories().mavenCentral();
     }
 
     /**
@@ -182,21 +191,115 @@ public final class CompilationConfigurator implements Configurator {
         // every consumer mod runs through (SPEC §5.3). Coordinate varies per loader:
         // net.fabricmc:fabric-loader, net.neoforged:neoforge, net.minecraftforge:forge,
         // org.quiltmc:quilt-loader.
-        dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
-                activeLoader.launcherCoordinate(properties.loaderVersion.get()));
+        addLauncherDependency(project, dependencies);
+        addFabricInstallerLibraries(project, dependencies);
+        addLoaderConditionalDependencies(project, dependencies);
+    }
 
+    /**
+     * Add the active loader's launcher artifact on {@code implementation}.
+     * Plain dep declaration for Fabric/Quilt; for NeoForge/Forge, the same
+     * coordinate is added with explicit Gradle attributes that select the
+     * {@code modDevApiElements} variant of the published module so the
+     * consumer compileClasspath sees FML, the event bus, sponge-mixin,
+     * etc. — not just the {@code universalJar} variant Gradle's default
+     * matching picks (which has only NeoForge's helper APIs).
+     *
+     * <p>Without the attribute hint, every NeoForge consumer's
+     * {@code import net.neoforged.fml.*} fails because FML lives in the
+     * {@code modDevApiElements} variant, not in {@code universalJar}.
+     * ModDevGradle solves this by setting the same attributes; Allay
+     * does it directly.
+     */
+    private void addLauncherDependency(Project project, DependencyHandler dependencies) {
+        String coord = activeLoader.launcherCoordinate(properties.loaderVersion.get());
+
+        if (activeLoader == LoaderProfile.NEOFORGE || activeLoader == LoaderProfile.FORGE) {
+            ModuleDependency launcher = (ModuleDependency) dependencies.create(coord);
+            launcher.attributes(attrs -> {
+                attrs.attribute(Category.CATEGORY_ATTRIBUTE,
+                        project.getObjects().named(Category.class, Category.LIBRARY));
+                attrs.attribute(Usage.USAGE_ATTRIBUTE,
+                        project.getObjects().named(Usage.class, Usage.JAVA_API));
+            });
+            dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME, launcher);
+            return;
+        }
+
+        dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME, coord);
+    }
+
+    /**
+     * For Fabric and Quilt, read the loader JAR's {@code fabric-installer.json}
+     * resource via {@link FabricInstallerLibrariesValueSource} and declare
+     * each library entry as an {@code implementation} dependency.
+     *
+     * <p>Why: {@code fabric-loader-X.pom} is a stub — Fabric's actual
+     * compile-time library list (sponge-mixin, ASM, mixinextras, …) ships
+     * inside the loader JAR. Without this read, every consumer's
+     * {@code @Mixin} import fails because sponge-mixin is never on the
+     * classpath.
+     *
+     * <p>The chicken-and-egg of "need the JAR resolved before reading it":
+     * a detached configuration carries the loader coordinate; the
+     * configuration's {@code getElements()} resolves on Provider chain
+     * materialization (CC store time). The ValueSource fingerprints the
+     * resolved JAR file as a build input, so a loader-version bump
+     * invalidates the cache cleanly.
+     */
+    private void addFabricInstallerLibraries(Project project, DependencyHandler dependencies) {
+        if (!activeLoader.fabricCompatibleAddons()) {
+            // NeoForge / Forge ship their compile-time libraries via the
+            // attribute-selected modDevApiElements variant on the launcher
+            // artifact (see addLauncherDependency above). No installer JSON
+            // to read.
+            return;
+        }
+        String coord = activeLoader.launcherCoordinate(properties.loaderVersion.get());
+
+        // Detached configuration so the loader resolution doesn't pollute
+        // any visible bucket. Resolved at Provider materialization time;
+        // CC tracks the resolved JAR as a build input via the ValueSource.
+        Configuration loaderResolver = project.getConfigurations()
+                .detachedConfiguration(dependencies.create(coord));
+        loaderResolver.setTransitive(false);  // we want just the loader JAR; transitives flow through their own deps
+
+        Provider<List<String>> coords = project.getProviders().of(
+                FabricInstallerLibrariesValueSource.class, spec ->
+                        spec.parameters(p -> p.getFabricLoaderJar().fileProvider(
+                                project.provider(() -> {
+                                    java.util.Set<java.io.File> files = loaderResolver.getFiles();
+                                    return files.isEmpty() ? null : files.iterator().next();
+                                }))));
+
+        // Add each installer-listed library as an implementation dep. Triggers
+        // resolution of the ValueSource at config time — which in turn forces
+        // the detached configuration to resolve. CC fingerprints both.
+        for (String libCoord : coords.get()) {
+            dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME, libCoord);
+        }
+    }
+
+    /**
+     * Loader-conditional dependencies driven by gradle.properties opt-ins —
+     * the Fabric API, ModMenu, DevLogin, QSL, and the per-loader JUnit
+     * testing harness. Gated by both the property's presence AND the
+     * active loader (most are Fabric/Quilt-only since NeoForge/Forge bundle
+     * the equivalents into their launcher artifact).
+     */
+    private void addLoaderConditionalDependencies(Project project, DependencyHandler dependencies) {
         // Per-loader JUnit testing harness when init_loader_testing=true.
         // Fabric: net.fabricmc:fabric-loader-junit. NeoForge: net.neoforged:testframework.
         // Forge: net.minecraftforge:testframework. Quilt: piggybacks on the Fabric harness
         // because Quilt loader is binary-compatible with Fabric.
         if (properties.initLoaderTesting.get()) {
-            String coord = switch (activeLoader) {
+            String testCoord = switch (activeLoader) {
                 case FABRIC -> Constants.fabricLoaderJUnitCoordinates(properties.loaderVersion.get());
                 case NEOFORGE -> Constants.neoforgeTestFrameworkCoordinates(properties.loaderVersion.get());
                 case FORGE -> Constants.forgeTestFrameworkCoordinates(properties.loaderVersion.get());
                 case QUILT -> Constants.quiltLoaderJUnitCoordinates(properties.loaderVersion.get());
             };
-            dependencies.add(JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME, coord);
+            dependencies.add(JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME, testCoord);
         }
 
         // Fabric API — Fabric/Quilt only (Quilt is Fabric-API-compatible). NeoForge/Forge

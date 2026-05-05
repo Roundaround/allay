@@ -124,14 +124,28 @@ public final class GameArtifactConfigurator implements Configurator {
                             paths.nativesDir(version, currentOs).toFile());
                 });
 
-        // Wire client.jar onto the minecraft configuration so consumer compileClasspath sees
-        // the game JAR. afterEvaluate ensures stdlib configurations (compileOnly,
-        // runtimeOnly) exist before we extend them.
+        // Wire client.jar + Mojang library JARs onto the minecraft configuration so
+        // consumer compileClasspath sees both the game JAR and the runtime libraries
+        // Mojang's own code transitively requires (log4j, slf4j, brigadier, joml, …).
+        // afterEvaluate ensures stdlib configurations (compileOnly, runtimeOnly) exist
+        // before we extend them.
+        //
+        // The library JARs come from resolveGameLibraries — that task already downloads
+        // every platform-allowed library to {gameCache}/libraries/. We expose them as a
+        // FileTree dependency so Gradle realizes resolveGameLibraries automatically when
+        // compileClasspath resolves. This keeps everything hermetic (no extra Maven repo
+        // registration; no Gradle-side resolution); the trade-off is that IDE source
+        // attachment via standard dep resolution doesn't apply (Allay's documented
+        // out-of-scope per LOADER_LIBRARIES_ON_CLASSPATH.md, addressable later if needed).
         project.afterEvaluate(p -> {
             p.getConfigurations().getByName("compileOnly").extendsFrom(minecraft);
             p.getConfigurations().getByName("runtimeOnly").extendsFrom(minecraft);
             p.getDependencies().add("minecraft",
                     p.files(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile)));
+            p.getDependencies().add("minecraft",
+                    p.files(resolveLibraries.map(t ->
+                            t.getLibrariesDirectory().get().getAsFileTree()
+                                    .matching(s -> s.include("**/*.jar")))));
         });
 
         project.getTasks().register("cleanGameArtifacts", Delete.class, task -> {
