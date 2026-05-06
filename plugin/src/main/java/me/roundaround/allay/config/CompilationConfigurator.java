@@ -106,6 +106,20 @@ public final class CompilationConfigurator implements Configurator {
             repo.setUrl(activeLoader.repoUrl());
         });
 
+        // Mojang's library Maven — required for com.mojang:* artifacts that
+        // aren't on Central (logging, authlib, datafixerupper, brigadier, …).
+        // NeoForge / Forge launcher transitives reach for these via normal
+        // POM resolution, so without this repo `compileClasspath` for those
+        // loaders fails to resolve. Fabric doesn't need it (Mojang classes
+        // come in via GameArtifactConfigurator's out-of-band download path)
+        // but registering unconditionally keeps the repo set loader-agnostic
+        // and the includeGroup filter prevents shadowing of anything else.
+        repositories.maven(repo -> {
+            repo.setName(Constants.Repositories.MOJANG_LIBRARIES_NAME);
+            repo.setUrl(Constants.Repositories.MOJANG_LIBRARIES_URL);
+            repo.content(content -> content.includeGroup("com.mojang"));
+        });
+
         // ModMenu only exists on the Fabric-compatible side of the ecosystem.
         if (properties.modMenuVersion.isPresent() && activeLoader.fabricCompatibleAddons()) {
             repositories.maven(repo -> {

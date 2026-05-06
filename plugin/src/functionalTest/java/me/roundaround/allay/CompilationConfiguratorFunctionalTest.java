@@ -319,6 +319,8 @@ class CompilationConfiguratorFunctionalTest {
         assertTrue(repos.contains("REPO: RoundaroundMaven"), "Roundaround repo always present: " + repos);
         assertTrue(repos.contains("REPO: FabricMC"),
                 "FabricMC repo present when loader=fabric (default): " + repos);
+        assertTrue(repos.contains("REPO: MojangLibraries"),
+                "Mojang library Maven (libraries.minecraft.net) is registered loader-agnostic: " + repos);
         assertFalse(repos.contains("REPO: ModMenu"), "ModMenu repo absent when mod_menu_version unset: " + repos);
 
         // Switch to neoforge — repo dispatch swaps.
@@ -328,6 +330,9 @@ class CompilationConfiguratorFunctionalTest {
                 "loader=neoforge registers NeoForged repo: " + repos);
         assertFalse(repos.contains("REPO: FabricMC"),
                 "loader=neoforge omits FabricMC repo: " + repos);
+        assertTrue(repos.contains("REPO: MojangLibraries"),
+                "Mojang library Maven still present on neoforge — required for FML's "
+                        + "transitive com.mojang:logging POM resolution: " + repos);
 
         // Now flip mod_menu_version on and verify ModMenu repo appears.
         writeGradleProperties("""

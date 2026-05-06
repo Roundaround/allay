@@ -41,6 +41,20 @@ public final class Constants {
         public static final String MOD_MENU_NAME = "ModMenu";
         public static final String MOD_MENU_URL = "https://maven.terraformersmc.com/releases/";
 
+        /**
+         * Mojang's library Maven — canonical home for the {@code com.mojang:*}
+         * artifacts that aren't published to Central ({@code logging},
+         * {@code authlib}, {@code datafixerupper}, {@code brigadier},
+         * {@code patchy}, …). NeoForge / Forge launcher transitives (e.g.
+         * {@code net.neoforged.fancymodloader:loader} demanding
+         * {@code com.mojang:logging}) require this repo to resolve. Fabric
+         * doesn't need it because its compileClasspath sources Mojang
+         * classes through {@code GameArtifactConfigurator}'s out-of-band
+         * download path, not through POM resolution.
+         */
+        public static final String MOJANG_LIBRARIES_NAME = "MojangLibraries";
+        public static final String MOJANG_LIBRARIES_URL = "https://libraries.minecraft.net/";
+
         // Per-loader official Mavens (FabricMC, NeoForged, MinecraftForge, QuiltMC) live
         // on LoaderProfile.repoName() / repoUrl() now — the active loader's repo gets
         // dispatched there.
