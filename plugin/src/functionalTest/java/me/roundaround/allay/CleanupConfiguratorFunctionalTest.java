@@ -76,7 +76,9 @@ class CleanupConfiguratorFunctionalTest {
                 }
                 """);
 
-        String out = run("printTargets").getOutput();
+        // File.toString() uses the platform separator (\ on Windows), so
+        // normalize before matching the group/artifact joiner.
+        String out = run("printTargets").getOutput().replace('\\', '/');
         // Allay's own coords always present.
         assertTrue(out.contains("me.roundaround/allay"),
                 "Allay's own group/artifact dir in delete targets: " + out);
