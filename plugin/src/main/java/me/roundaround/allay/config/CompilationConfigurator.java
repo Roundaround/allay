@@ -7,14 +7,12 @@ import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
 import me.roundaround.allay.properties.FabricInstallerLibrariesValueSource;
+import me.roundaround.allay.properties.LoaderUserdevLibrariesValueSource;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
-import org.gradle.api.artifacts.ModuleDependency;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.artifacts.dsl.RepositoryHandler;
-import org.gradle.api.attributes.Category;
-import org.gradle.api.attributes.Usage;
 import org.gradle.api.plugins.BasePluginExtension;
 import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.plugins.JavaPluginExtension;
@@ -191,41 +189,31 @@ public final class CompilationConfigurator implements Configurator {
         // every consumer mod runs through (SPEC §5.3). Coordinate varies per loader:
         // net.fabricmc:fabric-loader, net.neoforged:neoforge, net.minecraftforge:forge,
         // org.quiltmc:quilt-loader.
-        addLauncherDependency(project, dependencies);
+        addLauncherDependency(dependencies);
         addFabricInstallerLibraries(project, dependencies);
+        addNeoForgeForgeUserdevLibraries(project, dependencies);
         addLoaderConditionalDependencies(project, dependencies);
     }
 
     /**
-     * Add the active loader's launcher artifact on {@code implementation}.
-     * Plain dep declaration for Fabric/Quilt; for NeoForge/Forge, the same
-     * coordinate is added with explicit Gradle attributes that select the
-     * {@code modDevApiElements} variant of the published module so the
-     * consumer compileClasspath sees FML, the event bus, sponge-mixin,
-     * etc. — not just the {@code universalJar} variant Gradle's default
-     * matching picks (which has only NeoForge's helper APIs).
+     * Add the active loader's launcher artifact on {@code implementation}
+     * as a plain coordinate.
      *
-     * <p>Without the attribute hint, every NeoForge consumer's
-     * {@code import net.neoforged.fml.*} fails because FML lives in the
-     * {@code modDevApiElements} variant, not in {@code universalJar}.
-     * ModDevGradle solves this by setting the same attributes; Allay
-     * does it directly.
+     * <p>For NeoForge and Forge this resolves to the {@code universalJar}
+     * variant — the patched-Minecraft+platform-classes JAR — which is
+     * exactly what compile-time consumer code targeting
+     * {@code net.neoforged.neoforge.*} / {@code net.minecraftforge.*}
+     * needs to see. The launcher's own POM/module does NOT pull in the
+     * loader's API libraries (FML, sponge-mixin, the event bus, etc.):
+     * those live behind a separate capability
+     * ({@code net.neoforged:neoforge-dependencies} on NeoForge) or
+     * inside the {@code -userdev.jar} classifier (Forge has no Gradle
+     * module at all). {@link #addNeoForgeForgeUserdevLibraries} fills
+     * that gap by reading {@code config.json} from the userdev artifact
+     * and declaring each entry as its own {@code implementation} dep.
      */
-    private void addLauncherDependency(Project project, DependencyHandler dependencies) {
+    private void addLauncherDependency(DependencyHandler dependencies) {
         String coord = activeLoader.launcherCoordinate(properties.loaderVersion.get());
-
-        if (activeLoader == LoaderProfile.NEOFORGE || activeLoader == LoaderProfile.FORGE) {
-            ModuleDependency launcher = (ModuleDependency) dependencies.create(coord);
-            launcher.attributes(attrs -> {
-                attrs.attribute(Category.CATEGORY_ATTRIBUTE,
-                        project.getObjects().named(Category.class, Category.LIBRARY));
-                attrs.attribute(Usage.USAGE_ATTRIBUTE,
-                        project.getObjects().named(Usage.class, Usage.JAVA_API));
-            });
-            dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME, launcher);
-            return;
-        }
-
         dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME, coord);
     }
 
@@ -249,10 +237,9 @@ public final class CompilationConfigurator implements Configurator {
      */
     private void addFabricInstallerLibraries(Project project, DependencyHandler dependencies) {
         if (!activeLoader.fabricCompatibleAddons()) {
-            // NeoForge / Forge ship their compile-time libraries via the
-            // attribute-selected modDevApiElements variant on the launcher
-            // artifact (see addLauncherDependency above). No installer JSON
-            // to read.
+            // NeoForge / Forge ship their compile-time libraries inside a
+            // -userdev.jar classifier; addNeoForgeForgeUserdevLibraries
+            // handles them. No installer JSON to read here.
             return;
         }
         String coord = activeLoader.launcherCoordinate(properties.loaderVersion.get());
@@ -275,6 +262,82 @@ public final class CompilationConfigurator implements Configurator {
         // Add each installer-listed library as an implementation dep. Triggers
         // resolution of the ValueSource at config time — which in turn forces
         // the detached configuration to resolve. CC fingerprints both.
+        for (String libCoord : coords.get()) {
+            dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME, libCoord);
+        }
+    }
+
+    /**
+     * For NeoForge and Forge, resolve the {@code -userdev.jar} classifier
+     * via {@link LoaderUserdevLibrariesValueSource} and declare each
+     * library entry as an {@code implementation} dependency.
+     *
+     * <p>Why: a plain {@code implementation("net.neoforged:neoforge:V")}
+     * only matches variants under the implicit
+     * {@code net.neoforged:neoforge} capability. NeoForge's
+     * {@code modDevApiElements} variant — the one carrying
+     * {@code net.neoforged.fancymodloader:loader},
+     * {@code net.fabricmc:sponge-mixin}, the event bus, ASM, mixinextras,
+     * etc. — sits behind a different capability
+     * ({@code net.neoforged:neoforge-dependencies}) so it never gets
+     * selected. Forge doesn't even publish a Gradle module: its launcher
+     * POM is a stub. In both cases, every consumer's
+     * {@code import org.spongepowered.asm.mixin.*} fails to compile
+     * because no JAR carrying that package is on the classpath.
+     *
+     * <p>The resolution: both loaders ship a {@code -userdev.jar}
+     * containing a {@code config.json} with a {@code libraries} array
+     * — the same library list ModDevGradle / ForgeGradle reads. Pulling
+     * that list and declaring it directly bypasses the variant-selection
+     * trap and works the same way for both loaders, including older
+     * versions that may not publish Gradle module metadata at all.
+     *
+     * <p>Same chicken-and-egg shape as
+     * {@link #addFabricInstallerLibraries}: a detached configuration
+     * carries the userdev coordinate; its {@code getElements()} resolves
+     * on Provider chain materialization. The ValueSource fingerprints
+     * the resolved JAR file as a build input, so a loader-version bump
+     * invalidates the cache cleanly.
+     *
+     * <p>Currently surfaces only the {@code libraries} entries.
+     * Forge's {@code config.json} has an
+     * {@code extraDependencies.compileOnly} block (e.g.
+     * {@code mixinextras-common}) that is intentionally ignored — the
+     * loader-specific {@code mixinextras-forge} / {@code mixinextras-neoforge}
+     * already appears in {@code libraries}, so the common module is only
+     * needed by code that explicitly targets common-only APIs. NeoForge's
+     * {@code testLibraries} are likewise out of scope; the
+     * {@code init_loader_testing} property already wires
+     * {@code net.neoforged:testframework}.
+     */
+    private void addNeoForgeForgeUserdevLibraries(Project project, DependencyHandler dependencies) {
+        if (activeLoader != LoaderProfile.NEOFORGE && activeLoader != LoaderProfile.FORGE) {
+            return;
+        }
+        String coord = activeLoader.launcherCoordinate(properties.loaderVersion.get()) + ":userdev@jar";
+
+        Configuration userdevResolver = project.getConfigurations()
+                .detachedConfiguration(dependencies.create(coord));
+        userdevResolver.setTransitive(false);
+
+        Provider<List<String>> coords = project.getProviders().of(
+                LoaderUserdevLibrariesValueSource.class, spec ->
+                        spec.parameters(p -> p.getUserdevJar().fileProvider(
+                                project.provider(() -> {
+                                    // Wrap resolution in try/catch: a stub loader_version
+                                    // (functional tests) or transient network error
+                                    // returns null → ValueSource yields empty list →
+                                    // no extra deps declared. The launcher dep itself
+                                    // surfaces the version error later when
+                                    // compileClasspath actually resolves.
+                                    try {
+                                        java.util.Set<java.io.File> files = userdevResolver.getFiles();
+                                        return files.isEmpty() ? null : files.iterator().next();
+                                    } catch (RuntimeException e) {
+                                        return null;
+                                    }
+                                }))));
+
         for (String libCoord : coords.get()) {
             dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME, libCoord);
         }

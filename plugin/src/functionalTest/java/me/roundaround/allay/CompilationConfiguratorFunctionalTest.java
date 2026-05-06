@@ -175,6 +175,36 @@ class CompilationConfiguratorFunctionalTest {
     }
 
     @Test
+    void neoforgeRealVersionPullsUserdevLibrariesOntoImplementation() throws IOException {
+        // Regression for BUG_NEOFORGE_FORGE_API_VARIANT_NOT_RESOLVED.md.
+        // Plain implementation("net.neoforged:neoforge:V") only matches
+        // variants under the implicit `net.neoforged:neoforge` capability,
+        // which excludes modDevApiElements (capability
+        // `net.neoforged:neoforge-dependencies`). To get FML, sponge-mixin,
+        // the event bus, ASM, mixinextras, etc. on compileClasspath, Allay
+        // reads the loader's -userdev.jar config.json and declares each
+        // entry as its own implementation dep.
+        //
+        // Uses a real published NeoForge version because the path forces
+        // resolution of the userdev classifier at config time. A stub
+        // version would silently degrade to the empty-libraries fallback
+        // and the test wouldn't actually verify anything.
+        writeBuild("");
+        writeGradleProperties("""
+                loader=neoforge
+                loader_version=26.1.2.36-beta
+                """);
+
+        String implementation = depsOf("implementation");
+        assertTrue(implementation.contains("net.fabricmc:sponge-mixin"),
+                "sponge-mixin (carries org.spongepowered.asm.mixin.*) declared on implementation: " + implementation);
+        assertTrue(implementation.contains("net.neoforged.fancymodloader:loader"),
+                "FML loader declared on implementation: " + implementation);
+        assertTrue(implementation.contains("net.neoforged:bus"),
+                "NeoForge event bus declared on implementation: " + implementation);
+    }
+
+    @Test
     void forgeLoaderSwapsLauncherToMinecraftforge() throws IOException {
         writeBuild("");
         writeGradleProperties("loader=forge\n");
