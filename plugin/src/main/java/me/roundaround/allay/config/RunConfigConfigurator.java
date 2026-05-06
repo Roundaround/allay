@@ -48,8 +48,13 @@ public final class RunConfigConfigurator implements Configurator {
         Path assetsDir = cacheRoot.resolve("assets");
 
         TaskProvider<Task> assembleTask = project.getTasks().named("assemble");
-        TaskProvider<Task> fetchAssetsTask = project.getTasks().named("fetchAssets");
-        TaskProvider<Task> extractNativesTask = project.getTasks().named("extractNatives");
+        // fetchAssets / extractNatives are hoisted to the root project (see
+        // GameArtifactConfigurator's "Multi-subproject hoisting" javadoc), so
+        // look them up there rather than on the current project — in a
+        // single-project build rootProject == project so the lookup still
+        // works either way.
+        TaskProvider<Task> fetchAssetsTask = project.getRootProject().getTasks().named("fetchAssets");
+        TaskProvider<Task> extractNativesTask = project.getRootProject().getTasks().named("extractNatives");
 
         SourceSet mainSourceSet = project.getExtensions()
                 .getByType(JavaPluginExtension.class)

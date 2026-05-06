@@ -12,9 +12,14 @@ import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.game.RuleEvaluator;
 import me.roundaround.allay.game.VersionMetadata;
+import org.gradle.api.Action;
+import org.gradle.api.GradleException;
 import org.gradle.api.Project;
+import org.gradle.api.Task;
 import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.plugins.ExtraPropertiesExtension;
 import org.gradle.api.tasks.Delete;
+import org.gradle.api.tasks.TaskContainer;
 import org.gradle.api.tasks.TaskProvider;
 
 import java.nio.file.Files;
@@ -33,8 +38,35 @@ import java.nio.file.Path;
  * dynamic path (the asset index file, named after a value parsed from
  * version metadata) uses a Provider chain so the parse happens at task
  * input materialization, not at configuration time.
+ *
+ * <h2>Multi-subproject hoisting</h2>
+ *
+ * The fetch / resolve / extract tasks are registered on
+ * {@link Project#getRootProject()} rather than the applying subproject.
+ * Multi-loader builds apply Allay to one subproject per loader
+ * ({@code :fabric}, {@code :neoforge}, {@code :forge}); each subproject's
+ * cache paths point into the same per-Gradle-user-home directory, and
+ * Gradle 9 flags overlapping {@code @OutputFile} declarations across
+ * sibling tasks as a hard validation error at task-graph construction
+ * (the validator's job is to detect undeclared inter-task dependencies,
+ * which is exactly what N independent {@code :fabric:fetchVersionManifest}
+ * /{@code :neoforge:fetchVersionManifest} look like to it). Hoisting to
+ * a single set of root tasks eliminates the overlap by definition: the
+ * first Allay-applied subproject scaffolds {@code :fetchVersionManifest}
+ * et al, every sibling re-uses the same TaskProviders, and Gradle's
+ * task-graph wiring through {@code flatMap}/{@code .files(provider)}
+ * propagates the dependency across the project boundary cleanly.
+ *
+ * <p>Constraint that falls out of this: every Allay subproject in the
+ * build must target the same {@code minecraft_version}. The cache layout
+ * is keyed by version and a single set of root tasks can't carry two.
+ * {@link #enforceVersionConsistency} fails fast on mismatch so the
+ * misconfiguration surfaces with a clear message instead of silent
+ * wrong-version downloads.
  */
 public final class GameArtifactConfigurator implements Configurator {
+
+    private static final String MC_VERSION_EXTRA_KEY = "allay.gameCache.minecraftVersion";
 
     private final AllayProperties properties;
 
@@ -49,35 +81,38 @@ public final class GameArtifactConfigurator implements Configurator {
         GameCachePaths paths = GameCachePaths.under(cacheRoot);
         String version = properties.minecraftVersion.get();
 
+        Project root = project.getRootProject();
+        enforceVersionConsistency(root, project.getPath(), version);
+
         Configuration minecraft = project.getConfigurations().create("minecraft", config -> {
             config.setCanBeConsumed(false);
             config.setCanBeResolved(true);
             config.setDescription("The Minecraft game JAR plus Mojang-declared libraries (SPEC §5.3).");
         });
 
-        TaskProvider<FetchVersionManifestTask> fetchManifest = project.getTasks().register(
-                "fetchVersionManifest", FetchVersionManifestTask.class, task -> {
+        TaskProvider<FetchVersionManifestTask> fetchManifest = ensureRegistered(
+                root, "fetchVersionManifest", FetchVersionManifestTask.class, task -> {
                     task.getOutputFile().fileValue(paths.versionManifest().toFile());
                     task.getEtagFile().fileValue(paths.versionManifestEtag().toFile());
                 });
 
-        TaskProvider<FetchVersionMetadataTask> fetchMetadata = project.getTasks().register(
-                "fetchVersionMetadata", FetchVersionMetadataTask.class, task -> {
+        TaskProvider<FetchVersionMetadataTask> fetchMetadata = ensureRegistered(
+                root, "fetchVersionMetadata", FetchVersionMetadataTask.class, task -> {
                     task.getManifestFile().set(fetchManifest.flatMap(FetchVersionManifestTask::getOutputFile));
-                    task.getMinecraftVersion().set(properties.minecraftVersion);
+                    task.getMinecraftVersion().set(version);
                     task.getOutputFile().fileValue(paths.versionMetadata(version).toFile());
                 });
 
-        TaskProvider<FetchGameJarsTask> fetchGameJars = project.getTasks().register(
-                "fetchGameJars", FetchGameJarsTask.class, task -> {
+        TaskProvider<FetchGameJarsTask> fetchGameJars = ensureRegistered(
+                root, "fetchGameJars", FetchGameJarsTask.class, task -> {
                     task.getVersionMetadataFile().set(
                             fetchMetadata.flatMap(FetchVersionMetadataTask::getOutputFile));
                     task.getClientJarFile().fileValue(paths.clientJar(version).toFile());
                     task.getServerJarFile().fileValue(paths.serverJar(version).toFile());
                 });
 
-        TaskProvider<FetchAssetIndexTask> fetchAssetIndex = project.getTasks().register(
-                "fetchAssetIndex", FetchAssetIndexTask.class, task -> {
+        TaskProvider<FetchAssetIndexTask> fetchAssetIndex = ensureRegistered(
+                root, "fetchAssetIndex", FetchAssetIndexTask.class, task -> {
                     task.getVersionMetadataFile().set(
                             fetchMetadata.flatMap(FetchVersionMetadataTask::getOutputFile));
                     task.getOutputDirectory().fileValue(paths.assetIndexesDir().toFile());
@@ -86,10 +121,10 @@ public final class GameArtifactConfigurator implements Configurator {
         // The asset index file's name comes from the parsed version metadata (it isn't the
         // same as minecraft_version). We can't read the metadata at config time, so set the
         // input via a Provider chain that resolves at task input materialization.
-        TaskProvider<FetchAssetsTask> fetchAssets = project.getTasks().register(
-                "fetchAssets", FetchAssetsTask.class, task -> {
+        ensureRegistered(
+                root, "fetchAssets", FetchAssetsTask.class, task -> {
                     task.dependsOn(fetchAssetIndex);
-                    task.getAssetIndexFile().set(project.getLayout().file(
+                    task.getAssetIndexFile().set(root.getLayout().file(
                             fetchMetadata.flatMap(FetchVersionMetadataTask::getOutputFile).map(rf -> {
                                 try {
                                     String json = Files.readString(rf.getAsFile().toPath());
@@ -103,8 +138,8 @@ public final class GameArtifactConfigurator implements Configurator {
                     task.getObjectsDirectory().fileValue(paths.assetObjectsDir().toFile());
                 });
 
-        TaskProvider<ResolveGameLibrariesTask> resolveLibraries = project.getTasks().register(
-                "resolveGameLibraries", ResolveGameLibrariesTask.class, task -> {
+        TaskProvider<ResolveGameLibrariesTask> resolveLibraries = ensureRegistered(
+                root, "resolveGameLibraries", ResolveGameLibrariesTask.class, task -> {
                     task.getVersionMetadataFile().set(
                             fetchMetadata.flatMap(FetchVersionMetadataTask::getOutputFile));
                     task.getLibrariesDirectory().fileValue(paths.librariesDir().toFile());
@@ -114,8 +149,8 @@ public final class GameArtifactConfigurator implements Configurator {
         // OS detection at config time is acceptable here — it's a build-identity input and
         // configuration cache invalidates when system properties change.
         String currentOs = RuleEvaluator.OsInfo.current().name();
-        TaskProvider<ExtractNativesTask> extractNatives = project.getTasks().register(
-                "extractNatives", ExtractNativesTask.class, task -> {
+        ensureRegistered(
+                root, "extractNatives", ExtractNativesTask.class, task -> {
                     task.getNativeJarsListFile().set(
                             resolveLibraries.flatMap(ResolveGameLibrariesTask::getNativeJarsListFile));
                     task.getLibrariesDirectory().set(
@@ -137,6 +172,12 @@ public final class GameArtifactConfigurator implements Configurator {
         // registration; no Gradle-side resolution); the trade-off is that IDE source
         // attachment via standard dep resolution doesn't apply (Allay's documented
         // out-of-scope per LOADER_LIBRARIES_ON_CLASSPATH.md, addressable later if needed).
+        //
+        // In a multi-subproject build the file collections still point at the per-loader
+        // subproject's `minecraft` configuration, but the underlying TaskProviders refer
+        // to the root-project tasks (see "Multi-subproject hoisting" in the class
+        // javadoc). Cross-project task dependencies via flatMap/files(provider) are a
+        // first-class Gradle pattern.
         project.afterEvaluate(p -> {
             p.getConfigurations().getByName("compileOnly").extendsFrom(minecraft);
             p.getConfigurations().getByName("runtimeOnly").extendsFrom(minecraft);
@@ -148,16 +189,57 @@ public final class GameArtifactConfigurator implements Configurator {
                                     .matching(s -> s.include("**/*.jar")))));
         });
 
-        project.getTasks().register("cleanGameArtifacts", Delete.class, task -> {
+        ensureRegistered(root, "cleanGameArtifacts", Delete.class, task -> {
             task.setGroup("Allay");
             task.setDescription("Deletes Allay's per-Gradle-user-home game artifact cache.");
             task.delete(cacheRoot.toFile());
         });
+    }
 
-        // Suppress static-analysis warnings about unused TaskProviders.
-        project.getLogger().debug("Registered Phase 5 tasks: {} {} {} {} {} {} {}",
-                fetchManifest.getName(), fetchMetadata.getName(), fetchGameJars.getName(),
-                fetchAssetIndex.getName(), fetchAssets.getName(), resolveLibraries.getName(),
-                extractNatives.getName());
+    /**
+     * Idempotent registration: the first applying subproject creates the
+     * task with the given configuration closure; subsequent siblings get
+     * a {@link TaskProvider} pointing at the existing registration and
+     * never re-run the closure (so {@code task.dependsOn(...)} /
+     * property mutation in the closure happens exactly once, on the
+     * first apply, with the first subproject's variable references).
+     */
+    private static <T extends Task> TaskProvider<T> ensureRegistered(
+            Project project, String name, Class<T> type, Action<? super T> config) {
+        TaskContainer tasks = project.getTasks();
+        if (tasks.getNames().contains(name)) {
+            return tasks.named(name, type);
+        }
+        return tasks.register(name, type, config);
+    }
+
+    /**
+     * Fail fast when sibling Allay subprojects target different
+     * {@code minecraft_version}s. The hoisted task set carries one
+     * version's cache paths; silently using the first-registered
+     * version for downstream subprojects would corrupt their builds
+     * (wrong client.jar / wrong library set / wrong asset index).
+     *
+     * <p>Stored as an extra-property on the root project so the value
+     * is visible to every sibling's {@code apply(Project)} regardless
+     * of evaluation order.
+     */
+    private static void enforceVersionConsistency(Project root, String projectPath, String version) {
+        ExtraPropertiesExtension ext = root.getExtensions().getExtraProperties();
+        if (!ext.has(MC_VERSION_EXTRA_KEY)) {
+            ext.set(MC_VERSION_EXTRA_KEY, version);
+            return;
+        }
+        String registered = (String) ext.get(MC_VERSION_EXTRA_KEY);
+        if (!version.equals(registered)) {
+            throw new GradleException(
+                    "Project '" + projectPath + "' targets minecraft_version=" + version
+                            + " but a sibling Allay subproject already targeted "
+                            + registered + ". Allay's per-Gradle-user-home game cache is"
+                            + " keyed by Minecraft version and a single shared task set"
+                            + " can't carry two — every Allay subproject in the build must"
+                            + " agree on minecraft_version. Move the property to the root"
+                            + " gradle.properties so it's inherited consistently.");
+        }
     }
 }
