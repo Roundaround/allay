@@ -2,15 +2,16 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Workflow rule: commit and push after every completed step
+## Workflow rule: commit locally after every completed step — never push
 
 After completing a discrete unit of work (a `TASKS.md` checkbox, a bug fix, a refactor, a doc change), immediately:
 
 1. Stage the relevant files explicitly by name (never `git add -A`/`.`).
 2. Commit with a message that explains *why*, including the `Co-Authored-By` trailer.
-3. `git push` to `origin/main`.
 
-This applies even for small, intermediate changes — keep commits granular rather than batching. The exceptions are the standing safety rules: do not push force, do not skip hooks, do not commit anything that looks like a secret. If a commit or push fails, fix the root cause rather than bypassing it, and ask before doing anything destructive.
+**Do not run `git push`.** The maintainer reviews each commit before it goes to `origin/main`; pushing is their step, not Claude's. Leave commits stacked locally and report what landed; if you think the maintainer would benefit from pushing now, say so in your reply rather than running the command yourself.
+
+Granular commits over batching, even for small intermediate changes. The standing safety rules still apply: do not skip hooks, do not commit anything that looks like a secret. If a commit fails, fix the root cause rather than bypassing it, and ask before doing anything destructive.
 
 ## Predecessor reference: `../roundalib-gradle`
 
