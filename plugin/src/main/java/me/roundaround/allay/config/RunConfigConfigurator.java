@@ -118,11 +118,20 @@ public final class RunConfigConfigurator implements Configurator {
         FileCollection sourceRoots = mainOutput.getClassesDirs().plus(
                 project.files((Callable<File>) mainOutput::getResourcesDir));
 
-        Map<String, UserdevRunConfig> runs = resolveUserdevRuns(project);
-        UserdevRunConfig clientRun = runs.getOrDefault("client", UserdevRunConfig.empty());
-        UserdevRunConfig serverRun = runs.getOrDefault("server", UserdevRunConfig.empty());
+        // The userdev artifact lives in NeoForge's Maven, which Allay's
+        // ResourcesConfigurator registers in afterEvaluate. We therefore
+        // can't resolve userdev at plugin-apply time (this method) — the
+        // detached configuration would silently fail and the run-config
+        // fallback path would kick in for every NeoForge / Forge consumer.
+        // Cache the lookup behind a Provider so it materializes lazily;
+        // each task's register-configure action calls runsProvider.get()
+        // and gets the resolved Map post-afterEvaluate.
+        Provider<Map<String, UserdevRunConfig>> runsProvider =
+                project.provider(() -> resolveUserdevRuns(project));
 
         project.getTasks().register("runClient", JavaExec.class, task -> {
+            UserdevRunConfig clientRun = runsProvider.get()
+                    .getOrDefault("client", UserdevRunConfig.empty());
             configureRunTask(task, RunKind.CLIENT, clientRun, runDir,
                     nativesDir, assetsDir, versionMetadataFile, sourceRoots, version);
             task.dependsOn(assembleTask, fetchAssetsTask, extractNativesTask);
@@ -132,6 +141,8 @@ public final class RunConfigConfigurator implements Configurator {
         });
 
         project.getTasks().register("runServer", JavaExec.class, task -> {
+            UserdevRunConfig serverRun = runsProvider.get()
+                    .getOrDefault("server", UserdevRunConfig.empty());
             configureRunTask(task, RunKind.SERVER, serverRun, runDir,
                     nativesDir, assetsDir, versionMetadataFile, sourceRoots, version);
             task.dependsOn(assembleTask, fetchAssetsTask, extractNativesTask);
