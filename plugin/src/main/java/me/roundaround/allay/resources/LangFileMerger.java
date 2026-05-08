@@ -71,9 +71,16 @@ public final class LangFileMerger {
                 }
             }
 
+            // Expand tokens in BOTH keys and values. Library lang files
+            // typically prefix every key with `${modId}.` so the merged
+            // file uses the consumer's namespace at runtime — leaving
+            // tokens unexpanded in keys means Component.translatable(...)
+            // lookups never resolve.
             Map<String, String> expanded = new TreeMap<>();
             for (Map.Entry<String, String> kv : merged.entrySet()) {
-                expanded.put(kv.getKey(), expandTokens(kv.getValue(), bindings));
+                expanded.put(
+                        expandTokens(kv.getKey(), bindings),
+                        expandTokens(kv.getValue(), bindings));
             }
 
             Path target = outputDir.resolve(entry.getKey());
