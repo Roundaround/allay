@@ -78,7 +78,7 @@ class LoaderProfileTest {
     }
 
     @Test
-    void fmlLoadersExposeLaunchTargets_fabricLikeLoadersDoNot() {
+    void fabricLikeLoadersAndNeoForge26HaveNullLaunchTarget_forgeKeepsItPendingVerification() {
         // Fabric and Quilt: main class IS the launcher (KnotClient); no extra
         // --launchTarget arg needed.
         assertNull(LoaderProfile.FABRIC.clientLaunchTarget());
@@ -86,16 +86,24 @@ class LoaderProfileTest {
         assertNull(LoaderProfile.QUILT.clientLaunchTarget());
         assertNull(LoaderProfile.QUILT.serverLaunchTarget());
 
-        // NeoForge / Forge use BootstrapLauncher with --launchTarget <name>
-        // to dispatch to the correct entry point (FML's launcher convention).
-        assertEquals("neoforgeclientdev", LoaderProfile.NEOFORGE.clientLaunchTarget());
-        assertEquals("neoforgeserverdev", LoaderProfile.NEOFORGE.serverLaunchTarget());
+        // NeoForge 26.1+ replaced cpw.mods.bootstraplauncher.BootstrapLauncher
+        // with net.neoforged.fml.startup.Client / Server, which doesn't accept
+        // a --launchTarget arg. The userdev runs.{type} block carries the
+        // actual startup contract; the launchTarget fields are null so
+        // RunConfigConfigurator's fallback path skips the prefix.
+        assertNull(LoaderProfile.NEOFORGE.clientLaunchTarget());
+        assertNull(LoaderProfile.NEOFORGE.serverLaunchTarget());
+        assertEquals("net.neoforged.fml.startup.Client",
+                LoaderProfile.NEOFORGE.clientMainClass());
+        assertEquals("net.neoforged.fml.startup.Server",
+                LoaderProfile.NEOFORGE.serverMainClass());
+
+        // Forge: 26.1 userdev shape hasn't been verified end-to-end yet, so
+        // the legacy BootstrapLauncher + --launchTarget pair stays. When
+        // Forge 26.1 is verified, this profile should mirror NeoForge's
+        // post-26.1 layout.
         assertEquals("forgeclientuserdev", LoaderProfile.FORGE.clientLaunchTarget());
         assertEquals("forgeserveruserdev", LoaderProfile.FORGE.serverLaunchTarget());
-
-        // BootstrapLauncher is the JVM entry point for both FML loaders.
-        assertEquals("cpw.mods.bootstraplauncher.BootstrapLauncher",
-                LoaderProfile.NEOFORGE.clientMainClass());
         assertEquals("cpw.mods.bootstraplauncher.BootstrapLauncher",
                 LoaderProfile.FORGE.clientMainClass());
     }

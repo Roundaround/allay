@@ -17,13 +17,22 @@ package me.roundaround.allay.runs;
  * is a single {@code -D...=true} system property
  * ({@link #developmentJvmArg()}).
  *
- * <p>NeoForge and Forge use {@code BootstrapLauncher} as the JVM entry
- * point and select the actual launch behavior via a
- * {@code --launchTarget <name>} program argument. Allay supplies that
- * arg automatically through {@link #clientLaunchTarget()} /
- * {@link #serverLaunchTarget()}; for Fabric/Quilt these return {@code null}
- * so the run-config code knows to skip the extra arg. The dev marker
- * still flows through {@link #developmentJvmArg()}.
+ * <p>NeoForge 26.1+ uses {@code net.neoforged.fml.startup.Client} /
+ * {@code net.neoforged.fml.startup.Server} as the JVM entry point — a
+ * direct FML startup class that handles the modular-layer dance
+ * internally. The pre-26.1 {@code BootstrapLauncher} chain is no longer
+ * the JVM main and isn't even on {@code runtimeClasspath} anymore. The
+ * run-config layout (program args, JVM args, system properties, env vars)
+ * is published in the userdev artifact's {@code config.json}
+ * {@code runs.{client,server}} block; {@link #clientMainClass()} /
+ * {@link #serverMainClass()} are FALLBACK values used when userdev parsing
+ * fails, and {@link #clientLaunchTarget()} / {@link #serverLaunchTarget()}
+ * return {@code null} for NeoForge (the {@code --launchTarget} arg is a
+ * {@code BootstrapLauncher}-ism that {@code fml.startup.Client} doesn't
+ * accept). Forge currently still uses {@code BootstrapLauncher} +
+ * {@code --launchTarget} since its 26.1 userdev shape hasn't been
+ * verified end-to-end. The dev marker still flows through
+ * {@link #developmentJvmArg()}.
  *
  * <p>All four loaders are first-class for the manifest-patching, source-
  * manifest-updating, library-bundling, and mod-hosting-publishing paths.
@@ -50,10 +59,22 @@ public enum LoaderProfile {
             "neoforge",
             "NeoForged", "https://maven.neoforged.net/releases/",
             "net.neoforged", "neoforge",
-            "cpw.mods.bootstraplauncher.BootstrapLauncher",
-            "cpw.mods.bootstraplauncher.BootstrapLauncher",
-            /* clientLaunchTarget */ "neoforgeclientdev",
-            /* serverLaunchTarget */ "neoforgeserverdev",
+            // NeoForge 26.1+ replaced cpw.mods.bootstraplauncher.BootstrapLauncher
+            // with these direct FML startup classes. The bootstraplauncher chain
+            // is still used internally — fml.startup.Client does the modular-layer
+            // dance itself — but it's no longer the JVM main, and isn't even on
+            // runtimeClasspath anymore. These are FALLBACK values that the run-
+            // config code uses when the userdev config.json is unavailable
+            // (functional tests, network-offline builds); when userdev parses
+            // cleanly, runs.client.main / runs.server.main wins.
+            "net.neoforged.fml.startup.Client",
+            "net.neoforged.fml.startup.Server",
+            // --launchTarget is a BootstrapLauncher arg; fml.startup.Client doesn't
+            // accept it. Setting these to null means RunConfigConfigurator skips
+            // the prefix the same way it does for Fabric/Quilt. The userdev runs
+            // block is the source of truth for the actual startup args.
+            /* clientLaunchTarget */ null,
+            /* serverLaunchTarget */ null,
             "META-INF/neoforge.mods.toml",
             "-Dfml.production=false",
             /* fabricCompatibleAddons */ false),
@@ -185,8 +206,10 @@ public enum LoaderProfile {
     /**
      * FML launch-target name passed via {@code --launchTarget <name>} for
      * the client run config, or {@code null} for loaders whose main class
-     * IS the launcher (Fabric, Quilt). NeoForge: {@code "neoforgeclientdev"}.
-     * Forge: {@code "forgeclientuserdev"}.
+     * IS the launcher (Fabric, Quilt) or whose 26.1+ entry point doesn't
+     * accept the arg (NeoForge). Forge currently returns
+     * {@code "forgeclientuserdev"} pending verification of its 26.1
+     * userdev shape.
      */
     public String clientLaunchTarget() {
         return clientLaunchTarget;
