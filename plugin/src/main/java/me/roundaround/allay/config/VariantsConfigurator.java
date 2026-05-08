@@ -1,7 +1,9 @@
 package me.roundaround.allay.config;
 
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar;
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.dsl.AllayExtension;
+import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.dsl.VariantsExtension;
 import me.roundaround.allay.runs.LoaderProfile;
 import me.roundaround.allay.variants.VariantJarsTask;
@@ -62,6 +64,24 @@ public final class VariantsConfigurator implements Configurator {
                 return;
             }
             variantJars.configure(task -> task.getVariantNames().set(variants.getNames()));
+
+            // When the consumer opted into library bundling, the standard
+            // `jar` task is disabled by LibraryBundleConfigurator and
+            // `shadowJar` produces the same archive file (its classifier is
+            // set to ""). variantJars's input is already pointed at the
+            // expected file path via jarTask.flatMap(...), but Gradle 9
+            // strict task-dependency validation rejects reading a file
+            // produced by a task we don't depend on. Re-point the input
+            // and the task-dep edge at shadowJar in that case.
+            LibraryExtension library = extension.getLibrary();
+            if (library.isActive()) {
+                TaskProvider<ShadowJar> shadowJarTask =
+                        p.getTasks().named("shadowJar", ShadowJar.class);
+                variantJars.configure(task -> {
+                    task.dependsOn(shadowJarTask);
+                    task.getInputJar().set(shadowJarTask.flatMap(ShadowJar::getArchiveFile));
+                });
+            }
         });
     }
 }
