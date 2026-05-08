@@ -1188,31 +1188,56 @@ For every consumer mod project, Allay generates by default:
 
 Each run config is composed of:
 
-- **Main class** — loader-specific, looked up via the active `LoaderProfile`:
+- **Main class** — loader-specific, with two distinct discovery paths:
   - Fabric: `net.fabricmc.loader.impl.launch.knot.KnotClient` /
-    `net.fabricmc.loader.impl.launch.knot.KnotServer` — the main class IS the launcher.
+    `net.fabricmc.loader.impl.launch.knot.KnotServer` — the main class IS the
+    launcher. Looked up via the active `LoaderProfile`.
   - Quilt (stretch): `org.quiltmc.loader.impl.launch.knot.KnotClient` /
     `KnotServer` (Quilt forked Fabric's launcher).
-  - NeoForge: `cpw.mods.bootstraplauncher.BootstrapLauncher` with the launch
-    target supplied via the `--launchTarget` program arg
-    (`neoforgeclientdev` / `neoforgeserverdev`).
-  - Forge: same launcher (`BootstrapLauncher`) with Forge's launch target
-    (`forgeclientuserdev` / `forgeserveruserdev`).
+  - NeoForge (26.1+): `net.neoforged.fml.startup.Client` /
+    `net.neoforged.fml.startup.Server`. The pre-26.1 `BootstrapLauncher`
+    chain is gone — `fml.startup.Client` does the modular-layer dance
+    internally and isn't even on `runtimeClasspath` anymore. The
+    authoritative source is the userdev `config.json`'s
+    `runs.{client,server}.main` field; the `LoaderProfile` strings are a
+    fallback for environments where the userdev artifact can't be
+    resolved (functional tests, network-offline). When userdev parses
+    cleanly, its main class wins.
+  - Forge: still `cpw.mods.bootstraplauncher.BootstrapLauncher` with
+    `--launchTarget` (`forgeclientuserdev` / `forgeserveruserdev`)
+    pending end-to-end verification of Forge 26.1's userdev shape; once
+    verified, Forge should mirror NeoForge's userdev-driven layout.
 - **Classpath** — the game JAR + Mojang libraries + loader libraries + consumer mod
   output (`classes/java/main` and `resources/main`) + any include-jar mods. Computed
   lazily from configuration outputs. Loader-agnostic at the FileCollection level.
-- **JVM args** — heap settings (default `-Xmx2G`), `-Djava.library.path` pointing at
-  the native-extraction dir, Mixin bootstrap args, the active loader's "development
-  mode" property (`-Dfabric.development=true` for Fabric, `-Dquilt.development=true`
-  for Quilt, `-Dfml.production=false` for NeoForge/Forge), and any user-supplied
-  additions.
-- **Program args** — game directory (the dev world dir from §5.11), asset index ID,
-  assets root path, version name, version type, user properties. NeoForge/Forge
-  prepend `--launchTarget <name>` so `BootstrapLauncher` dispatches to the correct
-  entry point; Fabric/Quilt skip that prefix because their main class is the
-  launcher.
+- **JVM args** — heap settings (default `-Xmx2G`), `-Djava.library.path` pointing
+  at the native-extraction dir, the active loader's "development mode" property
+  (`-Dfabric.development=true` for Fabric, `-Dquilt.development=true` for Quilt,
+  `-Dfml.production=false` for NeoForge/Forge), plus any JVM args from the
+  userdev `runs.{client,server}.jvmArgs` array (NeoForge 26.1+ requires
+  `--enable-native-access=ALL-UNNAMED`, `--add-opens java.base/java.lang.invoke=
+  ALL-UNNAMED`, etc. — without them `fml.startup.Client` fails to launch).
+- **System properties** — populated from the userdev `runs.{client,server}.props`
+  map (NeoForge 26.1+ ships `java.net.preferIPv6Addresses=system` and
+  `neoforge.enableGameTest=true` here). Applied via `JavaExec.systemProperty`.
+- **Program args** — Fabric/Quilt: the legacy Mojang-vanilla-launcher arg shape
+  (`--gameDir`, `--assetIndex`, `--username`, `--accessToken`, `--versionType`,
+  `--version`, `--assetsDir`). NeoForge/Forge with userdev present: every arg
+  comes from the `runs.{client,server}.args` list, which contains
+  `{token}` placeholders (`{asset_index}`, `{assets_root}`, `{source_roots}`,
+  `{natives}`, `{mc_version}`) that Allay resolves at task-execution time.
+  The legacy hand-rolled args are intentionally NOT added on the userdev path:
+  `fml.startup.Client` doesn't accept `--gameDir` / `--username` /
+  `--accessToken` / `--versionType`, and its `--version` slot holds the
+  loader version (already in the userdev args list). NeoForge 26.1+ also
+  drops the `--launchTarget` prefix — `fml.startup.Client` doesn't accept
+  it. Forge keeps the prefix until its userdev shape is verified.
 - **Working directory** — `{projectDir}/run/`.
-- **Environment variables** — none required by default.
+- **Environment variables** — populated from the userdev `runs.{client,server}.env`
+  map. NeoForge 26.1+ uses `MOD_CLASSES = {source_roots}` to point the loader
+  at the consumer's compiled-classes + processed-resources directories
+  (separated by the platform path separator). The token resolves at task-
+  execution time so configuration cache entries store unresolved templates.
 
 #### Output formats
 
