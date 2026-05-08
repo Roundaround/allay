@@ -323,6 +323,30 @@ Three workflows are independently invocable. Build them separately.
 - [x] `examples/sample-library/` using `configureForLibrary()` to demonstrate library-mode toggles + an `@InjectedInterface` source for downstream consumers to bundle.
 - [~] CI builds both, asserts produced JAR contents (lang merged, mixin configs renamed, relocated namespace present, library originals absent). (CI runs `gradle help` to verify plugin apply; deeper JAR-content assertions are deferred to `scripts/maintainer-smoke.md` because they need a real `gradle build` against the Mojang download chain.)
 
+## Phase 20 — Access wideners and access transformers (§5.17)
+
+In scope for v1 across all three currently-targeted loaders. Because MC 26.1+ ships with non-obfuscated names, no mappings / remap step is needed — the file the consumer authors is the file the loader reads. Implementation lives mostly inside `populateModResources` (extending the per-loader manifest writer) and the existing library-bundling pipeline (parallel to the §5.4 mixin-config merge).
+
+### 20a — Consumer-side discovery
+- [ ] Fabric: detect `src/main/resources/{modId}.accesswidener`. Copy to populateModResources output dir verbatim.
+- [ ] NeoForge / Forge: detect `src/main/resources/META-INF/accesstransformer.cfg`. Copy to populateModResources output dir verbatim.
+
+### 20b — Manifest patching
+- [ ] Fabric: when an AW exists in the output dir, add top-level `accessWidener: "{modId}.accesswidener"` to the generated `fabric.mod.json`.
+- [ ] NeoForge / Forge: when an AT exists in the output dir, append a `[[accessTransformers]] file = "META-INF/accesstransformer.cfg"` table under the active `[[mods]]` entry in `META-INF/neoforge.mods.toml` / `META-INF/mods.toml`.
+- [ ] Library mode (`configureForLibrary()`): skip the manifest patch — libraries don't declare these on their own manifest. The file itself still ships in the library JAR for downstream consumers to merge from.
+
+### 20c — Library merging (Phase 11 integration)
+- [ ] Fabric: walk each bundled library JAR for the file referenced by its own `fabric.mod.json` `accessWidener` field (typically `{libNamespace}.accesswidener` at the JAR root, but any path the library author chose). Read entries, union with the consumer's, dedupe on line equality (post-trim, ignoring comments). Header line (`accessWidener v2 named`) normalized to the consumer's version when present, else to the highest version seen across sources.
+- [ ] NeoForge / Forge: walk each bundled library JAR for `META-INF/accesstransformer.cfg`. Same union/dedupe; AT format has no header so no normalization needed.
+- [ ] Library originals stripped from Shadow output via the same scoped exclude mechanism as `*.mixins.json` (§5.4 step 5 in the current implementation): in the `from(bundle, copySpec -> ...)` block, exclude `*.accesswidener` and `META-INF/accesstransformer.cfg`.
+- [ ] Merged file written to populateModResources output at the consumer's conventional path, then patched into the consumer's manifest as in 20b.
+
+### 20d — Validation
+- [ ] Augment `examples/sample-library/` (or add a new example library) with one widening entry; augment `examples/sample-consumer/` with its own widening entry.
+- [ ] CI / maintainer-smoke asserts the consumer's bundled JAR contains a single merged AW/AT file at the conventional path with both entries, the manifest references it, and no `{libNamespace}.accesswidener` / library `accesstransformer.cfg` survives in the JAR.
+- [ ] Trove's gui module's `GuiGraphicsExtractor.ScissorStack` access path is the natural real-world driver for this — the legacy roundalib path widened that nested class via Loom classtweaker; Trove currently routes around it with cached reflection (`GuiUtil.peekScissor`). With Phase 20 in place, that workaround can be revisited (no source change required for v5.0.0 — reflection is an acceptable steady-state — but the ergonomics improve once the AW path exists).
+
 ---
 
 ## Predecessor reference per phase
@@ -351,7 +375,6 @@ Per `SPEC.md` §1.2 and §"Target game version", these are explicitly forbidden 
 - `remapJar`, `remapSourcesJar`, `genSourcesWithVineflower`, or any name-translation task.
 - `:mappings` / `:intermediary` classifiers in any publication.
 - Per-mappings-namespace caches.
-- Access wideners or game-class visibility manipulation.
 - Multi-loader cross-compilation in a single Gradle project (multi-loader is supported, but as multi-subproject builds with one Allay subproject per loader — not as a single-source-tree cross-compile).
 - Support for Minecraft versions older than 26.1.
 

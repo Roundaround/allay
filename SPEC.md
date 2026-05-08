@@ -125,8 +125,6 @@ rest of this spec:
   translate between mappings namespaces; it does not register a `remapJar` task or any
   equivalent. A re-implementation for older game versions would need to add these
   capabilities back.
-- The plugin does not generate access wideners or otherwise manipulate game-class
-  visibility.
 - The plugin does not aim to be a generic "build any Minecraft mod" framework. It
   encodes Roundaround's project conventions: a single `me.roundaround` library is its
   preferred bundling target, a single shared Maven repository is its preferred publish
@@ -1245,6 +1243,50 @@ already exist with content the user has edited, Allay merges instead of overwrit
 A re-implementation may target additional IDEs by following the same shape: a single
 authoritative `generateRunConfigs` task, plus optional IDE-specific writers that
 share its inputs.
+
+### 5.17. Access wideners and access transformers
+
+Loader-native visibility-widening files are in scope for v1. Each loader has its
+own format and manifest hook:
+
+| Loader | Conventional path | Manifest hook | Format |
+|---|---|---|---|
+| Fabric | `{modId}.accesswidener` (JAR root) | top-level `accessWidener` (single-string filename) | Fabric Loader's `accessWidener v2 named` text format |
+| NeoForge | `META-INF/accesstransformer.cfg` | `[[accessTransformers]] file = "..."` array under `[[mods]]` | Forge AT text format |
+| Forge | `META-INF/accesstransformer.cfg` | same as NeoForge | same as NeoForge |
+| Quilt (stretch) | follows Fabric's `.accesswidener` path | Quilt-specific — TBD when wired against a Quilt consumer | Fabric-compatible |
+
+Because Minecraft 26.1+ ships with non-obfuscated names, both formats reference
+plain Mojang class/field/method names directly. There is no remap step — the file
+the consumer authors is the file the loader reads at runtime. SPEC §1.2's "no
+mappings / no remapping" non-goal still holds; access-widening fits inside that
+constraint because the names never change between author time and runtime.
+
+Allay's contract:
+
+1. **Discovery.** `populateModResources` looks for the conventional file in the
+   consumer's `src/main/resources/`. If present, it's copied through to the
+   output directory.
+2. **Library merge.** When `library {}` is active and one or more bundled library
+   JARs ship the same kind of file, the library entries are unioned with the
+   consumer's at `populateModResources` time. Duplicate-line dedupe; format
+   header (e.g. Fabric's `accessWidener v2 named` line) normalized to the
+   consumer's choice if sources disagree, defaulting to the most permissive
+   shared version. Library originals are excluded from Shadow output the same
+   way library `*.mixins.json` are (§5.4).
+3. **Manifest patch.** If any entries land in the merged file, the appropriate
+   manifest field is added by the per-loader manifest writer:
+   - Fabric: top-level `accessWidener: "{modId}.accesswidener"`.
+   - NeoForge / Forge: a `[[accessTransformers]] file = "META-INF/accesstransformer.cfg"`
+     table appended to the active `[[mods]]` entry.
+4. **Library mode (`configureForLibrary()`).** The library's own file ships in
+   its published JAR (so downstream bundlers can pick it up) but Allay does NOT
+   add an `accessWidener` / `accessTransformers` field to the library's own
+   manifest — declaring these is the consumer's job at bundle time.
+
+Allay does NOT apply the transforms — the loader's runtime is responsible for
+that. The plugin's surface is purely "discover, merge from libraries, declare in
+the manifest, exclude library originals from Shadow output."
 
 ---
 
