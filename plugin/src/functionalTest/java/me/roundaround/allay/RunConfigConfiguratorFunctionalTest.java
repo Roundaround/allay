@@ -96,7 +96,15 @@ class RunConfigConfiguratorFunctionalTest {
     }
 
     @Test
-    void neoforgeRunClientUsesBootstrapLauncherWithLaunchTarget() throws IOException {
+    void neoforgeRunClientUsesFmlStartupClassAndDropsLaunchTarget() throws IOException {
+        // The TestKit environment can't resolve a real NeoForge userdev JAR
+        // (no Maven repo cache, stub loader version), so the userdev runs
+        // ValueSource returns an empty map and configureRunTask falls
+        // through to the LoaderProfile fallback path. The fallback already
+        // carries the post-26.1 main class and a null clientLaunchTarget,
+        // so this test asserts the SHAPE of the fallback. End-to-end
+        // userdev-driven validation lives in scripts/maintainer-smoke.md
+        // because it requires the real userdev artifact.
         write(new File(projectDir, "settings.gradle.kts"),
                 "rootProject.name = \"allay-runs-neoforge-test\"\n");
         write(new File(projectDir, "build.gradle.kts"), """
@@ -123,12 +131,10 @@ class RunConfigConfiguratorFunctionalTest {
                 """);
 
         String out = run("printRunClient").getOutput();
-        assertTrue(out.contains("MAIN_CLASS: cpw.mods.bootstraplauncher.BootstrapLauncher"),
-                "NeoForge runClient main class is BootstrapLauncher: " + out);
-        assertTrue(out.contains("--launchTarget"),
-                "NeoForge runClient prepends --launchTarget to program args: " + out);
-        assertTrue(out.contains("neoforgeclientdev"),
-                "Launch target is neoforgeclientdev: " + out);
+        assertTrue(out.contains("MAIN_CLASS: net.neoforged.fml.startup.Client"),
+                "NeoForge 26.1+ runClient main class is fml.startup.Client: " + out);
+        assertFalse(out.contains("--launchTarget"),
+                "NeoForge 26.1+ drops --launchTarget — fml.startup.Client doesn't accept it: " + out);
         assertTrue(out.contains("-Dfml.production=false"),
                 "FML dev marker JVM arg present: " + out);
     }
