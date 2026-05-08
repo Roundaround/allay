@@ -385,17 +385,36 @@ class LibraryBundleConfiguratorFunctionalTest {
 
         write(new File(projectDir, "settings.gradle.kts"),
                 "rootProject.name = \"allay-shadow-test\"\n");
+        // Provide a consumer-authored fabric.mod.json in src/main/resources
+        // so the consumer-vs-library "first-seen wins" duplicate strategy
+        // has both sides to choose between. processResources stays enabled
+        // so it actually reaches the shadow JAR's main CopySpec; everything
+        // else stays disabled to keep the test hermetic.
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "fabric.mod.json"),
+                "{\"id\": \"testmod\", \"schemaVersion\": 1}");
+
         // The library{} block is required to make LibraryBundleConfigurator
-        // wire up the shadow JAR. We override shadowJar's inputs directly
-        // with the fixture JAR AND disable every upstream task in the chain
-        // (game-artifact fetch, compileJava) so the test stays hermetic while
-        // still exercising the actual ShadowJar task's relocate + exclude +
-        // eachFile + doLast logic against a real Shadow plugin invocation.
+        // wire up the shadow JAR + the {libId}Bundle configuration. The
+        // configurator auto-adds the coord `me.roundaround:roundalib-core:
+        // 1.0.0+26.1` to that bundle config; we route the fixture JAR through
+        // a flatDir repo so the coord resolves to it (flatDir matches files
+        // named `{artifactId}-{version}.jar` in the configured directory).
+        // This way the fixture flows through the real Shadow extract +
+        // relocate + DuplicatesStrategy pipeline rather than a build-script-
+        // side `from(zipTree(...))` that bypasses it. Upstream tasks disabled
+        // to keep the test hermetic, except processResources which we need
+        // for the consumer's fabric.mod.json to reach the merged tree.
         write(new File(projectDir, "build.gradle.kts"), """
                 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 
                 plugins {
                     id("me.roundaround.allay")
+                }
+
+                repositories {
+                    flatDir { dirs(file("fixture-libs")) }
                 }
 
                 allay {
@@ -405,10 +424,10 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
 
-                // Disable everything upstream of shadowJar so we don't hit the
-                // game-artifact fetch + compileJava + library bundle resolve
-                // chain. We're testing Shadow's behavior on the fixture JAR.
-                listOf("compileJava", "compileApiJava", "processResources",
+                // Disable upstream tasks that need real game artifacts or
+                // compilation, but keep processResources enabled so the
+                // consumer-side fabric.mod.json reaches shadowJar.
+                listOf("compileJava", "compileApiJava",
                        "processAnnotations", "populateModResources",
                        "fetchVersionManifest", "fetchVersionMetadata",
                        "fetchGameJars", "fetchAssetIndex", "fetchAssets",
@@ -418,9 +437,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                 }
 
                 tasks.named<ShadowJar>("shadowJar") {
-                    setDependsOn(emptySet<Any>())
-                    configurations.set(emptyList<org.gradle.api.artifacts.Configuration>())
-                    from(zipTree(file("fixture-libs/roundalib-core-1.0.0+26.1.jar")))
+                    setDependsOn(setOf("processResources"))
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """
@@ -448,20 +465,36 @@ class LibraryBundleConfiguratorFunctionalTest {
             assertTrue(jar.getEntry("me/roundaround/roundalib/core/Foo.class") == null,
                     "Original library .class no longer present at the unrelocated path");
 
-            // EXCLUDED: library lang file (already merged via populateModResources).
+            // EXCLUDED: library lang file (already merged via populateModResources;
+            // path-specific exclude leaves the consumer's lang under
+            // assets/{modId}/lang/... untouched).
             assertTrue(jar.getEntry("assets/roundalib/lang/en_us.json") == null,
                     "Library lang file excluded from shadowJar output");
-            // EXCLUDED: library mixin config (already rewritten + emitted by 11d).
+            // EXCLUDED: library mixin config (no `{modId}.` filename prefix → caught
+            // by the Spec-based exclude that targets library originals only; the
+            // consumer's renamed copies at `{modId}.{libModule}.mixins.json` come
+            // through unmodified, but this fixture doesn't supply one because
+            // populateModResources is disabled).
             assertTrue(jar.getEntry("core.mixins.json") == null,
                     "Library mixin config excluded from shadowJar output");
-            // EXCLUDED: library fabric.mod.json (consumer's is canonical).
-            assertTrue(jar.getEntry("fabric.mod.json") == null,
-                    "Library fabric.mod.json excluded — consumer's manifest is canonical");
-            // EXCLUDED: library BundleInfo stub (per-consumer copy lives elsewhere).
+            // KEPT: consumer's fabric.mod.json wins on first-add via
+            // DuplicatesStrategy.EXCLUDE. Library's at the same path is the
+            // duplicate and is silently dropped — verified by reading the
+            // surviving file's contents and confirming it's the consumer's.
+            String fmj = new String(jar.getInputStream(jar.getEntry("fabric.mod.json"))
+                    .readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(fmj.contains("\"id\": \"testmod\""),
+                    "Consumer fabric.mod.json wins on duplicate path: " + fmj);
+            assertFalse(fmj.contains("\"id\": \"roundalib\""),
+                    "Library fabric.mod.json was duplicate and got excluded: " + fmj);
+            // KEPT: consumer-side BundleInfo wins on first-add (this fixture has
+            // only the library-side copy, so no consumer-side entry exists for
+            // the duplicate strategy to prefer; the library copy then survives,
+            // but at the relocated path because of `task.relocate(...)`).
             assertTrue(jar.getEntry("me/roundaround/roundalib/gen/BundleInfo.class") == null,
-                    "Library BundleInfo stub excluded");
-            assertTrue(jar.getEntry("com/example/testmod/roundalib/gen/BundleInfo.class") == null,
-                    "Relocated path of library BundleInfo also absent");
+                    "Library BundleInfo at unrelocated path no longer present");
+            assertTrue(jar.getEntry("com/example/testmod/roundalib/gen/BundleInfo.class") != null,
+                    "Library BundleInfo (only copy in this fixture) survives at the relocated FQN");
 
             // RESOURCE PATH REWRITE: assets/roundalib/textures/* → assets/testmod/textures/*
             assertTrue(jar.getEntry("assets/testmod/textures/icon.png") != null,

@@ -283,34 +283,57 @@ public final class LibraryBundleConfigurator implements Configurator {
 
         // Source: bundle config (the binary library JARs) plus the consumer's
         // own compiled output (inherited via the Jar parent's main-source-set
-        // CopySpec). The consumer's BundleInfo.class is generated under the
-        // library namespace by generateBundleInfo, compiled into the main
-        // output, then rewritten to the per-consumer FQN by `relocate`.
+        // CopySpec). Setting `getConfigurations()` is what triggers Shadow's
+        // extract-and-merge dance — `from(bundle, ...)` would just copy the
+        // JARs verbatim into the output without unpacking them. The
+        // consumer's BundleInfo.class is generated under the library
+        // namespace by generateBundleInfo, compiled into the main output,
+        // then rewritten to the per-consumer FQN by `relocate`.
+        task.getConfigurations().set(List.of(bundle));
+
+        // Library-specific excludes that don't risk hitting the consumer's
+        // own resources at the same path:
         //
-        // We feed the bundle config to Shadow via `from(...)` rather than
-        // `getConfigurations().set([bundle])` so the library-specific
-        // excludes below are scoped to bundle files only — a global
-        // task.exclude(...) on Shadow runs against EVERY file, including
-        // the consumer's processed resources, which silently strips the
-        // consumer's mod manifest, relocated mixin configs, and the
-        // generated BundleInfo (all of which share library-shaped paths).
-        // getConfigurations() is set to empty so Shadow doesn't also pull
-        // the default runtimeClasspath into the JAR.
-        task.getConfigurations().set(List.of());
-        task.from(bundle, copySpec -> {
-            copySpec.exclude("assets/" + libNamespace + "/lang/**");
-            copySpec.exclude("*.mixins.json");
-            copySpec.exclude(modManifestPath);
-            copySpec.exclude("quilt.mod.json");      // Quilt support is provisional
-            copySpec.exclude("fabric.mod.json");
-            copySpec.exclude("META-INF/neoforge.mods.toml");
-            copySpec.exclude("META-INF/mods.toml");
-            // Library's BundleInfo stub — the consumer's generated copy
-            // (from generateBundleInfo, compiled into the main output) is
-            // the canonical one and reaches the JAR via the inherited Jar
-            // CopySpec, then gets relocated by `task.relocate(...)`.
-            copySpec.exclude(originalPackage.replace('.', '/') + "/gen/BundleInfo.class");
+        //   - Library lang files live under assets/{libNamespace}/lang/...;
+        //     the consumer's lang lives under assets/{modId}/lang/..., so
+        //     the path prefix already disambiguates. The eachFile rewrite
+        //     below would otherwise rename library lang files INTO the
+        //     consumer's namespace and clobber the merged file
+        //     populateModResources produced — exclude before rewrite.
+        //   - Library mixin configs ship under their library-author-chosen
+        //     filename (RoundaLib's `core.mixins.json`, Trove's
+        //     `trove-fabric-core.mixins.json`, …); the consumer's renamed
+        //     copies are produced by populateModResources with a `{modId}.`
+        //     filename prefix. The Spec below excludes any *.mixins.json
+        //     whose last segment doesn't start with `{modId}.` — which
+        //     keys on the only invariant that distinguishes the two
+        //     across libraries with different mixin-naming conventions.
+        String mixinPrefix = modId + ".";
+        task.exclude("assets/" + libNamespace + "/lang/**");
+        task.exclude(element -> {
+            String name = element.getRelativePath().getLastName();
+            return name.endsWith(".mixins.json") && !name.startsWith(mixinPrefix);
         });
+
+        // Path-conflicting library originals — same JAR-internal path as
+        // a consumer-side file:
+        //
+        //   - Loader manifests (fabric.mod.json / neoforge.mods.toml /
+        //     mods.toml / quilt.mod.json) at the same root path.
+        //   - {originalPackage}/gen/BundleInfo.class — both the library
+        //     stub and the consumer's generated copy live at this path
+        //     before relocation.
+        //
+        // For each pair, the consumer's copy reaches the merged tree via
+        // the standard Jar CopySpec (registered at apply time, processed
+        // FIRST in Shadow's merge order); the library's copy reaches it
+        // later via the bundle config. DuplicatesStrategy.EXCLUDE means
+        // first-seen wins, so the consumer's copy survives and the
+        // library's copy is dropped without an explicit exclude pattern.
+        // This avoids the "exclude pattern accidentally matches the
+        // consumer's file at the same path" trap that explicit task-level
+        // excludes fall into.
+        task.setDuplicatesStrategy(org.gradle.api.file.DuplicatesStrategy.EXCLUDE);
 
         task.relocate(originalPackage, relocatedPackage);
         task.getArchiveClassifier().set("");
