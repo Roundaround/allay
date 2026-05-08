@@ -12,6 +12,7 @@ import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ConfigurationContainer;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
+import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskProvider;
@@ -213,6 +214,17 @@ public final class LibraryBundleConfigurator implements Configurator {
             // via the single-string colon form. The Map<String,String> form
             // is deprecated in Gradle 9.
             dependencies.add(sources.getName(), coord + ":sources");
+            // The bundle config feeds Shadow at JAR-assembly time, but the
+            // consumer's source set also needs to compile against the
+            // un-relocated library types — `import me.roundaround.trove.*`
+            // resolves to the published library JAR's classes here, then
+            // Shadow rewrites those references to the per-consumer namespace
+            // in the bundled output. compileOnly (not implementation) so the
+            // un-relocated copy never reaches runtimeClasspath: at runtime
+            // the relocated classes inside shadowJar are the only copy on
+            // the loader's classpath, satisfying the SPEC §6.5 coexistence
+            // contract.
+            dependencies.add(JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME, coord);
         }
     }
 
@@ -270,10 +282,35 @@ public final class LibraryBundleConfigurator implements Configurator {
                 .getByName(identity.bundleConfigurationName());
 
         // Source: bundle config (the binary library JARs) plus the consumer's
-        // own compiled output. The output's BundleInfo.class (generated under the
-        // library namespace) gets caught by the relocation rule and ends up at
-        // the per-consumer FQN.
-        task.getConfigurations().set(List.of(bundle));
+        // own compiled output (inherited via the Jar parent's main-source-set
+        // CopySpec). The consumer's BundleInfo.class is generated under the
+        // library namespace by generateBundleInfo, compiled into the main
+        // output, then rewritten to the per-consumer FQN by `relocate`.
+        //
+        // We feed the bundle config to Shadow via `from(...)` rather than
+        // `getConfigurations().set([bundle])` so the library-specific
+        // excludes below are scoped to bundle files only — a global
+        // task.exclude(...) on Shadow runs against EVERY file, including
+        // the consumer's processed resources, which silently strips the
+        // consumer's mod manifest, relocated mixin configs, and the
+        // generated BundleInfo (all of which share library-shaped paths).
+        // getConfigurations() is set to empty so Shadow doesn't also pull
+        // the default runtimeClasspath into the JAR.
+        task.getConfigurations().set(List.of());
+        task.from(bundle, copySpec -> {
+            copySpec.exclude("assets/" + libNamespace + "/lang/**");
+            copySpec.exclude("*.mixins.json");
+            copySpec.exclude(modManifestPath);
+            copySpec.exclude("quilt.mod.json");      // Quilt support is provisional
+            copySpec.exclude("fabric.mod.json");
+            copySpec.exclude("META-INF/neoforge.mods.toml");
+            copySpec.exclude("META-INF/mods.toml");
+            // Library's BundleInfo stub — the consumer's generated copy
+            // (from generateBundleInfo, compiled into the main output) is
+            // the canonical one and reaches the JAR via the inherited Jar
+            // CopySpec, then gets relocated by `task.relocate(...)`.
+            copySpec.exclude(originalPackage.replace('.', '/') + "/gen/BundleInfo.class");
+        });
 
         task.relocate(originalPackage, relocatedPackage);
         task.getArchiveClassifier().set("");
@@ -294,21 +331,6 @@ public final class LibraryBundleConfigurator implements Configurator {
                 spec.setRelativePath(org.gradle.api.file.RelativePath.parse(true, relocatedPath));
             }
         });
-
-        // Excludes — see method javadoc on registerShadowJarConfigurationAction
-        // for rationale on each.
-        task.exclude("assets/" + libNamespace + "/lang/**");
-        task.exclude("*.mixins.json");
-        task.exclude(modManifestPath);
-        task.exclude("quilt.mod.json");      // ride-along when Quilt support lands
-        task.exclude("fabric.mod.json");
-        task.exclude("META-INF/neoforge.mods.toml");
-        task.exclude("META-INF/mods.toml");
-        // BundleInfo stub from the library JAR — replaced by the consumer-
-        // specific generated copy from generateBundleInfo. The library's stub
-        // lives at me/roundaround/{libId}/gen/BundleInfo.class (under the
-        // library namespace before relocation).
-        task.exclude(originalPackage.replace('.', '/') + "/gen/BundleInfo.class");
 
         // LICENSE_{modId} — root LICENSE included with a per-consumer name so
         // bundling consumers aren't accidentally distributing under just the
