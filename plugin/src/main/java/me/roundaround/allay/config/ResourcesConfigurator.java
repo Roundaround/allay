@@ -52,15 +52,29 @@ public final class ResourcesConfigurator implements Configurator {
                             .getByType(JavaPluginExtension.class)
                             .getSourceSets()
                             .getByName(SourceSet.MAIN_SOURCE_SET_NAME);
-                    // Pick the first project resources dir THAT EXISTS as the source root.
-                    // The Java plugin's default src/main/resources may not exist on disk
-                    // in fresh / barebones projects; setting the property to a missing
-                    // path makes Gradle's @InputDirectory check fail. Multi-source-dir
-                    // projects can expand this later.
-                    main.getResources().getSrcDirs().stream()
+                    // Project resources dirs split across two task inputs:
+                    //   - getProjectResourcesDir(): the primary
+                    //     src/main/resources/ — used for the source mod
+                    //     manifest + as the canonical home for hand-authored
+                    //     mixin configs.
+                    //   - getAdditionalResourcesDirs(): every other resource
+                    //     root the consumer registered via
+                    //     `sourceSets.main.resources.srcDir(...)` (typical in
+                    //     source-merged multi-loader builds where common/'s
+                    //     lang files live alongside fabric/'s).
+                    // Lang merging walks both sets so source-merged keys reach
+                    // the merged output; manifest + mixin handling stays on
+                    // the primary dir since those have a single canonical home.
+                    var existingResourceDirs = main.getResources().getSrcDirs().stream()
                             .filter(java.io.File::isDirectory)
-                            .findFirst()
-                            .ifPresent(dir -> task.getProjectResourcesDir().set(dir));
+                            .toList();
+                    if (!existingResourceDirs.isEmpty()) {
+                        task.getProjectResourcesDir().set(existingResourceDirs.get(0));
+                        if (existingResourceDirs.size() > 1) {
+                            task.getAdditionalResourcesDirs().setFrom(
+                                    existingResourceDirs.subList(1, existingResourceDirs.size()));
+                        }
+                    }
 
                     task.getGroupId().set(properties.groupId);
                     task.getModId().set(properties.modId);

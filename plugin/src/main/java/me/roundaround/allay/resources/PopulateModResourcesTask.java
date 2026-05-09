@@ -49,10 +49,31 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     @PathSensitive(PathSensitivity.NONE)
     public abstract RegularFileProperty getScanResultFile();
 
+    /**
+     * The primary project resources dir — the consumer's
+     * {@code src/main/resources/}. Used for the source mod manifest
+     * (when one exists) and as the default location for hand-authored
+     * mixin configs whose generated content this task augments. Lang
+     * files are picked up across BOTH this dir and
+     * {@link #getAdditionalResourcesDirs()} so source-merge layouts
+     * (e.g. fabric/src + common/src) get full coverage.
+     */
     @InputDirectory
     @PathSensitive(PathSensitivity.RELATIVE)
     @Optional
     public abstract DirectoryProperty getProjectResourcesDir();
+
+    /**
+     * Additional resource roots beyond {@link #getProjectResourcesDir()}.
+     * Lang files in any of these dirs flow into the merged
+     * {@code assets/{modId}/lang/} output. Mixin configs and source
+     * manifests are NOT searched here — those have a single canonical
+     * home (the primary dir). Empty when the consumer's main source set
+     * has only one resource root.
+     */
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getAdditionalResourcesDirs();
 
     /**
      * Resolved JARs from the {@code {libId}Bundle} configuration. Used to
@@ -164,6 +185,17 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
         }
         if (resourcesDir != null) {
             langSources.addAll(collectLangSources(resourcesDir, modId));
+        }
+        // Pick up lang files from any additional resource roots — typically
+        // the source-merged common/ dir in multi-loader builds. The primary
+        // resourcesDir's entries already came in above; addAll-ing here in
+        // declaration order means later roots override earlier ones on key
+        // collisions (which match the SPEC §5.4 "consumer overrides
+        // library" tie-breaking direction).
+        for (java.io.File extra : getAdditionalResourcesDirs().getFiles()) {
+            if (extra.isDirectory()) {
+                langSources.addAll(collectLangSources(extra.toPath(), modId));
+            }
         }
         if (!langSources.isEmpty()) {
             LangFileMerger.merge(langSources, Map.of(
