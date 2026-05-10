@@ -167,6 +167,54 @@ class LibraryBundleConfiguratorFunctionalTest {
     }
 
     @Test
+    void bomPlatformDepAppearsOnBundleConfigWhenLibraryActive() throws IOException {
+        // Allay should add me.roundaround:trove-bom:{V}+{MC} as a platform()
+        // dep on troveBundle so consumer-declared per-module deps stay
+        // version-less.
+        writeBuild("""
+                allay {
+                    library {
+                        version.set("5.0.0")
+                        modules.set(setOf("core"))
+                    }
+                }
+                tasks.register("printPlatformDeps") {
+                    val bundle = configurations.findByName("troveBundle")!!
+                    val platforms = bundle.dependencies
+                            .filter { it is org.gradle.api.artifacts.MinimalExternalModuleDependency
+                                    || (it.name?.endsWith("-bom") ?: false) }
+                            .map { "${it.group}:${it.name}:${it.version}" }
+                    doLast { platforms.forEach { println("PLATFORM_DEP: " + it) } }
+                }
+                """);
+        writeGradleProperties("library_id=me.roundaround:trove\n");
+
+        String out = run("printPlatformDeps").getOutput();
+        assertTrue(out.contains("PLATFORM_DEP: me.roundaround:trove-bom:5.0.0+26.1"),
+                "BOM platform dep added with {libId}-bom:{version}+{mc} coord: " + out);
+    }
+
+    @Test
+    void noBomPlatformDepWhenVersionUnset() throws IOException {
+        // Without a version, Allay can't form a BOM coord. Bundling is
+        // also inactive (legacy isActive needs version + modules), so
+        // generateBundleInfo / shadowJar stay disabled — but the
+        // {libId}Bundle config still exists from the library_id property.
+        writeBuild("""
+                tasks.register("printPlatformDeps") {
+                    val bundle = configurations.findByName("troveBundle")!!
+                    val deps = bundle.dependencies.map { "${it.group}:${it.name}:${it.version}" }
+                    doLast { deps.forEach { println("DEP: " + it) } }
+                }
+                """);
+        writeGradleProperties("library_id=me.roundaround:trove\n");
+
+        String out = run("printPlatformDeps").getOutput();
+        assertFalse(out.contains("trove-bom"),
+                "No BOM dep when library.version is unset: " + out);
+    }
+
+    @Test
     void perLoaderFlagInsertsLoaderSegmentInArtifactIds() throws IOException {
         writeBuild("""
                 allay {
@@ -413,9 +461,13 @@ class LibraryBundleConfiguratorFunctionalTest {
         //   - core.mixins.json (must be excluded — already extracted by 11d)
         //   - fabric.mod.json (must be excluded — consumer's is canonical)
         //   - me/roundaround/roundalib/gen/BundleInfo.class (must be excluded — replaced)
-        File libsDir = new File(projectDir, "fixture-libs");
-        libsDir.mkdirs();
-        File libJar = new File(libsDir, "roundalib-core-1.0.0+26.1.jar");
+        //
+        // Maven layout (rather than flatDir) so a stub BOM POM can be served
+        // alongside the JAR — Allay adds the BOM as a platform() dep on the
+        // bundle config, and platform() resolution requires a real POM.
+        File libDir = new File(projectDir, "fixture-repo/me/roundaround/roundalib-core/1.0.0+26.1");
+        libDir.mkdirs();
+        File libJar = new File(libDir, "roundalib-core-1.0.0+26.1.jar");
         try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
              var jos = new java.util.jar.JarOutputStream(os)) {
             // Real .class file synthesis with ASM — Shadow rejects fake CAFEBABE
@@ -432,6 +484,12 @@ class LibraryBundleConfiguratorFunctionalTest {
             putEntry(jos, "META-INF/services/com.example.Service",
                     "me.roundaround.roundalib.core.FooImpl");
         }
+        write(new File(libDir, "roundalib-core-1.0.0+26.1.pom"), stubPom("roundalib-core", "1.0.0+26.1", "jar"));
+
+        // Stub BOM POM — pom-only artifact pinning the module version.
+        File bomDir = new File(projectDir, "fixture-repo/me/roundaround/roundalib-bom/1.0.0+26.1");
+        bomDir.mkdirs();
+        write(new File(bomDir, "roundalib-bom-1.0.0+26.1.pom"), stubBomPom("roundalib", "1.0.0+26.1"));
 
         write(new File(projectDir, "settings.gradle.kts"),
                 "rootProject.name = \"allay-shadow-test\"\n");
@@ -451,7 +509,10 @@ class LibraryBundleConfiguratorFunctionalTest {
                 }
 
                 repositories {
-                    flatDir { dirs(file("fixture-libs")) }
+                    maven {
+                        name = "fixture"
+                        url = uri(file("fixture-repo"))
+                    }
                 }
 
                 allay {
@@ -555,6 +616,48 @@ class LibraryBundleConfiguratorFunctionalTest {
         jos.putNextEntry(new java.util.jar.JarEntry(name));
         jos.write(content);
         jos.closeEntry();
+    }
+
+    /**
+     * Minimal stub Maven POM for a JAR-packaged module artifact in the
+     * {@code me.roundaround} group. Just enough metadata for Gradle to
+     * resolve the dependency without complaining about a missing POM.
+     */
+    private static String stubPom(String artifactId, String version, String packaging) {
+        return """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                    <modelVersion>4.0.0</modelVersion>
+                    <groupId>me.roundaround</groupId>
+                    <artifactId>%s</artifactId>
+                    <version>%s</version>
+                    <packaging>%s</packaging>
+                </project>
+                """.formatted(artifactId, version, packaging);
+    }
+
+    /**
+     * Minimal stub BOM POM (pom-only artifact, no JAR). Allay adds the BOM
+     * as a {@code platform(...)} dep on the bundle config, so the file
+     * MUST be a real Maven POM that Gradle can parse — flatDir won't do.
+     */
+    private static String stubBomPom(String libId, String version) {
+        // dependencyManagement is intentionally empty here — the test
+        // doesn't exercise version pinning, just ensures the BOM artifact
+        // resolves so the platform() dep doesn't fail.
+        return """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                    <modelVersion>4.0.0</modelVersion>
+                    <groupId>me.roundaround</groupId>
+                    <artifactId>%s-bom</artifactId>
+                    <version>%s</version>
+                    <packaging>pom</packaging>
+                    <dependencyManagement>
+                        <dependencies/>
+                    </dependencyManagement>
+                </project>
+                """.formatted(libId, version);
     }
 
     /**

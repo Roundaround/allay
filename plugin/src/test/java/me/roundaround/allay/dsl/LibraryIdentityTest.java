@@ -63,4 +63,31 @@ class LibraryIdentityTest {
         assertThrows(IllegalArgumentException.class, () -> id.moduleArtifactId("core", null, true));
         assertThrows(IllegalArgumentException.class, () -> id.moduleArtifactId("core", "", true));
     }
+
+    @Test
+    void bomCoordinateFollowsLibIdBomNamingAndProjectVersionLayout() {
+        LibraryIdentity id = LibraryIdentity.parse("me.roundaround:trove");
+        // {libGroup}:{libId}-bom:{version}+{minecraftVersion}, mirroring
+        // the {libGroup}:{libId}-{module}:{version}+{minecraftVersion}
+        // shape of every other Trove publication (Trove SPEC §3.3).
+        assertEquals("me.roundaround:trove-bom:5.0.0+26.1",
+                id.bomCoordinate("5.0.0", "26.1"));
+    }
+
+    @Test
+    void bomCoordinateForRoundalib() {
+        LibraryIdentity id = LibraryIdentity.parse("me.roundaround:roundalib");
+        assertEquals("me.roundaround:roundalib-bom:1.2.3+26.1.4",
+                id.bomCoordinate("1.2.3", "26.1.4"));
+    }
+
+    @Test
+    void bomCoordinateRejectsBlankVersionOrMcVersion() {
+        LibraryIdentity id = LibraryIdentity.parse("me.roundaround:trove");
+        assertThrows(IllegalArgumentException.class, () -> id.bomCoordinate(null, "26.1"));
+        assertThrows(IllegalArgumentException.class, () -> id.bomCoordinate("", "26.1"));
+        assertThrows(IllegalArgumentException.class, () -> id.bomCoordinate("   ", "26.1"));
+        assertThrows(IllegalArgumentException.class, () -> id.bomCoordinate("5.0.0", null));
+        assertThrows(IllegalArgumentException.class, () -> id.bomCoordinate("5.0.0", ""));
+    }
 }

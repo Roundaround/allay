@@ -50,6 +50,27 @@ public record LibraryIdentity(String group, String id) {
     }
 
     /**
+     * BOM artifact coordinate the library publishes alongside its module
+     * artifacts ({@code {group}:{libId}-bom:{version}+{minecraftVersion}}).
+     * Allay adds this as a {@code platform(...)} dep on
+     * {@code {libId}Bundle} so consumer per-module deps stay version-less
+     * (SPEC §4.1, §5.4). The BOM is a POM-only artifact whose
+     * {@code <dependencyManagement>} pins every {@code (loader, module)}
+     * pair at the same release version.
+     */
+    public String bomCoordinate(String version, String minecraftVersion) {
+        if (version == null || version.isBlank()) {
+            throw new IllegalArgumentException(
+                    "BOM coordinate requires a non-blank library version, got: '" + version + "'");
+        }
+        if (minecraftVersion == null || minecraftVersion.isBlank()) {
+            throw new IllegalArgumentException(
+                    "BOM coordinate requires a non-blank minecraft version, got: '" + minecraftVersion + "'");
+        }
+        return group + ":" + id + "-bom:" + version + "+" + minecraftVersion;
+    }
+
+    /**
      * Per-module Maven artifact id — appended to {@link #group()} to form
      * the resolved coordinate. {@code perLoader=true} inserts a loader
      * segment for libraries with a per-loader axis (e.g. Trove's

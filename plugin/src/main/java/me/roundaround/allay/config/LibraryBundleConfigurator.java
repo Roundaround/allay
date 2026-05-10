@@ -150,6 +150,7 @@ public final class LibraryBundleConfigurator implements Configurator {
                 return;
             }
 
+            addBomPlatformDep(p, library, identity);
             populateBundleConfigurations(p, library, identity);
             wireBundleInfoIntoSourceSet(p, generateBundleInfo);
             wireShadowJarOutputIntoAssemble(p);
@@ -242,6 +243,26 @@ public final class LibraryBundleConfigurator implements Configurator {
                             + ":" + identity.id() + ") for IDE attach. "
                             + "NEVER added to a source set.");
         });
+    }
+
+    /**
+     * Add {@code {libGroup}:{libId}-bom:{version}+{minecraftVersion}}
+     * as a {@code platform(...)} dependency on {@code {libId}Bundle}
+     * (SPEC §4.1, §5.4). The BOM's {@code <dependencyManagement>} pins
+     * every {@code (loader, module)} pair at the release version, so
+     * consumer-declared module deps on the configuration don't need to
+     * spell out a version. Skipped when {@code library.version} is
+     * unset / blank — without a version, there's no BOM coord to form.
+     */
+    private void addBomPlatformDep(
+            Project project, LibraryExtension library, LibraryIdentity identity) {
+        String version = library.getVersion().getOrNull();
+        if (version == null || version.isBlank()) {
+            return;
+        }
+        DependencyHandler dependencies = project.getDependencies();
+        String bomCoord = identity.bomCoordinate(version, properties.minecraftVersion.get());
+        dependencies.add(identity.bundleConfigurationName(), dependencies.platform(bomCoord));
     }
 
     /**
