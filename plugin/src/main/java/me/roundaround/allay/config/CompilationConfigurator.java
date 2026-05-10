@@ -227,7 +227,8 @@ public final class CompilationConfigurator implements Configurator {
      * and declaring each entry as its own {@code implementation} dep.
      */
     private void addLauncherDependency(DependencyHandler dependencies) {
-        String coord = activeLoader.launcherCoordinate(properties.loaderVersion.get());
+        String coord = activeLoader.launcherCoordinate(
+                properties.loaderVersion.get(), properties.minecraftVersion.get());
         dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME, coord);
     }
 
@@ -256,7 +257,8 @@ public final class CompilationConfigurator implements Configurator {
             // handles them. No installer JSON to read here.
             return;
         }
-        String coord = activeLoader.launcherCoordinate(properties.loaderVersion.get());
+        String coord = activeLoader.launcherCoordinate(
+                properties.loaderVersion.get(), properties.minecraftVersion.get());
 
         // Detached configuration so the loader resolution doesn't pollute
         // any visible bucket. Resolved at Provider materialization time;
@@ -328,7 +330,8 @@ public final class CompilationConfigurator implements Configurator {
         if (activeLoader != LoaderProfile.NEOFORGE && activeLoader != LoaderProfile.FORGE) {
             return;
         }
-        String coord = activeLoader.launcherCoordinate(properties.loaderVersion.get()) + ":userdev@jar";
+        String coord = activeLoader.launcherCoordinate(
+                properties.loaderVersion.get(), properties.minecraftVersion.get()) + ":userdev@jar";
 
         Configuration userdevResolver = project.getConfigurations()
                 .detachedConfiguration(dependencies.create(coord));

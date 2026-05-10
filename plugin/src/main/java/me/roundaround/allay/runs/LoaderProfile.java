@@ -53,7 +53,8 @@ public enum LoaderProfile {
             /* serverLaunchTarget */ null,
             "fabric.mod.json",
             "-Dfabric.development=true",
-            /* fabricCompatibleAddons */ true),
+            /* fabricCompatibleAddons */ true,
+            /* prefixVersionWithMinecraftVersion */ false),
 
     NEOFORGE(
             "neoforge",
@@ -77,7 +78,11 @@ public enum LoaderProfile {
             /* serverLaunchTarget */ null,
             "META-INF/neoforge.mods.toml",
             "-Dfml.production=false",
-            /* fabricCompatibleAddons */ false),
+            /* fabricCompatibleAddons */ false,
+            // NeoForge's published version string already encodes the MC
+            // version (e.g. 26.1.X.Y), so loader_version goes into the coord
+            // verbatim without an extra prefix.
+            /* prefixVersionWithMinecraftVersion */ false),
 
     FORGE(
             "forge",
@@ -89,7 +94,13 @@ public enum LoaderProfile {
             /* serverLaunchTarget */ "forgeserveruserdev",
             "META-INF/mods.toml",
             "-Dfml.production=false",
-            /* fabricCompatibleAddons */ false),
+            /* fabricCompatibleAddons */ false,
+            // Forge's maven coord uses the {mc}-{forge} convention
+            // (net.minecraftforge:forge:26.1-62.0.9), so the rendered
+            // launcher coordinate prefixes minecraft_version. Consumers
+            // therefore set loader_version to the plain forge component
+            // (e.g. 62.0.9) and this profile reconstructs the full coord.
+            /* prefixVersionWithMinecraftVersion */ true),
 
     /**
      * Stretch goal — see SPEC §11. Quilt forked Fabric's loader, so the
@@ -108,7 +119,8 @@ public enum LoaderProfile {
             /* serverLaunchTarget */ null,
             "quilt.mod.json",
             "-Dquilt.development=true",
-            /* fabricCompatibleAddons */ true);
+            /* fabricCompatibleAddons */ true,
+            /* prefixVersionWithMinecraftVersion */ false);
 
     private final String id;
     private final String repoName;
@@ -122,6 +134,7 @@ public enum LoaderProfile {
     private final String modManifestPath;
     private final String developmentJvmArg;
     private final boolean fabricCompatibleAddons;
+    private final boolean prefixVersionWithMinecraftVersion;
 
     LoaderProfile(String id,
                   String repoName, String repoUrl,
@@ -130,7 +143,8 @@ public enum LoaderProfile {
                   String clientLaunchTarget, String serverLaunchTarget,
                   String modManifestPath,
                   String developmentJvmArg,
-                  boolean fabricCompatibleAddons) {
+                  boolean fabricCompatibleAddons,
+                  boolean prefixVersionWithMinecraftVersion) {
         this.id = id;
         this.repoName = repoName;
         this.repoUrl = repoUrl;
@@ -143,6 +157,7 @@ public enum LoaderProfile {
         this.modManifestPath = modManifestPath;
         this.developmentJvmArg = developmentJvmArg;
         this.fabricCompatibleAddons = fabricCompatibleAddons;
+        this.prefixVersionWithMinecraftVersion = prefixVersionWithMinecraftVersion;
     }
 
     /**
@@ -190,9 +205,34 @@ public enum LoaderProfile {
         return launcherArtifact;
     }
 
-    /** {@code group:artifact:version} for the loader's launcher dep. */
-    public String launcherCoordinate(String version) {
-        return launcherGroup + ":" + launcherArtifact + ":" + version;
+    /**
+     * {@code group:artifact:V} for the loader's launcher dep, where
+     * {@code V} is the {@code loader_version} input — except for loaders
+     * whose maven coord requires the MC version to be embedded
+     * ({@link #prefixVersionWithMinecraftVersion}), in which case
+     * {@code V} becomes {@code {minecraftVersion}-{version}}. Forge is
+     * the one such loader today: the published artifact is
+     * {@code net.minecraftforge:forge:26.1-62.0.9}, even though the
+     * Forge component alone is {@code 62.0.9}. Consumers always supply
+     * the Forge component as {@code loader_version}; this method
+     * reconstructs the full coord.
+     */
+    public String launcherCoordinate(String version, String minecraftVersion) {
+        String effectiveVersion = prefixVersionWithMinecraftVersion
+                ? minecraftVersion + "-" + version
+                : version;
+        return launcherGroup + ":" + launcherArtifact + ":" + effectiveVersion;
+    }
+
+    /**
+     * {@code true} when the loader's published maven coord requires the
+     * MC version to be embedded in the artifact version string (Forge's
+     * {@code 26.1-62.0.9} convention). Drives the formatting in
+     * {@link #launcherCoordinate(String, String)}; exposed so callers
+     * with their own coord-rendering paths can match the same rule.
+     */
+    public boolean prefixVersionWithMinecraftVersion() {
+        return prefixVersionWithMinecraftVersion;
     }
 
     public String clientMainClass() {

@@ -265,7 +265,8 @@ public final class RunConfigConfigurator implements Configurator {
             return Map.of();
         }
         DependencyHandler dependencies = project.getDependencies();
-        String coord = activeLoader.launcherCoordinate(properties.loaderVersion.get()) + ":userdev@jar";
+        String coord = activeLoader.launcherCoordinate(
+                properties.loaderVersion.get(), properties.minecraftVersion.get()) + ":userdev@jar";
 
         Configuration userdevResolver = project.getConfigurations()
                 .detachedConfiguration(dependencies.create(coord));

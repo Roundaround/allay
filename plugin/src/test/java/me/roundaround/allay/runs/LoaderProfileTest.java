@@ -31,7 +31,7 @@ class LoaderProfileTest {
         assertEquals("FabricMC", LoaderProfile.FABRIC.repoName());
         assertEquals("https://maven.fabricmc.net/", LoaderProfile.FABRIC.repoUrl());
         assertEquals("net.fabricmc:fabric-loader:0.16.0",
-                LoaderProfile.FABRIC.launcherCoordinate("0.16.0"));
+                LoaderProfile.FABRIC.launcherCoordinate("0.16.0", "26.1"));
         assertEquals("fabric.mod.json", LoaderProfile.FABRIC.modManifestPath());
         assertEquals("-Dfabric.development=true", LoaderProfile.FABRIC.developmentJvmArg());
     }
@@ -41,8 +41,10 @@ class LoaderProfileTest {
         assertEquals("neoforge", LoaderProfile.NEOFORGE.id());
         assertEquals("NeoForged", LoaderProfile.NEOFORGE.repoName());
         assertEquals("https://maven.neoforged.net/releases/", LoaderProfile.NEOFORGE.repoUrl());
+        // NeoForge's version string already encodes the MC version,
+        // so loader_version goes into the coord verbatim.
         assertEquals("net.neoforged:neoforge:21.0.0",
-                LoaderProfile.NEOFORGE.launcherCoordinate("21.0.0"));
+                LoaderProfile.NEOFORGE.launcherCoordinate("21.0.0", "26.1"));
         assertEquals("META-INF/neoforge.mods.toml", LoaderProfile.NEOFORGE.modManifestPath());
     }
 
@@ -51,8 +53,11 @@ class LoaderProfileTest {
         assertEquals("forge", LoaderProfile.FORGE.id());
         assertEquals("MinecraftForge", LoaderProfile.FORGE.repoName());
         assertEquals("https://maven.minecraftforge.net/", LoaderProfile.FORGE.repoUrl());
-        assertEquals("net.minecraftforge:forge:50.0.0",
-                LoaderProfile.FORGE.launcherCoordinate("50.0.0"));
+        // Forge's maven coord uses the {mc}-{forge} convention, so the
+        // rendered coord prefixes the configured minecraft_version onto
+        // the consumer's loader_version (e.g. 26.1-62.0.9).
+        assertEquals("net.minecraftforge:forge:26.1-62.0.9",
+                LoaderProfile.FORGE.launcherCoordinate("62.0.9", "26.1"));
         assertEquals("META-INF/mods.toml", LoaderProfile.FORGE.modManifestPath());
     }
 
@@ -62,8 +67,18 @@ class LoaderProfileTest {
         assertEquals("QuiltMC", LoaderProfile.QUILT.repoName());
         assertEquals("https://maven.quiltmc.org/repository/release/", LoaderProfile.QUILT.repoUrl());
         assertEquals("org.quiltmc:quilt-loader:0.27.0",
-                LoaderProfile.QUILT.launcherCoordinate("0.27.0"));
+                LoaderProfile.QUILT.launcherCoordinate("0.27.0", "26.1"));
         assertEquals("quilt.mod.json", LoaderProfile.QUILT.modManifestPath());
+    }
+
+    @Test
+    void onlyForgePrefixesVersionWithMinecraftVersion() {
+        // Behavior flag exposed for callers that render the coord
+        // themselves (none today, but the contract is a one-line rule).
+        assertTrue(LoaderProfile.FORGE.prefixVersionWithMinecraftVersion());
+        assertFalse(LoaderProfile.FABRIC.prefixVersionWithMinecraftVersion());
+        assertFalse(LoaderProfile.NEOFORGE.prefixVersionWithMinecraftVersion());
+        assertFalse(LoaderProfile.QUILT.prefixVersionWithMinecraftVersion());
     }
 
     @Test
