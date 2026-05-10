@@ -37,7 +37,6 @@ class AllayDslFunctionalTest {
                         // Library identity is set via the `library_id` property
                         // (see writeGradleProperties below) — not the DSL.
                         version = "1.0.0"
-                        local = true
                         perLoader = false
                         modules.set(setOf("core", "gui"))
                         moduleDependencies.set(mapOf(

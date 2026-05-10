@@ -16,10 +16,25 @@ plugins {
 // existing configuration). For now, the legacy `modules`/`moduleDependencies`
 // fields still populate the configuration; A5 in the redesign will retire
 // them in favor of standard Gradle dep declarations.
+
+// Repository selection for the library is the consumer's responsibility —
+// Allay does not pin a repo for trove. This example resolves trove from
+// Maven Local with an exclusiveContent filter that (a) restricts
+// mavenLocal to me.roundaround:trove-* (so it doesn't shadow other
+// deps), and (b) prevents other repos from serving those coords (so the
+// locally-published version always wins over any cached / remote copy).
+// Same shape Allay's retired `library.local = true` flag used to
+// register internally.
+repositories {
+    exclusiveContent {
+        forRepository { mavenLocal() }
+        filter { includeModuleByRegex("me\\.roundaround", "trove(-.+)?") }
+    }
+}
+
 allay {
     library {
         version.set("5.0.0")
-        local.set(true)
         perLoader.set(true)
         modules.set(setOf("config-gui", "network"))
         // SPEC §3.4 dep graph — declared as data so Allay closes the

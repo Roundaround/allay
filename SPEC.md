@@ -293,7 +293,6 @@ allay {
   library {
     version = "x.y.z"                    // BOM version: pins {group}:{libId}-bom:{version}+{minecraft_version}
                                          // as a platform on {libId}Bundle, so module deps below stay version-less
-    local = true                         // optional: pin {group}:{libId}-* to mavenLocal() via exclusive content filter
     perLoader = false                    // default; set true for per-loader artifact axes (rewrites
                                          //   {group}:{libId}-{module} → {group}:{libId}-{loader}-{module}
                                          //   on {libId}Bundle via dependency substitution)
@@ -386,9 +385,6 @@ DSL knobs:
   `dependencies { }` don't need to spell out a version. Versions ending in
   `-SNAPSHOT` are treated as snapshots when forming the BOM coord. Required
   whenever bundling is active (i.e. whenever `library_id` is set).
-- `local` — when `true`, Maven Local is consulted exclusively for
-  `{libGroup}:{libId}-*` (via an *exclusive content filter* on `{libId}Bundle`'s
-  resolution chain so other dependencies don't leak in). Default `false`.
 - `perLoader` — when `true`, Allay registers a *dependency substitution* rule
   on `{libId}Bundle` rewriting `{libGroup}:{libId}-{module}` →
   `{libGroup}:{libId}-{loader}-{module}` at resolution time. Consumers can
@@ -397,6 +393,27 @@ DSL knobs:
   the active loader's variant is selected automatically. Default `false` — for
   libraries that ship a single-axis layout (`{libId}-{module}`, e.g.
   `roundalib-core`).
+
+Repository selection for the library is the consumer's responsibility — same
+as any other Gradle dependency. Allay no longer offers a `local` flag for
+pinning the library to Maven Local. A consumer iterating against a locally-
+published library writes the standard Gradle `exclusiveContent` block:
+
+```kotlin
+repositories {
+  exclusiveContent {
+    forRepository { mavenLocal() }
+    filter { includeModuleByRegex("me\\.roundaround", "trove(-.+)?") }
+  }
+}
+```
+
+This pins `me.roundaround:trove-*` to mavenLocal (so the local copy always
+wins over any cached or remote one) without letting mavenLocal shadow
+unrelated deps. The retired `library.local = true` flag registered the same
+shape internally. Keeping the carve-out at the consumer level keeps Allay
+out of the repository-resolution layer entirely — it's never going to know
+better than the consumer where the library lives.
 
 The library identity derived from `library_id` is the single source of truth
 for every name the bundling pipeline emits:
@@ -642,16 +659,19 @@ When `library_id` is set for a *consumer* project:
    `transitive = true`, `canBeConsumed = false`, `canBeResolved = true`. The
    sources-classifier sibling `{libId}BundleSources` is registered alongside it for
    IDE source-attach but is **not** added to any source set. After-evaluate, Allay
-   adds three things to `{libId}Bundle`:
+   adds two things to `{libId}Bundle`:
    - A `platform({libGroup}:{libId}-bom:{version}+{minecraftVersion})` dependency,
      so per-module deps the consumer declares without versions resolve through the
      BOM's `<dependencyManagement>`.
    - A *dependency-substitution* rule (when `library.perLoader = true`) rewriting
      `{libGroup}:{libId}-{module}` → `{libGroup}:{libId}-{loader}-{module}` at
      resolution time, so consumer-side coords stay loader-portable.
-   - An *exclusive content filter* (when `library.local = true`) pinning resolution
-     of `{libGroup}:{libId}-*` to `mavenLocal()` so SNAPSHOT/local-dev iteration
-     works without polluting other dependencies' resolution paths.
+
+   Where the library actually resolves from — Maven Central, the Roundaround Maven,
+   `mavenLocal()`, a self-hosted internal mirror — is the consumer's call, made via
+   the standard `repositories { … }` block. Allay does not pin a repository for the
+   library: it's just a Gradle dep on a Gradle configuration, and the same
+   resolution chain serves it as any other dep.
 
    The consumer's per-module deps live in the standard `dependencies { troveBundle(...) }`
    block. Transitive resolution closes over the library's own inter-module graph from
@@ -659,7 +679,7 @@ When `library_id` is set for a *consumer* project:
    shared-mixin deps stay out of that closure because the library declares them via
    `compileOnly(...)` and they're absent from the POM. The consumer's own copy of
    the game, the loader, and any higher-level dependencies still reaches the project
-   through Allay's standard configurations.
+   through Allay's standard configurators.
 
 2. **Build-time consumer info injection.** The plugin generates a contract class in a
    sub-package of the library's public namespace (`{libPackagePrefix}.gen.BundleInfo`)

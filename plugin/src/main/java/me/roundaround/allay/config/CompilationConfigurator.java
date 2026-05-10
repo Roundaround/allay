@@ -26,11 +26,12 @@ import java.util.List;
  * always-on dependencies, and (in {@code afterEvaluate}) repositories and
  * the conditional dependency set (SPEC §5.1, §5.2, §5.3).
  *
- * <p>The afterEvaluate split exists because {@link LibraryExtension#getLocal()}
- * is set from the {@code allay { library { ... } }} DSL block, which only
- * runs after the plugin has been applied. Repositories that need to know
- * "should Maven Local be consulted for the library?" therefore can't be
- * registered until evaluation finishes. SPEC §5.2 is explicit about this.
+ * <p>The afterEvaluate split exists for the optional add-on dependency
+ * registration (Fabric API, ModMenu, DevLogin, QSL, the per-loader JUnit
+ * harness) — those are gated on {@code allay { … }} DSL state that only
+ * exists after the build script body runs. Repository registration also
+ * happens in afterEvaluate so the optional Maven Local carve-out for
+ * the plugin itself sees the final property values. SPEC §5.2.
  */
 public final class CompilationConfigurator implements Configurator {
 
@@ -157,47 +158,30 @@ public final class CompilationConfigurator implements Configurator {
     }
 
     /**
-     * Add Maven Local with an exclusive content filter restricted to (a) the
-     * library's modules when {@code library.local=true}, and (b) the plugin
-     * itself + its marker when {@code allay_plugin_maven_local=true}. The
-     * exclusivity is critical: an unrestricted Maven Local would shadow
-     * every transitive dependency and break reproducibility (SPEC §5.2).
+     * Add Maven Local with an exclusive content filter restricted to
+     * Allay's own artifact + plugin marker when
+     * {@code allay_plugin_maven_local=true}. The exclusivity is critical:
+     * an unrestricted Maven Local would shadow every transitive dependency
+     * and break reproducibility (SPEC §5.2).
+     *
+     * <p>The bundled library is NOT carved into this filter — repository
+     * selection for the library lives in the consumer's own
+     * {@code repositories { … }} block (SPEC §4.1, §5.4). Allay used to
+     * pin {@code mavenLocal()} for the library via a {@code library.local}
+     * flag; that flag was retired once the library became an ordinary
+     * Gradle dep on the {@code {libId}Bundle} configuration, since the
+     * consumer now manages its own repository chain the same way they do
+     * for any other dep.
      */
     private void addOptionalMavenLocal(Project project, AllayExtension extension) {
-        LibraryExtension library = extension.getLibrary();
-        String libraryId = properties.libraryId.getOrNull();
-        LibraryIdentity libIdentity = (libraryId == null || libraryId.isBlank())
-                ? null : LibraryIdentity.parse(libraryId);
-        boolean useForLib = libIdentity != null
-                && library.isActive(libraryId)
-                && library.getLocal().getOrElse(false);
-        boolean useForPlugin = properties.allayPluginMavenLocal.get();
-
-        if (!useForLib && !useForPlugin) {
+        if (!properties.allayPluginMavenLocal.get()) {
             return;
         }
-
-        // Library identity is parameterized via the library_id property —
-        // group can differ from Constants.GROUP if the library publishes
-        // under a different prefix. resolvedArtifactIds folds in the
-        // perLoader axis (the active loader id) and the transitive
-        // module-dependency expansion.
-        List<String> libraryArtifactIds = useForLib
-                ? library.resolvedArtifactIds(libIdentity, activeLoader.id())
-                : List.of();
-
         project.getRepositories().exclusiveContent(def -> {
             def.forRepository(project.getRepositories()::mavenLocal);
             def.filter(content -> {
-                if (libIdentity != null) {
-                    for (String id : libraryArtifactIds) {
-                        content.includeModule(libIdentity.group(), id);
-                    }
-                }
-                if (useForPlugin) {
-                    content.includeModule(Constants.GROUP, Constants.ARTIFACT);
-                    content.includeGroup(Constants.PLUGIN_MARKER_GROUP);
-                }
+                content.includeModule(Constants.GROUP, Constants.ARTIFACT);
+                content.includeGroup(Constants.PLUGIN_MARKER_GROUP);
             });
         });
     }

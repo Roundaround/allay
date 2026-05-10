@@ -27,11 +27,14 @@ import java.util.stream.Collectors;
  *
  * <p>This block carries the Allay-side knobs that ARE expressible
  * post-apply: {@code version} (which Allay turns into a BOM platform
- * dep on {@code {libId}Bundle}), {@code local} (exclusive Maven Local
- * content filter for {@code {libGroup}:{libId}-*}), and {@code perLoader}
- * (a dependency-substitution rule that rewrites
+ * dep on {@code {libId}Bundle}) and {@code perLoader} (a dependency-
+ * substitution rule that rewrites
  * {@code {libGroup}:{libId}-{module}} → {@code {libGroup}:{libId}-{loader}-{module}}
  * at resolution time so consumer-declared deps stay loader-portable).
+ * Where the library actually resolves from — Maven Central, Maven Local,
+ * a private mirror — is the consumer's call via the standard
+ * {@code repositories { … }} block; Allay does not pin a repo for
+ * the library.
  *
  * <p>Module deps are declared by the consumer directly on the
  * {@code {libId}Bundle} configuration in the standard
@@ -45,7 +48,6 @@ public abstract class LibraryExtension {
 
     @Inject
     public LibraryExtension() {
-        getLocal().convention(false);
         getPerLoader().convention(false);
         getModuleDependencies().convention(Map.of());
     }
@@ -58,13 +60,6 @@ public abstract class LibraryExtension {
      * {@code -SNAPSHOT} is treated as a snapshot.
      */
     public abstract Property<String> getVersion();
-
-    /**
-     * When {@code true}, Maven Local is consulted exclusively for
-     * {@code {libGroup}:{libId}-*} (via an exclusive content filter so
-     * other dependencies don't leak in). Default {@code false}.
-     */
-    public abstract Property<Boolean> getLocal();
 
     /**
      * When {@code true}, Allay registers a dependency-substitution rule

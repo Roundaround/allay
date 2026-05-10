@@ -28,7 +28,6 @@ class LibraryExtensionTest {
     @Test
     void defaultsAreInactiveSettings() {
         LibraryExtension ext = newExtension();
-        assertEquals(false, ext.getLocal().get());
         assertEquals(false, ext.getPerLoader().get());
         assertEquals(Map.of(), ext.getModuleDependencies().get());
     }
