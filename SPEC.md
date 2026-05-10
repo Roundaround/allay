@@ -265,6 +265,7 @@ This split lets multi-subproject library layouts (e.g. one Allay subproject per 
 | `dev_login_version` | *(unset)* | When set AND `loader=fabric|quilt`, DevLogin is added as an `implementation` dependency and a parallel `clientWithDevLogin` run config is added. Ignored for other loaders. |
 | `init_loader_testing` | `false` | When `true`, the loader's JUnit harness is added as a test dependency, the `test` task is configured for JUnit Platform, and the test working dir is set to `run/`. Loader-specific harness: `net.fabricmc:fabric-loader-junit` for `loader=fabric`; for other loaders the equivalent is TBD when those loaders are wired against real consumers. |
 | `qsl_version` | *(unset)* | (Stretch — only relevant when `loader=quilt`.) When set, the Quilt Standard Library is added as an `implementation` dependency. |
+| `library_id` | *(unset)* | When set (e.g. `"me.roundaround:trove"`), the plugin treats this project as a *consumer* of the named bundled library: it creates a `{libId}Bundle` Gradle configuration at plugin-apply time (so the consumer's `dependencies { … }` block can declare module deps directly on it), threads the parsed identity through every place the bundling pipeline emits a name (relocation source, `BundleInfo` FQN, asset namespace, BOM coord), and applies the §5.4 transformation steps to the resolved files. Identity is in `gradle.properties` (not the DSL) because the `{libId}Bundle` configuration must exist before the build script's `dependencies { … }` block evaluates. The DSL block `library { … }` carries Allay-side options (`version`, `local`, `perLoader`); see §4.1. Unset = no library bundling. |
 | `jetbrains_annotations` | (built-in default) | Override for the JetBrains annotations version on `compileOnly`/`testCompileOnly`. |
 | `allay_plugin_maven_local` | `true` | When `true`, Maven Local is added to the repository chain for the plugin's own group, so locally-published plugin builds are used without a SNAPSHOT promotion. |
 | `allay_plugin_snapshot` | `false` | When `true` *and* `allay_plugin_maven_local` is `false`, the plugin's API jar is resolved at the SNAPSHOT version. |
@@ -283,18 +284,19 @@ explicit "missing credential" message if invoked anyway.
 ## 4. DSL: `allay { }` Extension
 
 ```kotlin
+// gradle.properties (consumer)
+//   library_id=me.roundaround:trove
+
 allay {
   configureForLibrary()                  // see §5.4
 
   library {
-    coordinates = "me.roundaround:roundalib"        // default; override for other libraries
-    version = "x.y.z"
-    local = true
-    perLoader = false                                 // default; set true for per-loader artifact axes
-    modules.set(setOf("core", "gui"))                 // module IDs as strings (suffix appended to libCoordinates)
-    moduleDependencies.set(mapOf(                     // optional: transitive module dep graph
-      "config-gui" to setOf("config", "gui")
-    ))
+    version = "x.y.z"                    // BOM version: pins {group}:{libId}-bom:{version}+{minecraft_version}
+                                         // as a platform on {libId}Bundle, so module deps below stay version-less
+    local = true                         // optional: pin {group}:{libId}-* to mavenLocal() via exclusive content filter
+    perLoader = false                    // default; set true for per-loader artifact axes (rewrites
+                                         //   {group}:{libId}-{module} → {group}:{libId}-{loader}-{module}
+                                         //   on {libId}Bundle via dependency substitution)
   }
 
   constants {
@@ -340,51 +342,75 @@ allay {
     sourcesJar = false                   // upload sources jar alongside binary (default false)
   }
 }
+
+dependencies {
+  // {libId}Bundle is created at plugin-apply when library_id is set.
+  // Module deps are declared directly here as ordinary Maven coords;
+  // transitive deps flow from each module's published POM, and module
+  // versions are pinned by the BOM platform Allay added to the
+  // configuration from library.version. perLoader=true rewrites the
+  // artifactId at resolution time.
+  troveBundle("me.roundaround:trove-config-gui")
+  troveBundle("me.roundaround:trove-network")
+}
 ```
 
 ### 4.1. `library`
 
-Declares a dependency on a bundled shared library. When `version` is non-blank and
-`modules` is non-empty, the plugin treats the project as an active consumer of the
-library: it resolves the binary JAR for each module (and its transitive module-
-dependencies) onto a Shadow-bundled configuration, generates the library's contract
-class into the consumer's source set, and arranges for the library package to be
-relocated into a per-consumer private package at JAR time (see §5.4 and §5.9).
+Allay-side knobs for the bundled-library pipeline. Activation is gated on the
+`library_id` property (§3.2): when the property is unset, the plugin treats the
+project as not consuming a library and the `library { … }` block is inert; when
+the property is set (e.g. `library_id=me.roundaround:trove`) the plugin creates
+the `{libId}Bundle` Gradle configuration eagerly at plugin-apply, threads the
+parsed identity through every place the bundling pipeline emits a name (relocation
+source, generated `BundleInfo` FQN, asset namespace, BOM coord), generates the
+library's contract class into the consumer's source set, and arranges for the
+library package to be relocated into a per-consumer private package at JAR time
+(see §5.4 and §5.9).
 
-- `coordinates` — Maven `group:id` prefix the library publishes under. Default
-  `me.roundaround:roundalib` (preserves the historical RoundaLib behavior). The
-  identity derived from this string is threaded through every place the library
-  surfaces (artifact resolution, generated `BundleInfo` FQN, Shadow relocation,
-  asset path rewrite, bundle configuration name) — see the derivation table below.
-- `version` — library version (without game-version suffix). Versions ending in
-  `-SNAPSHOT` are treated as snapshots when forming dependency strings.
-- `local` — when `true`, Maven Local is consulted exclusively for the library's
-  modules (via an *exclusive content filter* so other dependencies don't leak in).
-- `perLoader` — when `true`, the resolved per-module artifact ID includes a loader
-  segment: `{libId}-{loader}-{moduleId}` (e.g. `trove-fabric-core`). Default
-  `false` — the historical single-axis layout (`{libId}-{moduleId}`, e.g.
-  `roundalib-core`). Use this for libraries that ship one artifact per
-  `(module, loader)` pair.
-- `modules` — `Set<String>` of opt-in module IDs (e.g. `"core"`, `"gui"`).
-  Module IDs are the suffix appended to the library identity to form per-module
-  artifact IDs. Module dependencies expand transitively per `moduleDependencies`.
-  Default is empty (i.e. library is inactive unless the user opts in).
-- `moduleDependencies` — `Map<String, Set<String>>` from module ID to the set of
-  module IDs it depends on. Used by the transitive-expansion walk that produces
-  the final resolved artifact list. Default empty (no inter-module deps).
+The consumer declares per-module deps with ordinary Maven coordinates on the
+`{libId}Bundle` configuration in the standard `dependencies { }` block; Allay
+does not introspect a hand-written module list. Inter-module dependencies are
+not declared here either — they flow from the published POMs the library itself
+ships (which are the source of truth for the library's own internal graph).
+`{libId}Bundle` is created with `transitive = true` so the closure resolves
+naturally; the library is responsible for keeping the wrong things off the POM
+(loader / game / shared-mixin deps via `compileOnly(...)`, inter-module deps
+via `api(...)`).
 
-The library identity derived from `coordinates` is the single source of truth for
-every name the bundling pipeline emits:
+DSL knobs:
+
+- `version` — library version (without game-version suffix). Allay adds
+  `{libGroup}:{libId}-bom:{version}+{minecraftVersion}` as a `platform(...)`
+  dependency on `{libId}Bundle`, so the consumer's per-module deps in
+  `dependencies { }` don't need to spell out a version. Versions ending in
+  `-SNAPSHOT` are treated as snapshots when forming the BOM coord. Required
+  whenever bundling is active (i.e. whenever `library_id` is set).
+- `local` — when `true`, Maven Local is consulted exclusively for
+  `{libGroup}:{libId}-*` (via an *exclusive content filter* on `{libId}Bundle`'s
+  resolution chain so other dependencies don't leak in). Default `false`.
+- `perLoader` — when `true`, Allay registers a *dependency substitution* rule
+  on `{libId}Bundle` rewriting `{libGroup}:{libId}-{module}` →
+  `{libGroup}:{libId}-{loader}-{module}` at resolution time. Consumers can
+  therefore write loader-portable coords like
+  `troveBundle("me.roundaround:trove-config-gui")` in a multi-loader build and
+  the active loader's variant is selected automatically. Default `false` — for
+  libraries that ship a single-axis layout (`{libId}-{module}`, e.g.
+  `roundalib-core`).
+
+The library identity derived from `library_id` is the single source of truth
+for every name the bundling pipeline emits:
 
 | Derived value | Rule |
 |---|---|
-| `libGroup` | Substring before the `:` (e.g. `me.roundaround`) |
+| `libGroup` | Substring before the `:` in `library_id` (e.g. `me.roundaround`) |
 | `libId` | Substring after the `:` (e.g. `roundalib`, `trove`) |
 | `libPackagePrefix` | `{libGroup}.{libId}` (e.g. `me.roundaround.trove`) |
 | `bundleConfigurationName` | `{libId}Bundle` (e.g. `troveBundle`) |
+| `bomCoordinate` | `{libGroup}:{libId}-bom:{version}+{minecraftVersion}` |
 | `bundleInfoClass` | `{libPackagePrefix}.gen.BundleInfo` |
 | `assetNamespace` | `{libId}` → produces `assets/{libId}/` paths |
-| `moduleArtifactId(module)` | `{libId}-{module}`, or `{libId}-{loader}-{module}` when `perLoader=true` |
+| `moduleArtifactId(module)` | `{libId}-{module}`, or rewritten to `{libId}-{loader}-{module}` by the dependency-substitution rule when `perLoader=true` |
 
 ### 4.2. `constants`
 
@@ -589,17 +615,51 @@ resources, mixin configs, and lang files are pulled in directly from Maven, *not
 extracted into the consumer's source set. All transformations needed to give the consumer
 mod a private, conflict-free copy of the library happen at JAR-assembly time.
 
-When `library` is active for a *consumer* project:
+The boundary between Allay's responsibilities and the library's is sharp:
 
-1. **Resolution.** For each requested module (transitively expanded via the
-   `moduleDependencies` map), the plugin resolves the binary JAR on a dedicated
-   `{libId}Bundle` configuration (e.g. `roundalibBundle`, `troveBundle`). The
-   per-module artifact coordinate is `{libGroup}:{libId}-{module}` (or
-   `{libGroup}:{libId}-{loader}-{module}` when `perLoader=true`). The sources
-   JAR is resolved separately on a configuration suitable for IDE attach, but is
-   **not** added to any source set. Resolution is non-transitive past the library's
-   own module graph — the consumer mod brings its own copy of the game, the loader,
-   and any higher-level dependencies via the standard configurations.
+- **The library** publishes its module graph in the standard Gradle way — inter-module
+  deps via `api(...)` so they appear as compile-scope dependencies in each module's POM
+  and Gradle resolves the closure transitively for any consumer; loader / game /
+  shared-mixin deps via `compileOnly(...)` so they DO NOT appear in the published POM
+  and don't bleed into the consumer's bundle resolution. Each release also publishes a
+  `{libGroup}:{libId}-bom:{version}+{minecraftVersion}` artifact whose
+  `<dependencyManagement>` pins every `(loader, module)` pair at the same version, so
+  consumers don't need to repeat the version per dep.
+- **Allay** creates the `{libId}Bundle` Gradle configuration eagerly at plugin-apply
+  (gated on the `library_id` property — see §3.2) so the consumer can declare module
+  deps directly on it in the standard `dependencies { … }` block, applies the §5.4
+  transformations to whatever JARs Gradle resolves on that configuration, and threads
+  the parsed identity through every name the bundling pipeline emits.
+- **The consumer** sets `library_id` in `gradle.properties`, sets `library.version` in
+  the `allay { }` DSL (which Allay turns into a BOM platform on `{libId}Bundle`), and
+  declares per-module deps as ordinary Maven coords on `{libId}Bundle`. The consumer
+  never restates the library's internal module graph — that lives in the published POMs.
+
+When `library_id` is set for a *consumer* project:
+
+1. **Configuration registration.** At plugin-apply time the plugin creates the
+   `{libId}Bundle` Gradle configuration (e.g. `roundalibBundle`, `troveBundle`),
+   `transitive = true`, `canBeConsumed = false`, `canBeResolved = true`. The
+   sources-classifier sibling `{libId}BundleSources` is registered alongside it for
+   IDE source-attach but is **not** added to any source set. After-evaluate, Allay
+   adds three things to `{libId}Bundle`:
+   - A `platform({libGroup}:{libId}-bom:{version}+{minecraftVersion})` dependency,
+     so per-module deps the consumer declares without versions resolve through the
+     BOM's `<dependencyManagement>`.
+   - A *dependency-substitution* rule (when `library.perLoader = true`) rewriting
+     `{libGroup}:{libId}-{module}` → `{libGroup}:{libId}-{loader}-{module}` at
+     resolution time, so consumer-side coords stay loader-portable.
+   - An *exclusive content filter* (when `library.local = true`) pinning resolution
+     of `{libGroup}:{libId}-*` to `mavenLocal()` so SNAPSHOT/local-dev iteration
+     works without polluting other dependencies' resolution paths.
+
+   The consumer's per-module deps live in the standard `dependencies { troveBundle(...) }`
+   block. Transitive resolution closes over the library's own inter-module graph from
+   the published POMs (the library's `api(...)` declarations); loader / game /
+   shared-mixin deps stay out of that closure because the library declares them via
+   `compileOnly(...)` and they're absent from the POM. The consumer's own copy of
+   the game, the loader, and any higher-level dependencies still reaches the project
+   through Allay's standard configurations.
 
 2. **Build-time consumer info injection.** The plugin generates a contract class in a
    sub-package of the library's public namespace (`{libPackagePrefix}.gen.BundleInfo`)
