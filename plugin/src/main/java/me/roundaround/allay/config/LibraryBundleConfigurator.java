@@ -11,6 +11,8 @@ import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ConfigurationContainer;
+import org.gradle.api.artifacts.component.ComponentSelector;
+import org.gradle.api.artifacts.component.ModuleComponentSelector;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.plugins.JavaPluginExtension;
@@ -29,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -151,6 +154,7 @@ public final class LibraryBundleConfigurator implements Configurator {
             }
 
             addBomPlatformDep(p, library, identity);
+            registerPerLoaderSubstitution(p, library, identity, activeLoader.id());
             populateBundleConfigurations(p, library, identity);
             wireBundleInfoIntoSourceSet(p, generateBundleInfo);
             wireShadowJarOutputIntoAssemble(p);
@@ -243,6 +247,101 @@ public final class LibraryBundleConfigurator implements Configurator {
                             + ":" + identity.id() + ") for IDE attach. "
                             + "NEVER added to a source set.");
         });
+    }
+
+    /**
+     * Loader-id segments that, when seen at the front of a library
+     * module's name suffix, mean the dep is already loader-specific —
+     * the {@link #registerPerLoaderSubstitution} rule must skip those
+     * to stay idempotent. Mirrors the four loader IDs in
+     * {@link LoaderProfile}; spelling them out here rather than reading
+     * from the enum keeps this resolver self-contained and avoids a
+     * circular dependency on the loader profile when this method is
+     * unit-tested.
+     */
+    private static final Set<String> LOADER_SEGMENT_PREFIXES =
+            Set.of("fabric-", "neoforge-", "forge-", "quilt-");
+
+    /**
+     * Compute the per-loader-substitution rewrite for a single requested
+     * dep. Returns the post-rewrite module name, or {@code null} when
+     * no rewrite applies. Pure function, unit-tested.
+     *
+     * <p>Rule: rewrite {@code {libGroup}:{libId}-{tail}} →
+     * {@code {libGroup}:{libId}-{loaderId}-{tail}} when:
+     * <ul>
+     *   <li>the requested group equals {@code libGroup},</li>
+     *   <li>the requested module starts with {@code {libId}-},</li>
+     *   <li>the requested module is not {@code {libId}-bom} (the BOM
+     *       is loader-agnostic), and</li>
+     *   <li>the tail does not already start with a known loader segment
+     *       (idempotent on already-prefixed coords).</li>
+     * </ul>
+     * Returns {@code null} otherwise.
+     */
+    static String computePerLoaderRewrite(
+            String requestedGroup, String requestedModule,
+            String libGroup, String libId, String loaderId) {
+        if (!libGroup.equals(requestedGroup)) {
+            return null;
+        }
+        String prefix = libId + "-";
+        if (!requestedModule.startsWith(prefix)) {
+            return null;
+        }
+        String tail = requestedModule.substring(prefix.length());
+        if (tail.equals("bom")) {
+            return null;
+        }
+        for (String knownLoader : LOADER_SEGMENT_PREFIXES) {
+            if (tail.startsWith(knownLoader)) {
+                return null;
+            }
+        }
+        return libId + "-" + loaderId + "-" + tail;
+    }
+
+    /**
+     * Register a dependency-substitution rule on {@code {libId}Bundle}
+     * (SPEC §4.1) that rewrites consumer-declared module deps to the
+     * active loader's variant when {@code library.perLoader = true}.
+     * Lets consumers in a multi-loader build write loader-portable coords
+     * like {@code troveBundle("me.roundaround:trove-config-gui")} and
+     * have the right artifact resolved automatically.
+     *
+     * <p>The legacy {@code modules.set(...)} path
+     * ({@link #populateBundleConfigurations}) still uses
+     * {@code LibraryIdentity.moduleArtifactId} to pre-prefix coords when
+     * {@code perLoader} is set; since that already produces a fully-
+     * prefixed name, the substitution rule's idempotence guard skips it.
+     * After A5 retires the legacy path, the substitution becomes the
+     * single source of truth for loader-axis selection.
+     */
+    private static void registerPerLoaderSubstitution(
+            Project project, LibraryExtension library, LibraryIdentity identity, String loaderId) {
+        if (!library.getPerLoader().getOrElse(false)) {
+            return;
+        }
+        String libGroup = identity.group();
+        String libId = identity.id();
+        String bundleName = identity.bundleConfigurationName();
+        project.getConfigurations().named(bundleName, config ->
+                config.getResolutionStrategy().getDependencySubstitution().all(sub -> {
+                    ComponentSelector requested = sub.getRequested();
+                    if (!(requested instanceof ModuleComponentSelector ms)) {
+                        return;
+                    }
+                    String newModule = computePerLoaderRewrite(
+                            ms.getGroup(), ms.getModule(), libGroup, libId, loaderId);
+                    if (newModule == null) {
+                        return;
+                    }
+                    String newCoord = ms.getVersion() == null || ms.getVersion().isEmpty()
+                            ? libGroup + ":" + newModule
+                            : libGroup + ":" + newModule + ":" + ms.getVersion();
+                    sub.useTarget(newCoord,
+                            "Allay perLoader: rewrite to active loader '" + loaderId + "'");
+                }));
     }
 
     /**

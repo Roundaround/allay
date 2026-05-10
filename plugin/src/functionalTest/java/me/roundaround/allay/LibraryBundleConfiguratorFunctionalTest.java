@@ -215,6 +215,92 @@ class LibraryBundleConfiguratorFunctionalTest {
     }
 
     @Test
+    void perLoaderSubstitutionRewritesUnPrefixedConsumerDepToActiveLoaderForm() throws IOException {
+        // Set up a fixture maven repo containing ONLY the loader-prefixed
+        // artifact (trove-fabric-core). The legacy modules.set(...) path
+        // pre-prefixes its coord, so it resolves fine. The interesting
+        // dep is the unprefixed consumer-declared one below — without
+        // Allay's perLoader substitution rule, `me.roundaround:trove-core`
+        // wouldn't resolve (the fixture repo has no such artifact).
+        File libDir = new File(projectDir,
+                "fixture-repo/me/roundaround/trove-fabric-core/5.0.0+26.1");
+        libDir.mkdirs();
+        File libJar = new File(libDir, "trove-fabric-core-5.0.0+26.1.jar");
+        try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
+             var jos = new java.util.jar.JarOutputStream(os)) {
+            putEntry(jos, "me/roundaround/trove/core/Marker.class",
+                    synthesizeEmptyClass("me/roundaround/trove/core/Marker"));
+        }
+        write(new File(libDir, "trove-fabric-core-5.0.0+26.1.pom"),
+                stubPom("trove-fabric-core", "5.0.0+26.1", "jar"));
+
+        // BOM stub — A2's platform() dep resolves against this.
+        File bomDir = new File(projectDir,
+                "fixture-repo/me/roundaround/trove-bom/5.0.0+26.1");
+        bomDir.mkdirs();
+        write(new File(bomDir, "trove-bom-5.0.0+26.1.pom"),
+                stubBomPom("trove", "5.0.0+26.1"));
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-perloader-substitution-test\"\n");
+        // Build script: opt into library bundling via the legacy path
+        // (modules=core + perLoader=true → legacy adds trove-fabric-core
+        // pre-prefixed). Then ALSO add a consumer-declared troveBundle
+        // dep using the unprefixed form. The substitution rule rewrites
+        // it to trove-fabric-core at resolution time — both deps collide
+        // on the same artifact and the fixture repo serves it.
+        write(new File(projectDir, "build.gradle.kts"), """
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                repositories {
+                    maven {
+                        name = "fixture"
+                        url = uri(file("fixture-repo"))
+                    }
+                }
+
+                @Suppress("DEPRECATION")
+                allay {
+                    library {
+                        version.set("5.0.0")
+                        perLoader.set(true)
+                        modules.set(setOf("core"))
+                    }
+                }
+
+                dependencies {
+                    // Loader-portable form. Allay's perLoader substitution
+                    // rule rewrites this to me.roundaround:trove-fabric-core
+                    // at resolution time.
+                    "troveBundle"("me.roundaround:trove-core:5.0.0+26.1")
+                }
+
+                tasks.register("printResolvedFiles") {
+                    val bundle = configurations.named("troveBundle").get()
+                    doLast {
+                        bundle.files.forEach { println("RESOLVED: " + it.name) }
+                    }
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                library_id=me.roundaround:trove
+                """);
+
+        String out = run("printResolvedFiles").getOutput();
+        assertTrue(out.contains("RESOLVED: trove-fabric-core-5.0.0+26.1.jar"),
+                "Substitution rule rewrote trove-core → trove-fabric-core at resolution: " + out);
+        assertFalse(out.contains("RESOLVED: trove-core-5.0.0+26.1.jar"),
+                "Unprefixed form does not appear post-substitution: " + out);
+    }
+
+    @Test
     void perLoaderFlagInsertsLoaderSegmentInArtifactIds() throws IOException {
         writeBuild("""
                 allay {
