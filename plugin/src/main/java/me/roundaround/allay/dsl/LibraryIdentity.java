@@ -69,24 +69,4 @@ public record LibraryIdentity(String group, String id) {
         }
         return group + ":" + id + "-bom:" + version + "+" + minecraftVersion;
     }
-
-    /**
-     * Per-module Maven artifact id — appended to {@link #group()} to form
-     * the resolved coordinate. {@code perLoader=true} inserts a loader
-     * segment for libraries with a per-loader axis (e.g. Trove's
-     * {@code trove-fabric-core}, {@code trove-neoforge-core}).
-     */
-    public String moduleArtifactId(String moduleId, String loaderId, boolean perLoader) {
-        if (moduleId == null || moduleId.isBlank()) {
-            throw new IllegalArgumentException("Module id must be non-blank");
-        }
-        if (perLoader) {
-            if (loaderId == null || loaderId.isBlank()) {
-                throw new IllegalArgumentException(
-                        "loaderId must be non-blank when perLoader=true");
-            }
-            return id + "-" + loaderId + "-" + moduleId;
-        }
-        return id + "-" + moduleId;
-    }
 }

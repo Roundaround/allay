@@ -93,7 +93,6 @@ class CleanupConfiguratorFunctionalTest {
                 allay {
                     library {
                         version.set("1.0.0")
-                        modules.set(setOf("core"))
                     }
                 }
                 tasks.register("printTargets") {

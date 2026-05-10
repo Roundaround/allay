@@ -4,8 +4,6 @@ import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayVersion;
 import me.roundaround.allay.Constants;
 import me.roundaround.allay.dsl.AllayExtension;
-import me.roundaround.allay.dsl.LibraryExtension;
-import me.roundaround.allay.dsl.LibraryIdentity;
 import me.roundaround.allay.properties.FabricInstallerLibrariesValueSource;
 import me.roundaround.allay.properties.LoaderUserdevLibrariesValueSource;
 import me.roundaround.allay.runs.LoaderProfile;

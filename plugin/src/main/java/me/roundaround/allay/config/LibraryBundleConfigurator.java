@@ -14,7 +14,6 @@ import org.gradle.api.artifacts.ConfigurationContainer;
 import org.gradle.api.artifacts.component.ComponentSelector;
 import org.gradle.api.artifacts.component.ModuleComponentSelector;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
-import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskProvider;
@@ -155,7 +154,6 @@ public final class LibraryBundleConfigurator implements Configurator {
 
             addBomPlatformDep(p, library, identity);
             registerPerLoaderSubstitution(p, library, identity, activeLoader.id());
-            populateBundleConfigurations(p, library, identity);
             wireBundleInfoIntoSourceSet(p, generateBundleInfo);
             wireShadowJarOutputIntoAssemble(p);
         });
@@ -213,10 +211,10 @@ public final class LibraryBundleConfigurator implements Configurator {
      * property-derived identity. Runs at plugin-apply time so the
      * consumer's {@code dependencies { fooBundle(...) }} block in the
      * build script body has a configuration to resolve against. The
-     * configurations start empty; population happens later — either via
-     * the legacy {@link #populateBundleConfigurations} flow (in
-     * afterEvaluate when {@code library.isActive}) or via consumer
-     * dep declarations.
+     * configurations start empty; population comes entirely from the
+     * consumer's dep declarations on those configurations, with the
+     * library's inter-module graph closed transitively through the
+     * published POMs (SPEC §5.4, Trove SPEC §3.4).
      */
     private static void registerBundleConfigurations(Project project, LibraryIdentity identity) {
         ConfigurationContainer configurations = project.getConfigurations();
@@ -229,8 +227,16 @@ public final class LibraryBundleConfigurator implements Configurator {
         // configuration). The role-based dependencyScope+resolvable pair
         // would be cleaner long-term but the consumer DSL ergonomics —
         // adding deps to a single named config — match this form.
+        //
+        // transitive = true so consumer-declared single-module deps close
+        // over the library's own inter-module graph (api() declarations
+        // in each module's POM). Library POMs MUST keep loader / game /
+        // shared-mixin deps on compileOnly so they stay out of the POM —
+        // see Allay SPEC §5.4 and Trove SPEC §3.4 for the load-bearing
+        // rules. A6 (the library-mode compileOnly scope fix) enforces
+        // this from Allay's side when the library is built with Allay.
         configurations.create(bundleName, c -> {
-            c.setTransitive(false);
+            c.setTransitive(true);
             c.setCanBeConsumed(false);
             c.setCanBeResolved(true);
             c.setDescription(
@@ -238,6 +244,8 @@ public final class LibraryBundleConfigurator implements Configurator {
                             + ":" + identity.id() + ") that the Shadow JAR consumes.");
         });
 
+        // Sources sibling stays non-transitive — IDE source attach wants
+        // the requested artifacts' sources, not the whole closure.
         configurations.create(sourcesName, c -> {
             c.setTransitive(false);
             c.setCanBeConsumed(false);
@@ -309,13 +317,10 @@ public final class LibraryBundleConfigurator implements Configurator {
      * like {@code troveBundle("me.roundaround:trove-config-gui")} and
      * have the right artifact resolved automatically.
      *
-     * <p>The legacy {@code modules.set(...)} path
-     * ({@link #populateBundleConfigurations}) still uses
-     * {@code LibraryIdentity.moduleArtifactId} to pre-prefix coords when
-     * {@code perLoader} is set; since that already produces a fully-
-     * prefixed name, the substitution rule's idempotence guard skips it.
-     * After A5 retires the legacy path, the substitution becomes the
-     * single source of truth for loader-axis selection.
+     * <p>The substitution rule is the single source of truth for loader-
+     * axis selection. The skip rules in {@link #computePerLoaderRewrite}
+     * (BOM artifact, already-prefixed coords, foreign groups) keep the
+     * rewrite idempotent and confined to the library's own modules.
      */
     private static void registerPerLoaderSubstitution(
             Project project, LibraryExtension library, LibraryIdentity identity, String loaderId) {
@@ -362,44 +367,6 @@ public final class LibraryBundleConfigurator implements Configurator {
         DependencyHandler dependencies = project.getDependencies();
         String bomCoord = identity.bomCoordinate(version, properties.minecraftVersion.get());
         dependencies.add(identity.bundleConfigurationName(), dependencies.platform(bomCoord));
-    }
-
-    /**
-     * Legacy population step: when {@code library.modules} is non-empty,
-     * resolve the per-module artifact IDs and add them to the already-
-     * created {@code {libId}Bundle} / {@code Sources} configurations,
-     * plus the consumer's {@code compileOnly} so source code can compile
-     * against the un-relocated library types. Will be removed once
-     * consumers have migrated to declaring deps in
-     * {@code dependencies { fooBundle(...) }} directly.
-     */
-    private void populateBundleConfigurations(
-            Project project, LibraryExtension library, LibraryIdentity identity) {
-        DependencyHandler dependencies = project.getDependencies();
-        String bundleName = identity.bundleConfigurationName();
-        String sourcesName = bundleName + "Sources";
-
-        String fullVersion = library.fullVersion(properties.minecraftVersion.get());
-        List<String> artifactIds = library.resolvedArtifactIds(identity, activeLoader.id());
-
-        for (String artifactId : artifactIds) {
-            String coord = identity.group() + ":" + artifactId + ":" + fullVersion;
-            dependencies.add(bundleName, coord);
-            // Sources sibling — same coord with :sources classifier appended
-            // via the single-string colon form.
-            dependencies.add(sourcesName, coord + ":sources");
-            // The bundle config feeds Shadow at JAR-assembly time, but the
-            // consumer's source set also needs to compile against the
-            // un-relocated library types — `import me.roundaround.trove.*`
-            // resolves to the published library JAR's classes here, then
-            // Shadow rewrites those references to the per-consumer namespace
-            // in the bundled output. compileOnly (not implementation) so the
-            // un-relocated copy never reaches runtimeClasspath: at runtime
-            // the relocated classes inside shadowJar are the only copy on
-            // the loader's classpath, satisfying the SPEC §6.5 coexistence
-            // contract.
-            dependencies.add(JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME, coord);
-        }
     }
 
     private static void wireBundleInfoIntoSourceSet(

@@ -38,10 +38,6 @@ class AllayDslFunctionalTest {
                         // (see writeGradleProperties below) — not the DSL.
                         version = "1.0.0"
                         perLoader = false
-                        modules.set(setOf("core", "gui"))
-                        moduleDependencies.set(mapOf(
-                            "config-gui" to setOf("config", "gui")
-                        ))
                     }
 
                     constants {

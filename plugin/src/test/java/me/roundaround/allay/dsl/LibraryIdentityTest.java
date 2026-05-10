@@ -40,31 +40,6 @@ class LibraryIdentityTest {
     }
 
     @Test
-    void moduleArtifactIdSingleAxisOmitsLoader() {
-        LibraryIdentity id = LibraryIdentity.parse("me.roundaround:roundalib");
-        assertEquals("roundalib-core", id.moduleArtifactId("core", "fabric", false));
-        assertEquals("roundalib-gui", id.moduleArtifactId("gui", "neoforge", false));
-        // loaderId is unused when perLoader=false, so a null loader id is acceptable.
-        assertEquals("roundalib-core", id.moduleArtifactId("core", null, false));
-    }
-
-    @Test
-    void moduleArtifactIdPerLoaderInsertsLoader() {
-        LibraryIdentity id = LibraryIdentity.parse("me.roundaround:trove");
-        assertEquals("trove-fabric-core", id.moduleArtifactId("core", "fabric", true));
-        assertEquals("trove-neoforge-config-gui", id.moduleArtifactId("config-gui", "neoforge", true));
-    }
-
-    @Test
-    void moduleArtifactIdRejectsBadInput() {
-        LibraryIdentity id = LibraryIdentity.parse("me.roundaround:roundalib");
-        assertThrows(IllegalArgumentException.class, () -> id.moduleArtifactId(null, "fabric", false));
-        assertThrows(IllegalArgumentException.class, () -> id.moduleArtifactId("", "fabric", false));
-        assertThrows(IllegalArgumentException.class, () -> id.moduleArtifactId("core", null, true));
-        assertThrows(IllegalArgumentException.class, () -> id.moduleArtifactId("core", "", true));
-    }
-
-    @Test
     void bomCoordinateFollowsLibIdBomNamingAndProjectVersionLayout() {
         LibraryIdentity id = LibraryIdentity.parse("me.roundaround:trove");
         // {libGroup}:{libId}-bom:{version}+{minecraftVersion}, mirroring

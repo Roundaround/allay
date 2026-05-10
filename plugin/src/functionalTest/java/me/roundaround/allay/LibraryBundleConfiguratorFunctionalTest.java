@@ -93,15 +93,15 @@ class LibraryBundleConfiguratorFunctionalTest {
 
     @Test
     void noBundleConfigInLibraryMode() throws IOException {
-        // Eager creation does run (the project still sets library_id) — but the
-        // populate path AND shadowJar are disabled in configureForLibrary() mode
-        // since the project itself IS the library.
+        // Configuration is still eagerly created (the project sets
+        // library_id), but the BOM platform dep and per-loader
+        // substitution are skipped in configureForLibrary() mode — the
+        // project IS the library, it doesn't bundle itself.
         writeBuild("""
                 allay {
                     configureForLibrary()
                     library {
                         version.set("1.0.0")
-                        modules.set(setOf("core", "gui"))
                     }
                 }
                 tasks.register("printBundle") {
@@ -116,66 +116,21 @@ class LibraryBundleConfiguratorFunctionalTest {
         writeGradleProperties("library_id=me.roundaround:roundalib\n");
 
         String out = run("printBundle").getOutput();
-        // Configuration exists but stays empty — the project IS the library,
-        // doesn't bundle itself.
+        assertTrue(out.contains("BUNDLE_PRESENT: true"),
+                "Eager creation runs regardless of library mode: " + out);
         assertTrue(out.contains("BUNDLE_DEPS: 0"),
-                "library-mode projects don't bundle themselves — no deps populated: " + out);
-    }
-
-    @Test
-    void legacyModulesPopulatesBundleConfig() throws IOException {
-        writeBuild("""
-                allay {
-                    library {
-                        version.set("1.0.0")
-                        modules.set(setOf("core", "gui"))
-                    }
-                }
-                tasks.register("printBundle") {
-                    val bundle = configurations.findByName("roundalibBundle")!!
-                    val sources = configurations.findByName("roundalibBundleSources")!!
-                    val bundleDeps = bundle.dependencies.map { "${it.group}:${it.name}:${it.version}" }
-                    val srcDeps = sources.dependencies.map { "${it.group}:${it.name}:${it.version}" }
-                    val transitive = bundle.isTransitive
-                    val canBeConsumed = bundle.isCanBeConsumed
-                    val canBeResolved = bundle.isCanBeResolved
-                    doLast {
-                        bundleDeps.forEach { println("BUNDLE_DEP: " + it) }
-                        srcDeps.forEach { println("SOURCES_DEP: " + it) }
-                        println("TRANSITIVE: " + transitive)
-                        println("CAN_BE_CONSUMED: " + canBeConsumed)
-                        println("CAN_BE_RESOLVED: " + canBeResolved)
-                    }
-                }
-                """);
-        writeGradleProperties("library_id=me.roundaround:roundalib\n");
-
-        String out = run("printBundle").getOutput();
-        // Coordinate format: {libGroup}:{libId}-{module}:{version}+{minecraftVersion}
-        assertTrue(out.contains("BUNDLE_DEP: me.roundaround:roundalib-core:1.0.0+26.1"),
-                "core module wired with version+mc-version suffix: " + out);
-        assertTrue(out.contains("BUNDLE_DEP: me.roundaround:roundalib-gui:1.0.0+26.1"),
-                "gui module wired: " + out);
-        assertTrue(out.contains("SOURCES_DEP: me.roundaround:roundalib-core:1.0.0+26.1"),
-                "Sources sibling has the same modules: " + out);
-        assertTrue(out.contains("TRANSITIVE: false"),
-                "Bundle config is non-transitive in the legacy path; A2 will flip this to true alongside the BOM platform: " + out);
-        assertTrue(out.contains("CAN_BE_CONSUMED: false"),
-                "Bundle config is not consumable (internal plumbing, not a publication target): " + out);
-        assertTrue(out.contains("CAN_BE_RESOLVED: true"),
-                "Bundle config is resolvable so the Shadow JAR can read files off it: " + out);
+                "library-mode projects don't bundle themselves — no BOM, no consumer deps: " + out);
     }
 
     @Test
     void bomPlatformDepAppearsOnBundleConfigWhenLibraryActive() throws IOException {
         // Allay should add me.roundaround:trove-bom:{V}+{MC} as a platform()
         // dep on troveBundle so consumer-declared per-module deps stay
-        // version-less.
+        // version-less. Post-A5, isActive just needs library_id + version.
         writeBuild("""
                 allay {
                     library {
                         version.set("5.0.0")
-                        modules.set(setOf("core"))
                     }
                 }
                 tasks.register("printPlatformDeps") {
@@ -196,10 +151,10 @@ class LibraryBundleConfiguratorFunctionalTest {
 
     @Test
     void noBomPlatformDepWhenVersionUnset() throws IOException {
-        // Without a version, Allay can't form a BOM coord. Bundling is
-        // also inactive (legacy isActive needs version + modules), so
-        // generateBundleInfo / shadowJar stay disabled — but the
-        // {libId}Bundle config still exists from the library_id property.
+        // Without a version, isActive returns false → no BOM dep, no
+        // perLoader substitution, generateBundleInfo / shadowJar stay
+        // disabled. The {libId}Bundle config still exists from the
+        // library_id property; it just has no platform dep.
         writeBuild("""
                 tasks.register("printPlatformDeps") {
                     val bundle = configurations.findByName("troveBundle")!!
@@ -261,12 +216,10 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
 
-                @Suppress("DEPRECATION")
                 allay {
                     library {
                         version.set("5.0.0")
                         perLoader.set(true)
-                        modules.set(setOf("core"))
                     }
                 }
 
@@ -301,32 +254,6 @@ class LibraryBundleConfiguratorFunctionalTest {
     }
 
     @Test
-    void perLoaderFlagInsertsLoaderSegmentInArtifactIds() throws IOException {
-        writeBuild("""
-                allay {
-                    library {
-                        version.set("0.2.0")
-                        perLoader.set(true)
-                        modules.set(setOf("core"))
-                    }
-                }
-                tasks.register("printBundle") {
-                    val deps = configurations.findByName("troveBundle")!!.dependencies
-                            .map { "${it.group}:${it.name}:${it.version}" }
-                    doLast { deps.forEach { println("BUNDLE_DEP: " + it) } }
-                }
-                """);
-        writeGradleProperties("library_id=me.roundaround:trove\n");
-
-        String out = run("printBundle").getOutput();
-        // perLoader=true + loader=fabric (default) → trove-fabric-core
-        assertTrue(out.contains("BUNDLE_DEP: me.roundaround:trove-fabric-core:0.2.0+26.1"),
-                "perLoader inserts loader segment between libId and module: " + out);
-        assertFalse(out.contains("BUNDLE_DEP: me.roundaround:trove-core:"),
-                "Non-perLoader form must NOT appear when perLoader=true: " + out);
-    }
-
-    @Test
     void generateBundleInfoTaskAlwaysRegisteredButDisabledWhenLibraryInactive() throws IOException {
         writeBuild("""
                 tasks.register("printState") {
@@ -348,7 +275,6 @@ class LibraryBundleConfiguratorFunctionalTest {
                     configureForLibrary()
                     library {
                         version.set("1.0.0")
-                        modules.set(setOf("core"))
                     }
                 }
                 tasks.register("printState") {
@@ -369,7 +295,6 @@ class LibraryBundleConfiguratorFunctionalTest {
                 allay {
                     library {
                         version.set("1.0.0")
-                        modules.set(setOf("core"))
                     }
                 }
                 """);
@@ -398,7 +323,6 @@ class LibraryBundleConfiguratorFunctionalTest {
                 allay {
                     library {
                         version.set("0.2.0")
-                        modules.set(setOf("core"))
                     }
                 }
                 """);
@@ -445,7 +369,6 @@ class LibraryBundleConfiguratorFunctionalTest {
                     configureForLibrary()
                     library {
                         version.set("1.0.0")
-                        modules.set(setOf("core"))
                     }
                 }
                 tasks.register("printAllStates") {
@@ -485,7 +408,6 @@ class LibraryBundleConfiguratorFunctionalTest {
                     configureForLibrary()
                     library {
                         version.set("1.0.0")
-                        modules.set(setOf("core"))
                     }
                 }
                 tasks.register("printState") {
@@ -506,7 +428,6 @@ class LibraryBundleConfiguratorFunctionalTest {
                 allay {
                     library {
                         version.set("1.0.0")
-                        modules.set(setOf("core"))
                     }
                 }
                 tasks.register("printState") {
@@ -604,8 +525,14 @@ class LibraryBundleConfiguratorFunctionalTest {
                 allay {
                     library {
                         version.set("1.0.0")
-                        modules.set(setOf("core"))
                     }
+                }
+
+                dependencies {
+                    // Consumer-declared module dep — the bundle config's
+                    // file list (which shadowJar reads) is populated entirely
+                    // by these declarations post-A5.
+                    "roundalibBundle"("me.roundaround:roundalib-core:1.0.0+26.1")
                 }
 
                 // Disable upstream tasks that need real game artifacts or
@@ -760,33 +687,6 @@ class LibraryBundleConfiguratorFunctionalTest {
                 null);
         cw.visitEnd();
         return cw.toByteArray();
-    }
-
-    @Test
-    void moduleDependencyExpansionIncludesTransitiveModules() throws IOException {
-        writeBuild("""
-                allay {
-                    library {
-                        version.set("1.0.0")
-                        modules.set(setOf("gui"))
-                        moduleDependencies.set(mapOf(
-                            "gui" to setOf("core")
-                        ))
-                    }
-                }
-                tasks.register("printBundle") {
-                    val deps = configurations.findByName("roundalibBundle")!!.dependencies
-                            .map { it.name }
-                    doLast { deps.forEach { println("BUNDLE_DEP_NAME: " + it) } }
-                }
-                """);
-        writeGradleProperties("library_id=me.roundaround:roundalib\n");
-
-        String out = run("printBundle").getOutput();
-        assertTrue(out.contains("BUNDLE_DEP_NAME: roundalib-gui"),
-                "Requested module 'gui' present: " + out);
-        assertTrue(out.contains("BUNDLE_DEP_NAME: roundalib-core"),
-                "Transitive 'core' (declared as gui's dep) auto-included: " + out);
     }
 
     private BuildResult run(String... args) {

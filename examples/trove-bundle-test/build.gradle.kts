@@ -11,11 +11,11 @@ plugins {
 
 // Library identity is set via the `library_id` property in gradle.properties;
 // Allay creates the `troveBundle` Gradle configuration at plugin-apply from
-// that property (so the consumer's `dependencies { troveBundle(...) }` block
-// — once the legacy modules path is fully retired — resolves against an
-// existing configuration). For now, the legacy `modules`/`moduleDependencies`
-// fields still populate the configuration; A5 in the redesign will retire
-// them in favor of standard Gradle dep declarations.
+// that property so the consumer's `dependencies { troveBundle(...) }` block
+// below resolves against an existing configuration. Module-level
+// dependencies are declared via standard Gradle dep declarations; transitive
+// closure over Trove's inter-module graph flows from each module's
+// published POM (Trove SPEC §3.4).
 
 // Repository selection for the library is the consumer's responsibility —
 // Allay does not pin a repo for trove. This example resolves trove from
@@ -23,8 +23,6 @@ plugins {
 // mavenLocal to me.roundaround:trove-* (so it doesn't shadow other
 // deps), and (b) prevents other repos from serving those coords (so the
 // locally-published version always wins over any cached / remote copy).
-// Same shape Allay's retired `library.local = true` flag used to
-// register internally.
 repositories {
     exclusiveContent {
         forRepository { mavenLocal() }
@@ -34,18 +32,20 @@ repositories {
 
 allay {
     library {
-        version.set("5.0.0")
-        perLoader.set(true)
-        modules.set(setOf("config-gui", "network"))
-        // SPEC §3.4 dep graph — declared as data so Allay closes the
-        // requested set transitively (legacy path).
-        moduleDependencies.set(mapOf(
-            "config-gui"  to setOf("config", "gui", "observables"),
-            "config"      to setOf("core", "observables"),
-            "core"        to emptySet(),
-            "gui"         to emptySet(),
-            "network"     to emptySet(),
-            "observables" to emptySet(),
-        ))
+        version.set("5.0.0")    // pins me.roundaround:trove-bom:5.0.0+26.1 as
+                                //   a platform() on troveBundle, so the deps
+                                //   below resolve version-less.
+        perLoader.set(true)     // dep-substitution rewrites trove-{module}
+                                //   → trove-fabric-{module} at resolution time
+                                //   (this consumer is fabric — loader=fabric
+                                //   in gradle.properties).
     }
+}
+
+dependencies {
+    "troveBundle"("me.roundaround:trove-config-gui")
+    "troveBundle"("me.roundaround:trove-network")
+    // Transitive closure (config → core, observables; config-gui → config,
+    // gui, observables) flows from each module's published POM per
+    // Trove SPEC §3.4.
 }

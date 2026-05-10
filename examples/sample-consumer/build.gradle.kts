@@ -11,15 +11,20 @@ plugins {
 allay {
     // -- Library bundling (commented out by default; needs a real library
     //    artifact published to mavenLocal or the Roundaround Maven). To
-    //    activate, also set `library_id=com.example:samplelib` in this
-    //    consumer's gradle.properties — the `{libId}Bundle` configuration
-    //    is created at plugin-apply from that property, so the dependency
-    //    declarations below resolve against an existing configuration.
+    //    activate, set `library_id=com.example:samplelib` in this
+    //    consumer's gradle.properties — Allay creates the `samplelibBundle`
+    //    configuration at plugin-apply from that property — then add
+    //    module deps as standard Gradle dep declarations:
+    //
+    //      dependencies {
+    //          "samplelibBundle"("com.example:samplelib-core")
+    //      }
+    //
+    //    The `library.version` below pins the BOM; per-module deps stay
+    //    version-less. Transitive closure across modules flows from each
+    //    module's published POM.
     // library {
     //     version.set("0.1.0")
-    //     modules.set(setOf("core"))   // legacy path; future commits will
-    //                                  // remove this in favor of declaring
-    //                                  // deps directly in dependencies { }.
     // }
 
     // Constants generation (SPEC §5.7) — emits {groupId}.{modId-as-dots}.generated.Constants.
