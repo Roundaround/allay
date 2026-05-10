@@ -101,8 +101,12 @@ class ResourcesConfiguratorFunctionalTest {
                 "{\"core.title\": \"From Consumer\", \"consumer.only\": \"Only In Consumer\"}");
 
         // Stub scan-result file the task will consume in lieu of processAnnotations'.
+        // modAnnotations carries a single @Mod class matching mod_id="testmod"
+        // so the TomlManifestPatcher's FML-side validator passes (only used
+        // by the neoforge variant of this test, but harmless for the fabric one).
         File scanFile = new File(projectDir, "stub-scan.json");
-        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{},"
+                + "\"modAnnotations\":{\"com.example.testmod.TestMod\":\"testmod\"}}");
 
         write(new File(projectDir, "settings.gradle.kts"),
                 "rootProject.name = \"allay-lib-lang-test\"\n");
@@ -273,8 +277,12 @@ class ResourcesConfiguratorFunctionalTest {
         write(new File(projectDir, "settings.gradle.kts"),
                 "rootProject.name = \"allay-resources-neoforge-test\"\n");
         // Stub scan-result file the task will consume in lieu of processAnnotations'.
+        // modAnnotations carries a single @Mod class matching mod_id="testmod"
+        // so the TomlManifestPatcher's FML-side validator passes (only used
+        // by the neoforge variant of this test, but harmless for the fabric one).
         File scanFile = new File(projectDir, "stub-scan.json");
-        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{},"
+                + "\"modAnnotations\":{\"com.example.testmod.TestMod\":\"testmod\"}}");
 
         write(new File(projectDir, "build.gradle.kts"), """
                 import me.roundaround.allay.resources.PopulateModResourcesTask

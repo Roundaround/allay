@@ -16,25 +16,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Verifies SPEC §5.4 step 1 — library bundle resolution.
  *
- * <p>The {@code {libId}Bundle} configuration must be created when the
- * consumer opts into a library, populated with the per-module artifact
- * coordinates, non-transitive (so the library's own deps don't leak onto
- * the consumer's runtime), and accompanied by a {@code Sources} sibling
- * for IDE attach. None of these should appear when the library isn't
- * opted in OR when the project itself IS the library.
- *
- * <p>These tests use a tiny inline {@code printBundleConfig} task that
- * pulls names + dep counts off the {@link org.gradle.api.artifacts.Configuration}
- * objects directly — the standard {@code dependencies} task only shows
- * configurations on the public surface, and bundle configs are
- * intentionally non-visible.
+ * <p>The {@code {libId}Bundle} configuration must be created at plugin-
+ * apply time when the consumer sets the {@code library_id} property
+ * (SPEC §3.2), so the consumer's {@code dependencies { fooBundle(...) }}
+ * block in the build script body has a configuration to resolve against.
+ * The legacy {@code modules}/{@code moduleDependencies} DSL fields still
+ * populate the configuration in afterEvaluate (transitional path; will
+ * be removed in A5).
  */
 class LibraryBundleConfiguratorFunctionalTest {
     @TempDir
     File projectDir;
 
     @Test
-    void noBundleConfigWhenLibraryNotOptedIn() throws IOException {
+    void noBundleConfigWhenLibraryIdNotSet() throws IOException {
         writeBuild("""
                 tasks.register("printBundle") {
                     val byName = configurations.findByName("roundalibBundle")
@@ -45,11 +40,62 @@ class LibraryBundleConfiguratorFunctionalTest {
 
         String out = run("printBundle").getOutput();
         assertTrue(out.contains("BUNDLE: <missing>"),
-                "No bundle config created when consumer did not opt into a library: " + out);
+                "No bundle config created when library_id is unset: " + out);
+    }
+
+    @Test
+    void bundleConfigEagerlyCreatedWhenLibraryIdSet() throws IOException {
+        // Eager creation gates on the library_id property — the
+        // {libId}Bundle configuration must exist at plugin-apply (before
+        // afterEvaluate) so the consumer's dependencies { fooBundle(...) }
+        // block resolves against an existing configuration.
+        writeBuild("""
+                tasks.register("printBundle") {
+                    val byName = configurations.findByName("roundalibBundle")
+                    val sources = configurations.findByName("roundalibBundleSources")
+                    doLast {
+                        println("BUNDLE: " + (byName?.name ?: "<missing>"))
+                        println("SOURCES: " + (sources?.name ?: "<missing>"))
+                    }
+                }
+                """);
+        writeGradleProperties("library_id=me.roundaround:roundalib\n");
+
+        String out = run("printBundle").getOutput();
+        assertTrue(out.contains("BUNDLE: roundalibBundle"),
+                "{libId}Bundle eagerly created when library_id is set: " + out);
+        assertTrue(out.contains("SOURCES: roundalibBundleSources"),
+                "Sources sibling also created eagerly: " + out);
+    }
+
+    @Test
+    void bundleConfigEvenWhenLibraryDslIsEmpty() throws IOException {
+        // The configuration exists as soon as library_id is set, even if
+        // library.version / library.modules are unset — those control
+        // whether the legacy population path activates, not whether the
+        // configuration exists.
+        writeBuild("""
+                tasks.register("printBundle") {
+                    val bundle = configurations.findByName("roundalibBundle")!!
+                    doLast {
+                        println("BUNDLE_PRESENT: " + (bundle != null))
+                        println("BUNDLE_DEPS: " + bundle.dependencies.size)
+                    }
+                }
+                """);
+        writeGradleProperties("library_id=me.roundaround:roundalib\n");
+
+        String out = run("printBundle").getOutput();
+        assertTrue(out.contains("BUNDLE_PRESENT: true"));
+        assertTrue(out.contains("BUNDLE_DEPS: 0"),
+                "Configuration starts empty — no deps until consumer adds them or legacy path populates: " + out);
     }
 
     @Test
     void noBundleConfigInLibraryMode() throws IOException {
+        // Eager creation does run (the project still sets library_id) — but the
+        // populate path AND shadowJar are disabled in configureForLibrary() mode
+        // since the project itself IS the library.
         writeBuild("""
                 allay {
                     configureForLibrary()
@@ -60,18 +106,24 @@ class LibraryBundleConfiguratorFunctionalTest {
                 }
                 tasks.register("printBundle") {
                     val byName = configurations.findByName("roundalibBundle")
-                    doLast { println("BUNDLE: " + (byName?.name ?: "<missing>")) }
+                    val deps = byName?.dependencies?.size ?: -1
+                    doLast {
+                        println("BUNDLE_PRESENT: " + (byName != null))
+                        println("BUNDLE_DEPS: " + deps)
+                    }
                 }
                 """);
-        writeGradleProperties("");
+        writeGradleProperties("library_id=me.roundaround:roundalib\n");
 
         String out = run("printBundle").getOutput();
-        assertTrue(out.contains("BUNDLE: <missing>"),
-                "library-mode projects don't bundle themselves — no bundle config: " + out);
+        // Configuration exists but stays empty — the project IS the library,
+        // doesn't bundle itself.
+        assertTrue(out.contains("BUNDLE_DEPS: 0"),
+                "library-mode projects don't bundle themselves — no deps populated: " + out);
     }
 
     @Test
-    void bundleConfigCreatedWithPerModuleDependencies() throws IOException {
+    void legacyModulesPopulatesBundleConfig() throws IOException {
         writeBuild("""
                 allay {
                     library {
@@ -96,7 +148,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("");
+        writeGradleProperties("library_id=me.roundaround:roundalib\n");
 
         String out = run("printBundle").getOutput();
         // Coordinate format: {libGroup}:{libId}-{module}:{version}+{minecraftVersion}
@@ -107,7 +159,7 @@ class LibraryBundleConfiguratorFunctionalTest {
         assertTrue(out.contains("SOURCES_DEP: me.roundaround:roundalib-core:1.0.0+26.1"),
                 "Sources sibling has the same modules: " + out);
         assertTrue(out.contains("TRANSITIVE: false"),
-                "Bundle config is non-transitive (library deps owned by consumer's normal config): " + out);
+                "Bundle config is non-transitive in the legacy path; A2 will flip this to true alongside the BOM platform: " + out);
         assertTrue(out.contains("CAN_BE_CONSUMED: false"),
                 "Bundle config is not consumable (internal plumbing, not a publication target): " + out);
         assertTrue(out.contains("CAN_BE_RESOLVED: true"),
@@ -119,7 +171,6 @@ class LibraryBundleConfiguratorFunctionalTest {
         writeBuild("""
                 allay {
                     library {
-                        coordinates.set("me.roundaround:trove")
                         version.set("0.2.0")
                         perLoader.set(true)
                         modules.set(setOf("core"))
@@ -131,7 +182,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     doLast { deps.forEach { println("BUNDLE_DEP: " + it) } }
                 }
                 """);
-        writeGradleProperties("");
+        writeGradleProperties("library_id=me.roundaround:trove\n");
 
         String out = run("printBundle").getOutput();
         // perLoader=true + loader=fabric (default) → trove-fabric-core
@@ -153,7 +204,7 @@ class LibraryBundleConfiguratorFunctionalTest {
 
         String out = run("printState").getOutput();
         assertTrue(out.contains("ENABLED: false"),
-                "generateBundleInfo registered but disabled when library not opted in: " + out);
+                "generateBundleInfo registered but disabled when library_id is unset: " + out);
     }
 
     @Test
@@ -171,7 +222,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     doLast { println("ENABLED: " + task.get().enabled) }
                 }
                 """);
-        writeGradleProperties("");
+        writeGradleProperties("library_id=me.roundaround:roundalib\n");
 
         String out = run("printState").getOutput();
         assertTrue(out.contains("ENABLED: false"),
@@ -188,7 +239,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("");
+        writeGradleProperties("library_id=me.roundaround:roundalib\n");
 
         run("generateBundleInfo");
 
@@ -208,17 +259,16 @@ class LibraryBundleConfiguratorFunctionalTest {
     }
 
     @Test
-    void generateBundleInfoHonorsAlternativeLibraryCoordinates() throws IOException {
+    void generateBundleInfoHonorsAlternativeLibraryIdentity() throws IOException {
         writeBuild("""
                 allay {
                     library {
-                        coordinates.set("me.roundaround:trove")
                         version.set("0.2.0")
                         modules.set(setOf("core"))
                     }
                 }
                 """);
-        writeGradleProperties("");
+        writeGradleProperties("library_id=me.roundaround:trove\n");
 
         run("generateBundleInfo");
 
@@ -248,7 +298,7 @@ class LibraryBundleConfiguratorFunctionalTest {
         assertTrue(out.contains("SHADOW_PRESENT: true"),
                 "shadowJar registered (Shadow applied at plugin-apply): " + out);
         assertTrue(out.contains("SHADOW_ENABLED: false"),
-                "shadowJar disabled when library not opted in: " + out);
+                "shadowJar disabled when library_id unset: " + out);
     }
 
     @Test
@@ -279,7 +329,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("");
+        writeGradleProperties("library_id=me.roundaround:roundalib\n");
 
         String out = run("printAllStates").getOutput();
         assertTrue(out.contains("JAR: true"),
@@ -309,7 +359,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     doLast { println("SHADOW_ENABLED: " + shadow.get().enabled) }
                 }
                 """);
-        writeGradleProperties("");
+        writeGradleProperties("library_id=me.roundaround:roundalib\n");
 
         String out = run("printState").getOutput();
         assertTrue(out.contains("SHADOW_ENABLED: false"),
@@ -338,7 +388,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("");
+        writeGradleProperties("library_id=me.roundaround:roundalib\n");
 
         String out = run("printState").getOutput();
         assertTrue(out.contains("SHADOW_ENABLED: true"),
@@ -387,25 +437,12 @@ class LibraryBundleConfiguratorFunctionalTest {
                 "rootProject.name = \"allay-shadow-test\"\n");
         // Provide a consumer-authored fabric.mod.json in src/main/resources
         // so the consumer-vs-library "first-seen wins" duplicate strategy
-        // has both sides to choose between. processResources stays enabled
-        // so it actually reaches the shadow JAR's main CopySpec; everything
-        // else stays disabled to keep the test hermetic.
+        // has both sides to choose between.
         File resourcesDir = new File(projectDir, "src/main/resources");
         resourcesDir.mkdirs();
         write(new File(resourcesDir, "fabric.mod.json"),
                 "{\"id\": \"testmod\", \"schemaVersion\": 1}");
 
-        // The library{} block is required to make LibraryBundleConfigurator
-        // wire up the shadow JAR + the {libId}Bundle configuration. The
-        // configurator auto-adds the coord `me.roundaround:roundalib-core:
-        // 1.0.0+26.1` to that bundle config; we route the fixture JAR through
-        // a flatDir repo so the coord resolves to it (flatDir matches files
-        // named `{artifactId}-{version}.jar` in the configured directory).
-        // This way the fixture flows through the real Shadow extract +
-        // relocate + DuplicatesStrategy pipeline rather than a build-script-
-        // side `from(zipTree(...))` that bypasses it. Upstream tasks disabled
-        // to keep the test hermetic, except processResources which we need
-        // for the consumer's fabric.mod.json to reach the merged tree.
         write(new File(projectDir, "build.gradle.kts"), """
                 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 
@@ -446,6 +483,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                 mod_version=0.1.0
                 minecraft_version=26.1
                 loader_version=0.16.0
+                library_id=me.roundaround:roundalib
                 """);
 
         run("shadowJar");
@@ -465,32 +503,20 @@ class LibraryBundleConfiguratorFunctionalTest {
             assertTrue(jar.getEntry("me/roundaround/roundalib/core/Foo.class") == null,
                     "Original library .class no longer present at the unrelocated path");
 
-            // EXCLUDED: library lang file (already merged via populateModResources;
-            // path-specific exclude leaves the consumer's lang under
-            // assets/{modId}/lang/... untouched).
+            // EXCLUDED: library lang file (already merged via populateModResources).
             assertTrue(jar.getEntry("assets/roundalib/lang/en_us.json") == null,
                     "Library lang file excluded from shadowJar output");
-            // EXCLUDED: library mixin config (no `{modId}.` filename prefix → caught
-            // by the Spec-based exclude that targets library originals only; the
-            // consumer's renamed copies at `{modId}.{libModule}.mixins.json` come
-            // through unmodified, but this fixture doesn't supply one because
-            // populateModResources is disabled).
+            // EXCLUDED: library mixin config.
             assertTrue(jar.getEntry("core.mixins.json") == null,
                     "Library mixin config excluded from shadowJar output");
-            // KEPT: consumer's fabric.mod.json wins on first-add via
-            // DuplicatesStrategy.EXCLUDE. Library's at the same path is the
-            // duplicate and is silently dropped — verified by reading the
-            // surviving file's contents and confirming it's the consumer's.
+            // KEPT: consumer's fabric.mod.json wins on first-add.
             String fmj = new String(jar.getInputStream(jar.getEntry("fabric.mod.json"))
                     .readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
             assertTrue(fmj.contains("\"id\": \"testmod\""),
                     "Consumer fabric.mod.json wins on duplicate path: " + fmj);
             assertFalse(fmj.contains("\"id\": \"roundalib\""),
                     "Library fabric.mod.json was duplicate and got excluded: " + fmj);
-            // KEPT: consumer-side BundleInfo wins on first-add (this fixture has
-            // only the library-side copy, so no consumer-side entry exists for
-            // the duplicate strategy to prefer; the library copy then survives,
-            // but at the relocated path because of `task.relocate(...)`).
+            // KEPT: relocated BundleInfo.
             assertTrue(jar.getEntry("me/roundaround/roundalib/gen/BundleInfo.class") == null,
                     "Library BundleInfo at unrelocated path no longer present");
             assertTrue(jar.getEntry("com/example/testmod/roundalib/gen/BundleInfo.class") != null,
@@ -533,9 +559,6 @@ class LibraryBundleConfiguratorFunctionalTest {
 
     /**
      * Build a minimal but PARSE-VALID class file for the given internal name.
-     * Shadow's relocation visits each class with ASM at task execution; a
-     * not-actually-a-class blob like {@code CAFEBABE} (4 bytes) will throw
-     * mid-relocation, so we hand it a real class.
      */
     private static byte[] synthesizeEmptyClass(String internalName) {
         org.objectweb.asm.ClassWriter cw =
@@ -568,7 +591,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     doLast { deps.forEach { println("BUNDLE_DEP_NAME: " + it) } }
                 }
                 """);
-        writeGradleProperties("");
+        writeGradleProperties("library_id=me.roundaround:roundalib\n");
 
         String out = run("printBundle").getOutput();
         assertTrue(out.contains("BUNDLE_DEP_NAME: roundalib-gui"),

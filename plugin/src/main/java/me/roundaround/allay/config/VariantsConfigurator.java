@@ -74,7 +74,7 @@ public final class VariantsConfigurator implements Configurator {
             // produced by a task we don't depend on. Re-point the input
             // and the task-dep edge at shadowJar in that case.
             LibraryExtension library = extension.getLibrary();
-            if (library.isActive()) {
+            if (library.isActive(properties.libraryId.getOrNull())) {
                 TaskProvider<ShadowJar> shadowJarTask =
                         p.getTasks().named("shadowJar", ShadowJar.class);
                 variantJars.configure(task -> {

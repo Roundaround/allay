@@ -92,7 +92,6 @@ class CleanupConfiguratorFunctionalTest {
         writeBuild("""
                 allay {
                     library {
-                        coordinates.set("me.example.somelibgroup:somelib")
                         version.set("1.0.0")
                         modules.set(setOf("core"))
                     }
@@ -115,7 +114,8 @@ class CleanupConfiguratorFunctionalTest {
                     }.map { it.toString() }
                     doLast { targets.forEach { println("TARGET: " + it) } }
                 }
-                """);
+                """,
+                "library_id=me.example.somelibgroup:somelib\n");
 
         String out = run("printTargets").getOutput();
         assertTrue(out.contains("me.example.somelibgroup"),
@@ -132,6 +132,10 @@ class CleanupConfiguratorFunctionalTest {
     }
 
     private void writeBuild(String extraScript) throws IOException {
+        writeBuild(extraScript, "");
+    }
+
+    private void writeBuild(String extraScript, String extraProps) throws IOException {
         write(new File(projectDir, "settings.gradle.kts"),
                 "rootProject.name = \"allay-cleanup-test\"\n");
         write(new File(projectDir, "build.gradle.kts"), """
@@ -146,7 +150,7 @@ class CleanupConfiguratorFunctionalTest {
                 mod_version=0.1.0
                 minecraft_version=26.1
                 loader_version=0.16.0
-                """);
+                """ + extraProps);
     }
 
     private static void write(File file, String content) throws IOException {

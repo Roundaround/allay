@@ -9,15 +9,21 @@ plugins {
     id("me.roundaround.allay")
 }
 
+// Library identity is set via the `library_id` property in gradle.properties;
+// Allay creates the `troveBundle` Gradle configuration at plugin-apply from
+// that property (so the consumer's `dependencies { troveBundle(...) }` block
+// — once the legacy modules path is fully retired — resolves against an
+// existing configuration). For now, the legacy `modules`/`moduleDependencies`
+// fields still populate the configuration; A5 in the redesign will retire
+// them in favor of standard Gradle dep declarations.
 allay {
     library {
-        coordinates.set("me.roundaround:trove")
         version.set("5.0.0")
         local.set(true)
         perLoader.set(true)
         modules.set(setOf("config-gui", "network"))
         // SPEC §3.4 dep graph — declared as data so Allay closes the
-        // requested set transitively.
+        // requested set transitively (legacy path).
         moduleDependencies.set(mapOf(
             "config-gui"  to setOf("config", "gui", "observables"),
             "config"      to setOf("core", "observables"),

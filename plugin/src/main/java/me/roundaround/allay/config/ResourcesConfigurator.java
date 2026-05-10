@@ -132,10 +132,11 @@ public final class ResourcesConfigurator implements Configurator {
             TaskProvider<PopulateModResourcesTask> populate,
             AllayProperties properties) {
         LibraryExtension library = extension.getLibrary();
-        if (!library.isActive()) {
+        String libraryId = properties.libraryId.getOrNull();
+        if (libraryId == null || libraryId.isBlank() || !library.isActive(libraryId)) {
             return;
         }
-        LibraryIdentity identity = library.getIdentity();
+        LibraryIdentity identity = LibraryIdentity.parse(libraryId);
         Configuration bundle = project.getConfigurations().findByName(identity.bundleConfigurationName());
         if (bundle == null) {
             // LibraryBundleConfigurator skipped registration — should not happen

@@ -81,6 +81,15 @@ public final class LibraryBundleConfigurator implements Configurator {
         // bloat (same rationale as Phase 10's always-registered variantJars).
         project.getPluginManager().apply("com.gradleup.shadow");
 
+        // Library identity comes from the `library_id` project property
+        // (SPEC §3.2) — the {libId}Bundle Gradle configuration must exist
+        // by the time the consumer's `dependencies { … }` block runs, so
+        // we resolve identity here at apply time. When the property is
+        // absent, this project isn't a library consumer and the bundle
+        // configurations + generateBundleInfo task are still registered
+        // (so build scripts can reference them) but stay empty / disabled.
+        LibraryIdentity identity = parseIdentity(properties.libraryId.getOrNull());
+
         // Register generateBundleInfo at apply time so build scripts and other
         // configurators can reference it via tasks.named at config time. The
         // task is disabled in afterEvaluate when the library isn't active.
@@ -94,14 +103,25 @@ public final class LibraryBundleConfigurator implements Configurator {
                     task.getModVersion().set(properties.modVersion);
                     task.getMinecraftVersion().set(properties.minecraftVersion);
                     task.getFullVersion().set(properties.fullVersion());
-                    // BundleInfoFqn comes from the library identity — read lazily
-                    // via project.provider so the value materializes after the
-                    // consumer's library.coordinates assignment in afterEvaluate.
-                    task.getBundleInfoFqn().set(project.provider(() ->
-                            extension.getLibrary().getIdentity().bundleInfoClass()));
+                    // BundleInfoFqn is derived from the library identity
+                    // (parsed once at apply from the property). When the
+                    // property is unset, the FQN string is "" and the task
+                    // is disabled below; the value never reaches code.
+                    task.getBundleInfoFqn().set(
+                            identity == null ? "" : identity.bundleInfoClass());
                     task.getOutputDirectory().set(
                             project.getLayout().getBuildDirectory().dir("generated/sources/java/bundle-info"));
                 });
+
+        // Eager configuration creation: when library_id is set, register
+        // {libId}Bundle and {libId}BundleSources NOW so the consumer's
+        // `dependencies { fooBundle(...) }` block in the build script
+        // resolves against an existing configuration. Population (legacy
+        // modules path or consumer-declared deps) feeds the same config
+        // via standard Gradle dependency-declaration channels.
+        if (identity != null) {
+            registerBundleConfigurations(project, identity);
+        }
 
         // Register the shadowJar configuration action HERE (in apply, not
         // afterEvaluate) so consumer customizations via
@@ -112,26 +132,35 @@ public final class LibraryBundleConfigurator implements Configurator {
         // The action body itself reads the library state lazily — by the
         // time the task realizes, afterEvaluate has fired and the DSL is
         // settled.
-        registerShadowJarConfigurationAction(project, extension);
+        registerShadowJarConfigurationAction(project, extension, identity);
 
         // Library DSL is populated from the consumer's allay { library { ... } }
-        // block, which only runs after plugin-apply. Defer the
-        // configuration-creation + source-set wiring to afterEvaluate so we
-        // read the final library state.
+        // block, which only runs after plugin-apply. Defer dep-population
+        // and source-set wiring to afterEvaluate so we read the final
+        // library state.
         project.afterEvaluate(p -> {
             LibraryExtension library = extension.getLibrary();
+            String libraryId = properties.libraryId.getOrNull();
 
-            if (!library.isActive() || extension.isConfiguredForLibrary()) {
-                // No bundling needed — either the consumer didn't opt in, or
-                // this project IS the library (it doesn't bundle itself).
+            if (identity == null || !library.isActive(libraryId) || extension.isConfiguredForLibrary()) {
+                // No bundling needed — either library_id is unset, the
+                // consumer didn't fill in version/modules, or this project
+                // IS the library (it doesn't bundle itself).
                 generateBundleInfo.configure(t -> t.setEnabled(false));
                 return;
             }
 
-            registerBundleConfigurations(p, library);
+            populateBundleConfigurations(p, library, identity);
             wireBundleInfoIntoSourceSet(p, generateBundleInfo);
             wireShadowJarOutputIntoAssemble(p);
         });
+    }
+
+    private static LibraryIdentity parseIdentity(String libraryId) {
+        if (libraryId == null || libraryId.isBlank()) {
+            return null;
+        }
+        return LibraryIdentity.parse(libraryId);
     }
 
     /**
@@ -141,16 +170,18 @@ public final class LibraryBundleConfigurator implements Configurator {
      * time the action runs, the consumer's library {} block has been
      * evaluated.
      */
-    private void registerShadowJarConfigurationAction(Project project, AllayExtension extension) {
+    private void registerShadowJarConfigurationAction(
+            Project project, AllayExtension extension, LibraryIdentity identity) {
         project.getTasks().named("shadowJar", ShadowJar.class, task -> {
             LibraryExtension library = extension.getLibrary();
-            if (!library.isActive() || extension.isConfiguredForLibrary()) {
+            String libraryId = properties.libraryId.getOrNull();
+            if (identity == null || !library.isActive(libraryId) || extension.isConfiguredForLibrary()) {
                 // Bundling not active: shadowJar stays registered (so build scripts
                 // that reference it don't fail) but produces nothing.
                 task.setEnabled(false);
                 return;
             }
-            applyShadowJarConfiguration(project, task, library);
+            applyShadowJarConfiguration(project, task, library, identity);
         });
 
         // Disable the standard jar when bundling is active — its output would
@@ -159,7 +190,8 @@ public final class LibraryBundleConfigurator implements Configurator {
         project.getTasks().named("jar", Jar.class, task -> {
             AllayExtension ext = project.getExtensions().getByType(AllayExtension.class);
             LibraryExtension library = ext.getLibrary();
-            if (library.isActive() && !ext.isConfiguredForLibrary()) {
+            String libraryId = properties.libraryId.getOrNull();
+            if (identity != null && library.isActive(libraryId) && !ext.isConfiguredForLibrary()) {
                 task.setEnabled(false);
             }
         });
@@ -170,10 +202,19 @@ public final class LibraryBundleConfigurator implements Configurator {
                 task.dependsOn(project.getTasks().named("shadowJar")));
     }
 
-    private void registerBundleConfigurations(Project project, LibraryExtension library) {
-        LibraryIdentity identity = library.getIdentity();
+    /**
+     * Eager step: create the {@code {libId}Bundle} and
+     * {@code {libId}BundleSources} configurations from the
+     * property-derived identity. Runs at plugin-apply time so the
+     * consumer's {@code dependencies { fooBundle(...) }} block in the
+     * build script body has a configuration to resolve against. The
+     * configurations start empty; population happens later — either via
+     * the legacy {@link #populateBundleConfigurations} flow (in
+     * afterEvaluate when {@code library.isActive}) or via consumer
+     * dep declarations.
+     */
+    private static void registerBundleConfigurations(Project project, LibraryIdentity identity) {
         ConfigurationContainer configurations = project.getConfigurations();
-        DependencyHandler dependencies = project.getDependencies();
 
         String bundleName = identity.bundleConfigurationName();
         String sourcesName = bundleName + "Sources";
@@ -183,9 +224,7 @@ public final class LibraryBundleConfigurator implements Configurator {
         // configuration). The role-based dependencyScope+resolvable pair
         // would be cleaner long-term but the consumer DSL ergonomics —
         // adding deps to a single named config — match this form.
-        // setVisible is deprecated in Gradle 9; visibility is irrelevant
-        // here since this configuration isn't published.
-        Configuration bundle = configurations.create(bundleName, c -> {
+        configurations.create(bundleName, c -> {
             c.setTransitive(false);
             c.setCanBeConsumed(false);
             c.setCanBeResolved(true);
@@ -194,7 +233,7 @@ public final class LibraryBundleConfigurator implements Configurator {
                             + ":" + identity.id() + ") that the Shadow JAR consumes.");
         });
 
-        Configuration sources = configurations.create(sourcesName, c -> {
+        configurations.create(sourcesName, c -> {
             c.setTransitive(false);
             c.setCanBeConsumed(false);
             c.setCanBeResolved(true);
@@ -203,17 +242,32 @@ public final class LibraryBundleConfigurator implements Configurator {
                             + ":" + identity.id() + ") for IDE attach. "
                             + "NEVER added to a source set.");
         });
+    }
+
+    /**
+     * Legacy population step: when {@code library.modules} is non-empty,
+     * resolve the per-module artifact IDs and add them to the already-
+     * created {@code {libId}Bundle} / {@code Sources} configurations,
+     * plus the consumer's {@code compileOnly} so source code can compile
+     * against the un-relocated library types. Will be removed once
+     * consumers have migrated to declaring deps in
+     * {@code dependencies { fooBundle(...) }} directly.
+     */
+    private void populateBundleConfigurations(
+            Project project, LibraryExtension library, LibraryIdentity identity) {
+        DependencyHandler dependencies = project.getDependencies();
+        String bundleName = identity.bundleConfigurationName();
+        String sourcesName = bundleName + "Sources";
 
         String fullVersion = library.fullVersion(properties.minecraftVersion.get());
-        List<String> artifactIds = library.resolvedArtifactIds(activeLoader.id());
+        List<String> artifactIds = library.resolvedArtifactIds(identity, activeLoader.id());
 
         for (String artifactId : artifactIds) {
             String coord = identity.group() + ":" + artifactId + ":" + fullVersion;
-            dependencies.add(bundle.getName(), coord);
+            dependencies.add(bundleName, coord);
             // Sources sibling — same coord with :sources classifier appended
-            // via the single-string colon form. The Map<String,String> form
-            // is deprecated in Gradle 9.
-            dependencies.add(sources.getName(), coord + ":sources");
+            // via the single-string colon form.
+            dependencies.add(sourcesName, coord + ":sources");
             // The bundle config feeds Shadow at JAR-assembly time, but the
             // consumer's source set also needs to compile against the
             // un-relocated library types — `import me.roundaround.trove.*`
@@ -268,8 +322,8 @@ public final class LibraryBundleConfigurator implements Configurator {
      * <p>Standard {@code jar} disabled, {@code assemble} routed through
      * {@code shadowJar}.
      */
-    private void applyShadowJarConfiguration(Project project, ShadowJar task, LibraryExtension library) {
-        LibraryIdentity identity = library.getIdentity();
+    private void applyShadowJarConfiguration(
+            Project project, ShadowJar task, LibraryExtension library, LibraryIdentity identity) {
         String groupId = properties.groupId.get();
         String modId = properties.modId.get();
         String modManifestPath = activeLoader.modManifestPath();

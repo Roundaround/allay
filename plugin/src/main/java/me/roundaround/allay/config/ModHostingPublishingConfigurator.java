@@ -181,7 +181,8 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         VariantsExtension variants = extension.getVariants();
         LibraryExtension library = extension.getLibrary();
 
-        boolean useShadow = !extension.isConfiguredForLibrary() && library.isActive();
+        boolean useShadow = !extension.isConfiguredForLibrary()
+                && library.isActive(properties.libraryId.getOrNull());
         Provider<RegularFile> primaryJar = useShadow
                 ? project.getTasks().named("shadowJar", ShadowJar.class)
                         .flatMap(ShadowJar::getArchiveFile)

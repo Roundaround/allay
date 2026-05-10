@@ -205,13 +205,16 @@ class CompilationConfiguratorFunctionalTest {
     }
 
     @Test
-    void forgeLoaderSwapsLauncherToMinecraftforge() throws IOException {
+    void forgeLoaderSwapsLauncherToMinecraftforgeWithMcPrefix() throws IOException {
         writeBuild("");
         writeGradleProperties("loader=forge\n");
 
         String implementation = depsOf("implementation");
-        assertTrue(implementation.contains("net.minecraftforge:forge:0.16.0"),
-                "loader=forge swaps launcher to net.minecraftforge:forge: " + implementation);
+        // Forge's published coord uses {mc}-{forge} (LoaderProfile.FORGE
+        // sets prefixVersionWithMinecraftVersion = true), so loader_version
+        // = 0.16.0 + minecraft_version = 26.1 → 26.1-0.16.0.
+        assertTrue(implementation.contains("net.minecraftforge:forge:26.1-0.16.0"),
+                "loader=forge swaps launcher to net.minecraftforge:forge with MC prefix: " + implementation);
     }
 
     @Test

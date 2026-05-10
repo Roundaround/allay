@@ -63,6 +63,7 @@ public final class AllayProperties {
     public final Provider<String> devLoginVersion;
     public final Provider<Boolean> initLoaderTesting;
     public final Provider<String> qslVersion;
+    public final Provider<String> libraryId;
     public final Provider<String> jetbrainsAnnotations;
     public final Provider<Boolean> allayPluginMavenLocal;
     public final Provider<Boolean> allayPluginSnapshot;
@@ -95,6 +96,7 @@ public final class AllayProperties {
         this.devLoginVersion = property("dev_login_version");
         this.initLoaderTesting = property("init_loader_testing").map(Boolean::parseBoolean).orElse(false);
         this.qslVersion = property("qsl_version");
+        this.libraryId = property("library_id");
         this.jetbrainsAnnotations = property("jetbrains_annotations");
         this.allayPluginMavenLocal = property("allay_plugin_maven_local").map(Boolean::parseBoolean).orElse(true);
         this.allayPluginSnapshot = property("allay_plugin_snapshot").map(Boolean::parseBoolean).orElse(false);

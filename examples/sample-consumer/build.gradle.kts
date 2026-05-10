@@ -10,16 +10,16 @@ plugins {
 
 allay {
     // -- Library bundling (commented out by default; needs a real library
-    //    artifact published to mavenLocal or the Roundaround Maven). When
-    //    enabled, Phase 11's library-bundling pipeline kicks in:
-    //    - {libId}Bundle configuration is registered
-    //    - generateBundleInfo emits {libGroup}.{libId}.gen.BundleInfo
-    //    - populateModResources merges library lang + extracts mixin configs
-    //    - shadowJar relocates {libGroup}.{libId}.* → {groupId}.{modId}.{libId}.*
+    //    artifact published to mavenLocal or the Roundaround Maven). To
+    //    activate, also set `library_id=com.example:samplelib` in this
+    //    consumer's gradle.properties — the `{libId}Bundle` configuration
+    //    is created at plugin-apply from that property, so the dependency
+    //    declarations below resolve against an existing configuration.
     // library {
-    //     coordinates.set("com.example:samplelib")
     //     version.set("0.1.0")
-    //     modules.set(setOf("core"))
+    //     modules.set(setOf("core"))   // legacy path; future commits will
+    //                                  // remove this in favor of declaring
+    //                                  // deps directly in dependencies { }.
     // }
 
     // Constants generation (SPEC §5.7) — emits {groupId}.{modId-as-dots}.generated.Constants.

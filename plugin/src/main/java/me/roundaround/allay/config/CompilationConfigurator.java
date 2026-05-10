@@ -165,19 +165,25 @@ public final class CompilationConfigurator implements Configurator {
      */
     private void addOptionalMavenLocal(Project project, AllayExtension extension) {
         LibraryExtension library = extension.getLibrary();
-        boolean useForLib = library.isActive() && library.getLocal().getOrElse(false);
+        String libraryId = properties.libraryId.getOrNull();
+        LibraryIdentity libIdentity = (libraryId == null || libraryId.isBlank())
+                ? null : LibraryIdentity.parse(libraryId);
+        boolean useForLib = libIdentity != null
+                && library.isActive(libraryId)
+                && library.getLocal().getOrElse(false);
         boolean useForPlugin = properties.allayPluginMavenLocal.get();
 
         if (!useForLib && !useForPlugin) {
             return;
         }
 
-        // Library identity is parameterized — group can differ from Constants.GROUP if the
-        // library's coordinates point elsewhere. resolvedArtifactIds folds in the perLoader
-        // axis (the active loader id) and the transitive module-dependency expansion.
-        LibraryIdentity libIdentity = useForLib ? library.getIdentity() : null;
+        // Library identity is parameterized via the library_id property —
+        // group can differ from Constants.GROUP if the library publishes
+        // under a different prefix. resolvedArtifactIds folds in the
+        // perLoader axis (the active loader id) and the transitive
+        // module-dependency expansion.
         List<String> libraryArtifactIds = useForLib
-                ? library.resolvedArtifactIds(activeLoader.id())
+                ? library.resolvedArtifactIds(libIdentity, activeLoader.id())
                 : List.of();
 
         project.getRepositories().exclusiveContent(def -> {

@@ -16,6 +16,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LibraryExtensionTest {
 
+    private static final String ROUNDALIB = "me.roundaround:roundalib";
+    private static final String TROVE = "me.roundaround:trove";
+
     private final Project project = ProjectBuilder.builder().build();
 
     private LibraryExtension newExtension() {
@@ -23,25 +26,35 @@ class LibraryExtensionTest {
     }
 
     @Test
-    void coordinatesDefaultToRoundalibForBackwardCompat() {
+    void defaultsAreInactiveSettings() {
         LibraryExtension ext = newExtension();
-        assertEquals("me.roundaround:roundalib", ext.getCoordinates().get());
         assertEquals(false, ext.getLocal().get());
         assertEquals(false, ext.getPerLoader().get());
         assertEquals(Map.of(), ext.getModuleDependencies().get());
     }
 
     @Test
-    void inactiveByDefault() {
+    void inactiveWhenLibraryIdMissing() {
         LibraryExtension ext = newExtension();
-        assertFalse(ext.isActive(), "library starts inactive — consumer must opt in");
+        ext.getVersion().set("1.0.0");
+        ext.getModules().set(Set.of("core"));
+        // library_id is the property gate — without it, no bundling regardless of DSL state.
+        assertFalse(ext.isActive(null));
+        assertFalse(ext.isActive(""));
+        assertFalse(ext.isActive("   "));
+    }
+
+    @Test
+    void inactiveWithOnlyLibraryId() {
+        LibraryExtension ext = newExtension();
+        assertFalse(ext.isActive(ROUNDALIB), "library_id alone isn't enough — version + modules also required");
     }
 
     @Test
     void inactiveWithOnlyVersion() {
         LibraryExtension ext = newExtension();
         ext.getVersion().set("1.0.0");
-        assertFalse(ext.isActive(), "version alone isn't enough — modules must also be requested");
+        assertFalse(ext.isActive(ROUNDALIB), "version alone isn't enough — modules must also be requested");
     }
 
     @Test
@@ -49,25 +62,15 @@ class LibraryExtensionTest {
         LibraryExtension ext = newExtension();
         ext.getVersion().set("   ");
         ext.getModules().set(Set.of("core"));
-        assertFalse(ext.isActive(), "blank version doesn't activate");
+        assertFalse(ext.isActive(ROUNDALIB), "blank version doesn't activate");
     }
 
     @Test
-    void activeWhenVersionAndModulesBothPresent() {
+    void activeWhenLibraryIdAndVersionAndModulesAllPresent() {
         LibraryExtension ext = newExtension();
         ext.getVersion().set("1.0.0");
         ext.getModules().set(Set.of("core"));
-        assertTrue(ext.isActive());
-    }
-
-    @Test
-    void identityDerivesFromCoordinatesProperty() {
-        LibraryExtension ext = newExtension();
-        ext.getCoordinates().set("me.roundaround:trove");
-        LibraryIdentity identity = ext.getIdentity();
-        assertEquals("me.roundaround", identity.group());
-        assertEquals("trove", identity.id());
-        assertEquals("troveBundle", identity.bundleConfigurationName());
+        assertTrue(ext.isActive(ROUNDALIB));
     }
 
     @Test
@@ -105,14 +108,15 @@ class LibraryExtensionTest {
 
     @Test
     void resolvedArtifactIdsSingleAxis() {
-        LibraryExtension ext = newExtension();  // default coordinates = me.roundaround:roundalib
+        LibraryExtension ext = newExtension();
         Set<String> requested = new LinkedHashSet<>();
         requested.add("core");
         requested.add("gui");
         ext.getModules().set(requested);
         // perLoader defaults false → loader segment omitted, even when loaderId is supplied
+        LibraryIdentity identity = LibraryIdentity.parse(ROUNDALIB);
         assertEquals(List.of("roundalib-core", "roundalib-gui"),
-                ext.resolvedArtifactIds("fabric"));
+                ext.resolvedArtifactIds(identity, "fabric"));
     }
 
     @Test
@@ -140,7 +144,6 @@ class LibraryExtensionTest {
     @Test
     void resolvedArtifactIdsPerLoaderAxis() {
         LibraryExtension ext = newExtension();
-        ext.getCoordinates().set("me.roundaround:trove");
         ext.getPerLoader().set(true);
         Set<String> requested = new LinkedHashSet<>();
         requested.add("core");
@@ -151,8 +154,9 @@ class LibraryExtensionTest {
         configGuiDeps.add("gui");
         ext.getModuleDependencies().set(Map.of("config-gui", configGuiDeps));
         // Transitive expansion (config-gui → config + gui) + loader segment in each artifact id.
+        LibraryIdentity identity = LibraryIdentity.parse(TROVE);
         assertEquals(
                 List.of("trove-fabric-core", "trove-fabric-config-gui", "trove-fabric-config", "trove-fabric-gui"),
-                ext.resolvedArtifactIds("fabric"));
+                ext.resolvedArtifactIds(identity, "fabric"));
     }
 }

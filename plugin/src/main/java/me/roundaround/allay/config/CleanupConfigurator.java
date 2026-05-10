@@ -3,6 +3,7 @@ package me.roundaround.allay.config;
 import me.roundaround.allay.Constants;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.LibraryExtension;
+import me.roundaround.allay.dsl.LibraryIdentity;
 import org.gradle.api.Project;
 import org.gradle.api.tasks.Delete;
 
@@ -67,9 +68,8 @@ public final class CleanupConfigurator implements Configurator {
      * Allay's own group ({@code me.roundaround/allay/}); also includes
      * the library's group directory when a library is active. Computed
      * at task-execution time via a {@code Provider} so the consumer
-     * configuring {@code library.coordinates} after this configurator
-     * runs (the normal case — DSL state is set in the build script
-     * body) is reflected.
+     * configuring {@code library_id} (in gradle.properties) after this
+     * configurator runs is reflected.
      */
     private static List<File> deletionTargets(Project project, Path modulesCacheRoot) {
         List<File> targets = new ArrayList<>();
@@ -81,14 +81,17 @@ public final class CleanupConfigurator implements Configurator {
                 .resolve(Constants.GROUP).resolve(Constants.ARTIFACT).toFile());
 
         // Plus the active library's full group dir, when one's configured.
-        // The library is parameterized via library.coordinates so a different
-        // consumer might bundle Trove instead of RoundaLib — read the
-        // identity at task time.
+        // The library is parameterized via the library_id property — a
+        // consumer might bundle Trove instead of RoundaLib. Read the
+        // property at task time to avoid stashing a stale value.
+        Object libraryIdRaw = project.findProperty("library_id");
         AllayExtension extension = project.getExtensions().findByType(AllayExtension.class);
-        if (extension != null) {
+        if (libraryIdRaw instanceof String libraryId
+                && !libraryId.isBlank()
+                && extension != null) {
             LibraryExtension library = extension.getLibrary();
-            if (library != null && library.isActive()) {
-                String libGroup = library.getIdentity().group();
+            if (library != null && library.isActive(libraryId)) {
+                String libGroup = LibraryIdentity.parse(libraryId).group();
                 targets.add(modulesCacheRoot.resolve(libGroup).toFile());
             }
         }

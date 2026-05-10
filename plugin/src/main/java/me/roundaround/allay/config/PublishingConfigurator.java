@@ -140,7 +140,8 @@ public final class PublishingConfigurator implements Configurator {
         LibraryExtension library = extension.getLibrary();
         VariantsExtension variants = extension.getVariants();
 
-        boolean useShadow = !extension.isConfiguredForLibrary() && library.isActive();
+        boolean useShadow = !extension.isConfiguredForLibrary()
+                && library.isActive(properties.libraryId.getOrNull());
 
         publishing.getPublications().named(PUBLICATION_NAME, MavenPublication.class, publication -> {
             if (useShadow) {

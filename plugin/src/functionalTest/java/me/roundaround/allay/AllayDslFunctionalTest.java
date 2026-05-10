@@ -26,7 +26,7 @@ class AllayDslFunctionalTest {
     @Test
     void fullDslEvaluatesUnderConfigurationCache() throws IOException {
         writeSettings();
-        writeGradleProperties();
+        writeGradleProperties("library_id=me.roundaround:roundalib\n");
         write(new File(projectDir, "build.gradle.kts"), """
                 plugins {
                     id("me.roundaround.allay")
@@ -34,7 +34,8 @@ class AllayDslFunctionalTest {
 
                 allay {
                     library {
-                        coordinates = "me.roundaround:roundalib"
+                        // Library identity is set via the `library_id` property
+                        // (see writeGradleProperties below) — not the DSL.
                         version = "1.0.0"
                         local = true
                         perLoader = false
@@ -138,13 +139,17 @@ class AllayDslFunctionalTest {
     }
 
     private void writeGradleProperties() throws IOException {
+        writeGradleProperties("");
+    }
+
+    private void writeGradleProperties(String extra) throws IOException {
         write(new File(projectDir, "gradle.properties"), """
                 group_id=com.example
                 mod_id=testmod
                 mod_version=0.1.0
                 minecraft_version=26.1
                 loader_version=0.16.0
-                """);
+                """ + extra);
     }
 
     private static void write(File file, String content) throws IOException {
