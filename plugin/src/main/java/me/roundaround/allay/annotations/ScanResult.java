@@ -20,15 +20,39 @@ import java.util.Set;
  *                          to the list of references that opted in. A type-level
  *                          reference is {@code "fully.qualified.ClassName"}; a method
  *                          or field reference is {@code "ClassName::memberName"}.
+ *                          On NeoForge/Forge the scanner additionally folds every
+ *                          {@code @Mod}-annotated class FQN into the {@code "main"}
+ *                          bucket so {@code processAnnotations}'s reporting reflects
+ *                          FML's class-discovery model — see {@link #modAnnotations}
+ *                          for the raw, un-folded record.
  * @param mixins            Map of mixin class FQN to its target list + resolved env.
  * @param injectedInterfaces Map of interface FQN to the target classes the
  *                          implementing mixins point at.
+ * @param modAnnotations    Map of FML {@code @Mod}-annotated class FQN to the
+ *                          {@code value} (modId) declared on the annotation.
+ *                          Empty on Fabric (the {@code @Mod} types aren't on the
+ *                          classpath) and used by the TOML patcher to validate
+ *                          that exactly one {@code @Mod} class exists and its
+ *                          value matches the configured {@code mod_id}.
  */
 public record ScanResult(
         Map<String, List<String>> entrypoints,
         Map<String, MixinInfo> mixins,
-        Map<String, List<String>> injectedInterfaces
+        Map<String, List<String>> injectedInterfaces,
+        Map<String, String> modAnnotations
 ) {
+
+    /**
+     * 3-arg compatibility constructor. Pre-existing call sites that don't
+     * supply {@code modAnnotations} get an empty map — the new field is
+     * additive, and only NeoForge/Forge consumers populate it.
+     */
+    public ScanResult(
+            Map<String, List<String>> entrypoints,
+            Map<String, MixinInfo> mixins,
+            Map<String, List<String>> injectedInterfaces) {
+        this(entrypoints, mixins, injectedInterfaces, Map.of());
+    }
 
     /** Resolved per-mixin info. {@code env} is one of {@code "mixins"} (common), {@code "client"}, {@code "server"}. */
     public record MixinInfo(String env, List<String> targets) {
@@ -36,6 +60,7 @@ public record ScanResult(
 
     public static ScanResult empty() {
         return new ScanResult(
+                Collections.unmodifiableMap(new LinkedHashMap<>()),
                 Collections.unmodifiableMap(new LinkedHashMap<>()),
                 Collections.unmodifiableMap(new LinkedHashMap<>()),
                 Collections.unmodifiableMap(new LinkedHashMap<>()));

@@ -19,7 +19,28 @@ class ScanResultTest {
         assertTrue(empty.entrypoints().isEmpty());
         assertTrue(empty.mixins().isEmpty());
         assertTrue(empty.injectedInterfaces().isEmpty());
+        assertTrue(empty.modAnnotations().isEmpty());
         assertTrue(empty.allMixinTargets().isEmpty());
+    }
+
+    @Test
+    void threeArgConstructorDefaultsModAnnotationsToEmpty() {
+        // Pre-existing call sites that supply only the original three
+        // fields must remain compilable and produce an empty modAnnotations
+        // map so they don't accidentally trip the FML-side validator.
+        ScanResult result = new ScanResult(Map.of(), Map.of(), Map.of());
+        assertTrue(result.modAnnotations().isEmpty());
+    }
+
+    @Test
+    void modAnnotationsRoundTripThroughGson() {
+        Map<String, String> mods = new LinkedHashMap<>();
+        mods.put("com.example.NeoForgeMod", "examplemod");
+        ScanResult original = new ScanResult(Map.of(), Map.of(), Map.of(), mods);
+
+        Gson gson = new Gson();
+        ScanResult roundTripped = gson.fromJson(gson.toJson(original), ScanResult.class);
+        assertEquals(original.modAnnotations(), roundTripped.modAnnotations());
     }
 
     @Test

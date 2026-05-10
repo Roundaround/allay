@@ -58,6 +58,16 @@ public final class ClassFileScanner {
     /** mixin class FQN → interface FQNs it implements. */
     private final Map<String, List<String>> mixinImplements = new LinkedHashMap<>();
 
+    /**
+     * FML {@code @Mod} class FQN → the modId declared on the annotation.
+     * NeoForge and Forge expose mod entrypoints by class-discovery rather
+     * than a manifest registry; the scanner records both annotation
+     * variants here so {@link #build()} can fold the class into the
+     * {@code main} entrypoint bucket and the TOML patcher can validate the
+     * value against the configured {@code mod_id}.
+     */
+    private final Map<String, String> modAnnotations = new LinkedHashMap<>();
+
     public void scan(Path source) throws IOException {
         if (Files.isDirectory(source)) {
             scanDirectory(source);
@@ -140,6 +150,13 @@ public final class ClassFileScanner {
      *       this from game-class {@code @Environment} once that scan lands.</li>
      *   <li>Each {@code @InjectedInterface} interface gets the union of
      *       targets from every mixin class that implements it.</li>
+     *   <li>Every recorded FML {@code @Mod} class is folded into the
+     *       {@code main} entrypoint bucket (skipping FQNs already present
+     *       so an explicit {@code @Entrypoint(MAIN)} on the same class
+     *       isn't double-counted). NeoForge and Forge have no manifest-
+     *       level entrypoint registry, so {@code @Mod} *is* the
+     *       registration; reporting parity with Fabric falls out of this
+     *       fold.</li>
      * </ul>
      * Maps preserve insertion order so the rendered JSON is deterministic
      * across builds.
@@ -167,13 +184,27 @@ public final class ClassFileScanner {
 
         Map<String, List<String>> entrypointsCopy = new LinkedHashMap<>();
         for (Map.Entry<String, List<String>> entry : entrypoints.entrySet()) {
-            entrypointsCopy.put(entry.getKey(), List.copyOf(entry.getValue()));
+            entrypointsCopy.put(entry.getKey(), new ArrayList<>(entry.getValue()));
+        }
+        if (!modAnnotations.isEmpty()) {
+            List<String> mainBucket = entrypointsCopy.computeIfAbsent("main", k -> new ArrayList<>());
+            for (String modClassFqn : modAnnotations.keySet()) {
+                if (!mainBucket.contains(modClassFqn)) {
+                    mainBucket.add(modClassFqn);
+                }
+            }
+        }
+        // Freeze each bucket now that the @Mod fold has happened.
+        Map<String, List<String>> entrypointsOut = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> entry : entrypointsCopy.entrySet()) {
+            entrypointsOut.put(entry.getKey(), List.copyOf(entry.getValue()));
         }
 
         return new ScanResult(
-                Collections.unmodifiableMap(entrypointsCopy),
+                Collections.unmodifiableMap(entrypointsOut),
                 Collections.unmodifiableMap(mixins),
-                Collections.unmodifiableMap(injected));
+                Collections.unmodifiableMap(injected),
+                Collections.unmodifiableMap(new LinkedHashMap<>(modAnnotations)));
     }
 
     private void recordEntrypoint(String type, String reference) {
@@ -206,6 +237,8 @@ public final class ClassFileScanner {
                     injectedInterfaces.add(classFqn);
                     yield null;
                 }
+                case AnnotationDescriptors.NEOFORGE_MOD,
+                     AnnotationDescriptors.FORGE_MOD -> new ModAnnotationVisitor(classFqn);
                 default -> null;
             };
         }
@@ -328,6 +361,26 @@ public final class ClassFileScanner {
         public void visitEnd() {
             if (!targets.isEmpty()) {
                 mixinTargets.put(mixinClassFqn, targets);
+            }
+        }
+    }
+
+    private final class ModAnnotationVisitor extends AnnotationVisitor {
+        private final String classFqn;
+
+        ModAnnotationVisitor(String classFqn) {
+            super(Opcodes.ASM9);
+            this.classFqn = classFqn;
+        }
+
+        @Override
+        public void visit(String name, Object value) {
+            // The annotation has a single `value()` element holding the modId.
+            // A class without an explicit value can't compile (the annotation
+            // requires it), so we don't need a missing-value fallback here —
+            // every recorded entry has a non-null modId string.
+            if ("value".equals(name) && value instanceof String modId) {
+                modAnnotations.put(classFqn, modId);
             }
         }
     }

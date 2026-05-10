@@ -26,6 +26,19 @@ public final class AnnotationDescriptors {
     /** Fabric's {@code @Environment} — used during game-class env detection. */
     public static final String FABRIC_ENVIRONMENT = "Lnet/fabricmc/api/Environment;";
 
+    /**
+     * NeoForge's {@code @Mod} — FML's class-discovery marker on NeoForge.
+     * The scanner treats it as the loader-side equivalent of
+     * {@code @Entrypoint(MAIN)}: NeoForge has no manifest-level entrypoint
+     * registry, so {@code @Mod} *is* the registration. The TOML patcher
+     * also reads the recorded value to validate it matches the configured
+     * {@code mod_id}.
+     */
+    public static final String NEOFORGE_MOD = "Lnet/neoforged/fml/common/Mod;";
+
+    /** Forge's {@code @Mod} — same role as NeoForge's, different package. */
+    public static final String FORGE_MOD = "Lnet/minecraftforge/fml/common/Mod;";
+
     /** Internal name of the {@code MixinEnv.Env} enum used in the override annotation. */
     public static final String MIXIN_ENV_ENUM_INTERNAL = "me/roundaround/allay/api/MixinEnv$Env";
 }

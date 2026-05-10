@@ -126,6 +126,52 @@ final class TestClassFactory {
         return cw.toByteArray();
     }
 
+    /**
+     * A class annotated with NeoForge's {@code @Mod(modId)}. The scanner
+     * folds these into the {@code main} entrypoint bucket and exposes
+     * them under {@link ScanResult#modAnnotations()} for the FML patcher's
+     * validation pass.
+     */
+    static byte[] classWithNeoForgeMod(String fqn, String modId) {
+        return classWithMod(fqn, modId, AnnotationDescriptors.NEOFORGE_MOD);
+    }
+
+    /** A class annotated with Forge's {@code @Mod(modId)}. */
+    static byte[] classWithForgeMod(String fqn, String modId) {
+        return classWithMod(fqn, modId, AnnotationDescriptors.FORGE_MOD);
+    }
+
+    private static byte[] classWithMod(String fqn, String modId, String descriptor) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internal(fqn), null, "java/lang/Object", null);
+        AnnotationVisitor av = cw.visitAnnotation(descriptor, true);
+        av.visit("value", modId);
+        av.visitEnd();
+        defaultCtor(cw);
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    /**
+     * A class that carries both {@code @Entrypoint(MAIN)} and NeoForge's
+     * {@code @Mod(modId)} on the same type. Exists so the scanner test
+     * can verify the {@code @Mod}-fold doesn't double-count when a
+     * consumer writes both annotations.
+     */
+    static byte[] classWithBothMainEntrypointAndNeoForgeMod(String fqn, String modId) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internal(fqn), null, "java/lang/Object", null);
+        AnnotationVisitor entrypoint = cw.visitAnnotation(AnnotationDescriptors.ENTRYPOINT, false);
+        entrypoint.visit("value", "main");
+        entrypoint.visitEnd();
+        AnnotationVisitor mod = cw.visitAnnotation(AnnotationDescriptors.NEOFORGE_MOD, true);
+        mod.visit("value", modId);
+        mod.visitEnd();
+        defaultCtor(cw);
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
     /** An interface annotated {@code @InjectedInterface}. */
     static byte[] injectedInterface(String interfaceFqn) {
         ClassWriter cw = new ClassWriter(0);

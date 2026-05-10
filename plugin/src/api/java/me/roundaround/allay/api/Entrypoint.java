@@ -31,13 +31,23 @@ import java.lang.annotation.Target;
  *       gradle.properties; ModMenu's own interface, not a Fabric Loader one)</li>
  * </ul>
  *
- * <p>NeoForge and Forge ignore the entrypoints registry entirely — those
- * loaders use {@code @Mod}-annotated classes for mod discovery and have no
- * analog in their manifests. Annotating a class with {@code @Entrypoint}
- * when targeting an FML loader is harmless (the manifest patcher writes a
- * no-op entry the loader never reads) but it's noise — the FML-side entry
- * point is whatever {@code @Mod}-annotated class lives in that loader's
- * source tree.
+ * <p>NeoForge and Forge have no manifest-level entrypoint registry —
+ * FML discovers mod entry points by class-scanning for {@code @Mod} at
+ * runtime. Allay therefore treats {@code @Mod} itself as the FML
+ * equivalent of {@code @Entrypoint(MAIN)}: the bytecode scanner records
+ * every {@code @Mod} class it finds, folds the class FQN into the
+ * {@code main} entrypoint bucket so {@code processAnnotations}'s reporting
+ * matches the Fabric path, and the TOML manifest patcher validates that
+ * exactly one such class exists with a value matching {@code mod_id}
+ * (failing the build with an actionable message otherwise). The
+ * {@code @Mod} annotation is owned by FML and Allay can't synthesize it
+ * post-compile — the consumer's NeoForge/Forge source tree must still
+ * carry a real {@code @Mod}-annotated class. Writing {@code @Entrypoint(MAIN)}
+ * on the same class is allowed but redundant; the other slots
+ * ({@code CLIENT}, {@code SERVER}, {@code PRE_LAUNCH}, {@code MOD_MENU})
+ * are Fabric/Quilt concepts and have no FML manifest analog — wire those
+ * loaders' lifecycle hooks (e.g. {@code FMLClientSetupEvent}) directly
+ * inside the {@code @Mod} class.
  */
 @Target({ElementType.TYPE, ElementType.METHOD, ElementType.FIELD})
 @Retention(RetentionPolicy.CLASS)

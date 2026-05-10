@@ -8,11 +8,15 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
+import static me.roundaround.allay.annotations.TestClassFactory.classWithBothMainEntrypointAndNeoForgeMod;
 import static me.roundaround.allay.annotations.TestClassFactory.classWithFieldEntrypoint;
+import static me.roundaround.allay.annotations.TestClassFactory.classWithForgeMod;
 import static me.roundaround.allay.annotations.TestClassFactory.classWithMethodEntrypoint;
+import static me.roundaround.allay.annotations.TestClassFactory.classWithNeoForgeMod;
 import static me.roundaround.allay.annotations.TestClassFactory.classWithTypeEntrypoint;
 import static me.roundaround.allay.annotations.TestClassFactory.injectedInterface;
 import static me.roundaround.allay.annotations.TestClassFactory.internal;
@@ -161,6 +165,41 @@ class ClassFileScannerTest {
         ScanResult result = scan(classes);
         assertFalse(result.injectedInterfaces().containsKey("com.example.OrphanInterface"),
                 "interfaces with no implementing mixin produce no entry");
+    }
+
+    @Test
+    void neoforgeModRecordsValueAndFoldsIntoMainEntrypoint() throws IOException {
+        Path classes = writeClasses(
+                "com.example.NeoForgeMod", classWithNeoForgeMod("com.example.NeoForgeMod", "examplemod"));
+
+        ScanResult result = scan(classes);
+        assertEquals(Map.of("com.example.NeoForgeMod", "examplemod"), result.modAnnotations());
+        assertEquals(List.of("com.example.NeoForgeMod"), result.entrypoints().get("main"),
+                "@Mod folds into the main bucket so processAnnotations reporting matches the Fabric path");
+    }
+
+    @Test
+    void forgeModRecognizedTheSameWay() throws IOException {
+        Path classes = writeClasses(
+                "com.example.ForgeMod", classWithForgeMod("com.example.ForgeMod", "examplemod"));
+
+        ScanResult result = scan(classes);
+        assertEquals(Map.of("com.example.ForgeMod", "examplemod"), result.modAnnotations());
+        assertEquals(List.of("com.example.ForgeMod"), result.entrypoints().get("main"));
+    }
+
+    @Test
+    void modAnnotationDoesNotDoubleCountWithExplicitMainEntrypoint() throws IOException {
+        // A consumer who keeps both annotations on the same class shouldn't
+        // see the FQN appear twice in the main bucket — the fold checks
+        // for membership before adding.
+        Path classes = writeClasses(
+                "com.example.NeoForgeMod",
+                classWithBothMainEntrypointAndNeoForgeMod("com.example.NeoForgeMod", "examplemod"));
+
+        ScanResult result = scan(classes);
+        assertEquals(List.of("com.example.NeoForgeMod"), result.entrypoints().get("main"));
+        assertEquals(Map.of("com.example.NeoForgeMod", "examplemod"), result.modAnnotations());
     }
 
     @Test

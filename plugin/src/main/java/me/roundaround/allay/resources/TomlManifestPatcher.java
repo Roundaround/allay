@@ -57,9 +57,14 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>Allay's {@code @Entrypoint} annotation has no NeoForge/Forge analog
  *       in the manifest — those loaders use {@code @Mod}-annotated classes
- *       discovered by FML at runtime. Allay's entrypoint scan output is
- *       skipped here; consumer code on NeoForge/Forge is expected to
- *       carry its own {@code @Mod} class.</li>
+ *       discovered by FML at runtime. The patcher therefore does not emit
+ *       an {@code entrypoints} section on NeoForge/Forge. It does, however,
+ *       <strong>validate</strong> that the consumer's compiled classes
+ *       carry exactly one {@code @Mod} class whose value matches the
+ *       configured {@code mod_id}; the scanner records every {@code @Mod}
+ *       it sees, and a missing/duplicate/mismatched annotation fails the
+ *       build with an actionable message rather than producing a silently
+ *       broken JAR that FML won't discover at runtime.</li>
  * </ul>
  */
 public final class TomlManifestPatcher implements ManifestPatcher {
@@ -82,6 +87,8 @@ public final class TomlManifestPatcher implements ManifestPatcher {
 
     @Override
     public PatchResult patch(String sourceContent, PatchContext context) {
+        validateModAnnotation(context);
+
         CommentedConfig config = parseOrEmpty(sourceContent);
 
         applyTopLevelDefaults(config, context);
@@ -110,6 +117,46 @@ public final class TomlManifestPatcher implements ManifestPatcher {
                 "version", context.fullVersion()
         ));
         return new PatchResult(expanded, sidecars);
+    }
+
+    /**
+     * Enforce the FML class-discovery contract: the consumer must ship
+     * exactly one class annotated with NeoForge's or Forge's {@code @Mod}
+     * (the scanner records both descriptors into
+     * {@link me.roundaround.allay.annotations.ScanResult#modAnnotations()}),
+     * and that annotation's value must equal the configured
+     * {@code mod_id}. Any deviation fails the build with an actionable
+     * message — FML wouldn't load a JAR with zero or mismatched
+     * {@code @Mod} classes anyway, so failing here surfaces the problem
+     * during build instead of at game-launch time.
+     */
+    private static void validateModAnnotation(PatchContext context) {
+        Map<String, String> mods = context.scanResult().modAnnotations();
+        String modId = context.modId();
+        if (mods == null || mods.isEmpty()) {
+            throw new IllegalStateException(
+                    "Allay: no @Mod-annotated class found in compiled output."
+                            + " NeoForge/Forge discover mod entry points by class scan, not"
+                            + " by manifest registration — annotate your mod's entry-point"
+                            + " class with @Mod(\"" + modId + "\") so FML picks it up at runtime.");
+        }
+        if (mods.size() > 1) {
+            throw new IllegalStateException(
+                    "Allay: multiple @Mod-annotated classes found "
+                            + mods.keySet()
+                            + ". FML expects exactly one @Mod class per mod;"
+                            + " keep one and remove the rest.");
+        }
+        Map.Entry<String, String> only = mods.entrySet().iterator().next();
+        String classFqn = only.getKey();
+        String declared = only.getValue();
+        if (!modId.equals(declared)) {
+            throw new IllegalStateException(
+                    "Allay: @Mod value \"" + declared + "\" on " + classFqn
+                            + " does not match mod_id \"" + modId + "\"."
+                            + " FML pairs the @Mod class to the manifest entry by id —"
+                            + " update one to match the other.");
+        }
     }
 
     /**

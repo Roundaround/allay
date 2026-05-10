@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TomlManifestPatcherTest {
@@ -158,10 +159,59 @@ class TomlManifestPatcherTest {
         Map<String, List<String>> entrypoints = Map.of(
                 "main", List.of("com.example.MyMod"),
                 "client", List.of("com.example.MyModClient"));
-        ScanResult scan = new ScanResult(entrypoints, Map.of(), Map.of());
+        ScanResult scan = new ScanResult(entrypoints, Map.of(), Map.of(), validMod());
         String out = neoforge.patch(null, ctx().scanResult(scan).build()).manifestContent();
         assertFalse(out.contains("entrypoints"),
                 "TOML output must not have an 'entrypoints' section: " + out);
+    }
+
+    @Test
+    void missingModAnnotationFailsWithActionableMessage() {
+        // FML discovers mod entry points by class scan, not by manifest
+        // registration — a build with zero @Mod classes wouldn't produce a
+        // loadable JAR, so the patcher must surface the problem at build time.
+        ScanResult scan = new ScanResult(Map.of(), Map.of(), Map.of(), Map.of());
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> neoforge.patch(null, ctx().scanResult(scan).build()));
+        assertTrue(ex.getMessage().contains("no @Mod-annotated class"),
+                "Failure cites the missing annotation: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("@Mod(\"testmod\")"),
+                "Failure suggests the exact annotation to add, with the configured mod_id: " + ex.getMessage());
+    }
+
+    @Test
+    void multipleModAnnotationsFail() {
+        ScanResult scan = new ScanResult(Map.of(), Map.of(), Map.of(),
+                Map.of("com.example.A", "testmod", "com.example.B", "testmod"));
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> neoforge.patch(null, ctx().scanResult(scan).build()));
+        assertTrue(ex.getMessage().contains("multiple @Mod-annotated classes"),
+                "Failure cites the multiplicity: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("com.example.A")
+                        && ex.getMessage().contains("com.example.B"),
+                "Failure names every offending class: " + ex.getMessage());
+    }
+
+    @Test
+    void modAnnotationValueMismatchFails() {
+        ScanResult scan = new ScanResult(Map.of(), Map.of(), Map.of(),
+                Map.of("com.example.MyMod", "wrongid"));
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> neoforge.patch(null, ctx().scanResult(scan).build()));
+        assertTrue(ex.getMessage().contains("\"wrongid\""),
+                "Failure cites the declared value: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("\"testmod\""),
+                "Failure cites the configured mod_id: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("com.example.MyMod"),
+                "Failure names the offending class: " + ex.getMessage());
+    }
+
+    @Test
+    void forgePatcherEnforcesModAnnotationToo() {
+        // Same validation contract on Forge.
+        ScanResult scan = new ScanResult(Map.of(), Map.of(), Map.of(), Map.of());
+        assertThrows(IllegalStateException.class,
+                () -> forge.patch(null, ctx().scanResult(scan).build()));
     }
 
     @Test
@@ -171,7 +221,7 @@ class TomlManifestPatcherTest {
         Map<String, List<String>> injected = Map.of(
                 "com.example.testmod.Mountable",
                 List.of("net.minecraft.entity.Entity"));
-        ScanResult scan = new ScanResult(Map.of(), Map.of(), injected);
+        ScanResult scan = new ScanResult(Map.of(), Map.of(), injected, validMod());
         ManifestPatcher.PatchResult result = neoforge.patch(null, ctx().scanResult(scan).build());
 
         // Manifest gains the interfaceInjections key on [[mods]] pointing at
@@ -212,7 +262,7 @@ class TomlManifestPatcherTest {
         Map<String, List<String>> injected = Map.of(
                 "com.example.testmod.Mountable",
                 List.of("net.minecraft.entity.Entity"));
-        ScanResult scan = new ScanResult(Map.of(), Map.of(), injected);
+        ScanResult scan = new ScanResult(Map.of(), Map.of(), injected, validMod());
         ManifestPatcher.PatchResult result = forge.patch(null, ctx().scanResult(scan).build());
         assertEquals(1, result.sidecars().size());
         Config parsed = parseToml(result.manifestContent());
@@ -258,6 +308,16 @@ class TomlManifestPatcherTest {
         return new CtxBuilder();
     }
 
+    /**
+     * Default {@code @Mod} scan-finding for the {@code "testmod"} fixture.
+     * Every test that doesn't explicitly exercise the missing/duplicate/
+     * mismatch paths gets this baked into its scan result so the
+     * validation check passes.
+     */
+    private static Map<String, String> validMod() {
+        return Map.of("com.example.testmod.TestMod", "testmod");
+    }
+
     /** Minimal builder so each test only spells out what it cares about. */
     private static final class CtxBuilder {
         String groupId = "com.example";
@@ -267,7 +327,7 @@ class TomlManifestPatcherTest {
         String loaderVersion = "0.16.0";
         String allayVersion = "0.1.0-SNAPSHOT";
         String fabricApiVersion = null;
-        ScanResult scanResult = ScanResult.empty();
+        ScanResult scanResult = new ScanResult(Map.of(), Map.of(), Map.of(), validMod());
         List<String> mixinConfigFilenames = List.of();
 
         CtxBuilder scanResult(ScanResult s) { this.scanResult = s; return this; }
