@@ -50,7 +50,7 @@ public final class CompilationConfigurator implements Configurator {
         project.afterEvaluate(p -> {
             AllayExtension extension = p.getExtensions().getByType(AllayExtension.class);
             addRepositories(p, extension);
-            addConditionalDependencies(p);
+            addConditionalDependencies(p, extension);
         });
     }
 
@@ -184,22 +184,56 @@ public final class CompilationConfigurator implements Configurator {
         });
     }
 
-    private void addConditionalDependencies(Project project) {
+    private void addConditionalDependencies(Project project, AllayExtension extension) {
         DependencyHandler dependencies = project.getDependencies();
 
         // The active loader's launcher artifact is always added — it's the entry point
         // every consumer mod runs through (SPEC §5.3). Coordinate varies per loader:
         // net.fabricmc:fabric-loader, net.neoforged:neoforge, net.minecraftforge:forge,
         // org.quiltmc:quilt-loader.
-        addLauncherDependency(dependencies);
-        addFabricInstallerLibraries(project, dependencies);
-        addNeoForgeForgeUserdevLibraries(project, dependencies);
-        addLoaderConditionalDependencies(project, dependencies);
+        addLauncherDependency(dependencies, extension);
+        addFabricInstallerLibraries(project, dependencies, extension);
+        addNeoForgeForgeUserdevLibraries(project, dependencies, extension);
+        addLoaderConditionalDependencies(project, dependencies, extension);
     }
 
     /**
-     * Add the active loader's launcher artifact on {@code implementation}
-     * as a plain coordinate.
+     * Resolve the configuration name a "main-scope" dependency should land
+     * on based on whether the project is in library mode (SPEC §4.5 +
+     * §5.3). Library mode flips {@code implementation} →
+     * {@code compileOnly} + {@code testCompileOnly} + {@code testRuntimeOnly}
+     * so the published POM stays clean of loader / game / mixin / addon
+     * deps (a downstream consumer's {@code {libId}Bundle} resolution closure
+     * would otherwise transitively pull them in via the library's POM).
+     *
+     * <p>The three test scopes restore compile + runtime visibility within
+     * the library project itself: {@code testCompileOnly} so a test that
+     * imports loader-only types compiles, {@code testRuntimeOnly} so the
+     * library's own tests can actually invoke loader code. {@code compileOnly}
+     * by itself doesn't propagate to either test classpath (test source
+     * configurations don't extend main's {@code compileOnly}).
+     *
+     * <p>For library-mode {@code runClient}/{@code runServer}, see
+     * {@code RunConfigConfigurator} — it augments the JavaExec classpath
+     * with {@code compileClasspath} so the same compileOnly deps are
+     * resolvable at task-execution time.
+     */
+    private static void addLibraryAwareMainScopeDep(
+            DependencyHandler dependencies, AllayExtension extension, String coord) {
+        if (extension.isConfiguredForLibrary()) {
+            dependencies.add(JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME, coord);
+            dependencies.add(JavaPlugin.TEST_COMPILE_ONLY_CONFIGURATION_NAME, coord);
+            dependencies.add(JavaPlugin.TEST_RUNTIME_ONLY_CONFIGURATION_NAME, coord);
+        } else {
+            dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME, coord);
+        }
+    }
+
+    /**
+     * Add the active loader's launcher artifact as a plain coordinate via
+     * {@link #addLibraryAwareMainScopeDep} — {@code implementation} in
+     * consumer mode, {@code compileOnly} + {@code testCompileOnly} +
+     * {@code testRuntimeOnly} in library mode (§5.3.1).
      *
      * <p>For NeoForge and Forge this resolves to the {@code universalJar}
      * variant — the patched-Minecraft+platform-classes JAR — which is
@@ -212,18 +246,19 @@ public final class CompilationConfigurator implements Configurator {
      * inside the {@code -userdev.jar} classifier (Forge has no Gradle
      * module at all). {@link #addNeoForgeForgeUserdevLibraries} fills
      * that gap by reading {@code config.json} from the userdev artifact
-     * and declaring each entry as its own {@code implementation} dep.
+     * and declaring each entry as its own main-scope dep.
      */
-    private void addLauncherDependency(DependencyHandler dependencies) {
+    private void addLauncherDependency(DependencyHandler dependencies, AllayExtension extension) {
         String coord = activeLoader.launcherCoordinate(
                 properties.loaderVersion.get(), properties.minecraftVersion.get());
-        dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME, coord);
+        addLibraryAwareMainScopeDep(dependencies, extension, coord);
     }
 
     /**
      * For Fabric and Quilt, read the loader JAR's {@code fabric-installer.json}
      * resource via {@link FabricInstallerLibrariesValueSource} and declare
-     * each library entry as an {@code implementation} dependency.
+     * each library entry as a main-scope dependency via
+     * {@link #addLibraryAwareMainScopeDep}.
      *
      * <p>Why: {@code fabric-loader-X.pom} is a stub — Fabric's actual
      * compile-time library list (sponge-mixin, ASM, mixinextras, …) ships
@@ -238,7 +273,7 @@ public final class CompilationConfigurator implements Configurator {
      * resolved JAR file as a build input, so a loader-version bump
      * invalidates the cache cleanly.
      */
-    private void addFabricInstallerLibraries(Project project, DependencyHandler dependencies) {
+    private void addFabricInstallerLibraries(Project project, DependencyHandler dependencies, AllayExtension extension) {
         if (!activeLoader.fabricCompatibleAddons()) {
             // NeoForge / Forge ship their compile-time libraries inside a
             // -userdev.jar classifier; addNeoForgeForgeUserdevLibraries
@@ -263,18 +298,21 @@ public final class CompilationConfigurator implements Configurator {
                                     return files.isEmpty() ? null : files.iterator().next();
                                 }))));
 
-        // Add each installer-listed library as an implementation dep. Triggers
+        // Add each installer-listed library as a main-scope dep. Triggers
         // resolution of the ValueSource at config time — which in turn forces
         // the detached configuration to resolve. CC fingerprints both.
+        // Library mode routes through compileOnly + test scopes for POM
+        // hygiene; see addLibraryAwareMainScopeDep.
         for (String libCoord : coords.get()) {
-            dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME, libCoord);
+            addLibraryAwareMainScopeDep(dependencies, extension, libCoord);
         }
     }
 
     /**
      * For NeoForge and Forge, resolve the {@code -userdev.jar} classifier
      * via {@link LoaderUserdevLibrariesValueSource} and declare each
-     * library entry as an {@code implementation} dependency.
+     * library entry as a main-scope dependency via
+     * {@link #addLibraryAwareMainScopeDep}.
      *
      * <p>Why: a plain {@code implementation("net.neoforged:neoforge:V")}
      * only matches variants under the implicit
@@ -314,7 +352,7 @@ public final class CompilationConfigurator implements Configurator {
      * {@code init_loader_testing} property already wires
      * {@code net.neoforged:testframework}.
      */
-    private void addNeoForgeForgeUserdevLibraries(Project project, DependencyHandler dependencies) {
+    private void addNeoForgeForgeUserdevLibraries(Project project, DependencyHandler dependencies, AllayExtension extension) {
         if (activeLoader != LoaderProfile.NEOFORGE && activeLoader != LoaderProfile.FORGE) {
             return;
         }
@@ -344,7 +382,7 @@ public final class CompilationConfigurator implements Configurator {
                                 }))));
 
         for (String libCoord : coords.get()) {
-            dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME, libCoord);
+            addLibraryAwareMainScopeDep(dependencies, extension, libCoord);
         }
     }
 
@@ -354,12 +392,23 @@ public final class CompilationConfigurator implements Configurator {
      * testing harness. Gated by both the property's presence AND the
      * active loader (most are Fabric/Quilt-only since NeoForge/Forge bundle
      * the equivalents into their launcher artifact).
+     *
+     * <p>Main-scope deps (Fabric API, DevLogin, QSL, and ModMenu when it
+     * isn't already on {@code compileOnly}) route through
+     * {@link #addLibraryAwareMainScopeDep} so library-mode projects keep
+     * their published POMs clean (§5.3.1). The test-framework dep stays
+     * on {@code testImplementation} in either mode — test scopes never
+     * reach the published POM.
      */
-    private void addLoaderConditionalDependencies(Project project, DependencyHandler dependencies) {
+    private void addLoaderConditionalDependencies(Project project, DependencyHandler dependencies, AllayExtension extension) {
         // Per-loader JUnit testing harness when init_loader_testing=true.
         // Fabric: net.fabricmc:fabric-loader-junit. NeoForge: net.neoforged:testframework.
         // Forge: net.minecraftforge:testframework. Quilt: piggybacks on the Fabric harness
         // because Quilt loader is binary-compatible with Fabric.
+        //
+        // Always on testImplementation regardless of library mode — test
+        // configurations don't contribute to the published POM, so a
+        // library can use the harness for its own tests without leaking it.
         if (properties.initLoaderTesting.get()) {
             String testCoord = switch (activeLoader) {
                 case FABRIC -> Constants.fabricLoaderJUnitCoordinates(properties.loaderVersion.get());
@@ -373,31 +422,39 @@ public final class CompilationConfigurator implements Configurator {
         // Fabric API — Fabric/Quilt only (Quilt is Fabric-API-compatible). NeoForge/Forge
         // bundle their API into the loader artifact itself, so there's no analog.
         if (properties.fabricVersion.isPresent() && activeLoader.fabricCompatibleAddons()) {
-            dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
+            addLibraryAwareMainScopeDep(dependencies, extension,
                     Constants.fabricApiCoordinates(
                             properties.fabricVersion.get(),
                             properties.minecraftVersion.get()));
         }
 
-        // ModMenu — Fabric/Quilt only.
+        // ModMenu — Fabric/Quilt only. In library mode, the dep flows through
+        // the library-aware helper regardless of {@code mod_menu_compile_only}
+        // (a library's POM should never carry ModMenu as a runtime dep — that
+        // ModMenu screen is a Fabric-only consumer concern); the consumer-facing
+        // toggle is only relevant when this project is NOT a library itself.
         if (properties.modMenuVersion.isPresent() && activeLoader.fabricCompatibleAddons()) {
-            String configuration = properties.modMenuCompileOnly.get()
-                    ? JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME
-                    : JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME;
-            dependencies.add(configuration,
-                    Constants.modMenuCoordinates(properties.modMenuVersion.get()));
+            String modMenuCoord = Constants.modMenuCoordinates(properties.modMenuVersion.get());
+            if (extension.isConfiguredForLibrary()) {
+                addLibraryAwareMainScopeDep(dependencies, extension, modMenuCoord);
+            } else {
+                String configuration = properties.modMenuCompileOnly.get()
+                        ? JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME
+                        : JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME;
+                dependencies.add(configuration, modMenuCoord);
+            }
         }
 
         // DevLogin — Fabric/Quilt only.
         if (properties.devLoginVersion.isPresent() && activeLoader.fabricCompatibleAddons()) {
-            dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
+            addLibraryAwareMainScopeDep(dependencies, extension,
                     Constants.devLoginCoordinates(properties.devLoginVersion.get()));
         }
 
         // QSL is a Quilt-only optional add-on. Stretch goal — the artifact coordinate
         // is a placeholder until verified against a real Quilt consumer.
         if (properties.qslVersion.isPresent() && activeLoader == LoaderProfile.QUILT) {
-            dependencies.add(JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
+            addLibraryAwareMainScopeDep(dependencies, extension,
                     "org.quiltmc:qsl:" + properties.qslVersion.get());
         }
     }

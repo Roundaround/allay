@@ -345,6 +345,211 @@ class CompilationConfiguratorFunctionalTest {
         assertTrue(repos.contains("REPO: ModMenu"), "ModMenu repo present when mod_menu_version set: " + repos);
     }
 
+    @Test
+    void libraryModeRoutesLauncherToCompileOnlyAndTestScopes() throws IOException {
+        // SPEC §5.3.1: configureForLibrary() reroutes implementation-bound
+        // deps to compileOnly + testCompileOnly + testRuntimeOnly so the
+        // published POM stays clean of loader / userdev / game / mixin /
+        // addon deps. compileOnly handles main compile; the test scopes
+        // restore compile + runtime visibility within the library's own
+        // tests (the main `compileOnly` bucket does not propagate to
+        // either test configuration automatically).
+        writeBuild("""
+                allay {
+                    configureForLibrary()
+                }
+                """);
+        writeGradleProperties("");
+
+        String compileOnly = depsOf("compileOnly");
+        String testCompileOnly = depsOf("testCompileOnly");
+        String testRuntimeOnly = depsOf("testRuntimeOnly");
+        String implementation = depsOf("implementation");
+
+        assertTrue(compileOnly.contains("net.fabricmc:fabric-loader:0.16.0"),
+                "Library mode: launcher on compileOnly: " + compileOnly);
+        assertTrue(testCompileOnly.contains("net.fabricmc:fabric-loader:0.16.0"),
+                "Library mode: launcher on testCompileOnly: " + testCompileOnly);
+        assertTrue(testRuntimeOnly.contains("net.fabricmc:fabric-loader:0.16.0"),
+                "Library mode: launcher on testRuntimeOnly: " + testRuntimeOnly);
+        assertFalse(implementation.contains("net.fabricmc:fabric-loader"),
+                "Library mode: launcher NOT on implementation: " + implementation);
+    }
+
+    @Test
+    void libraryModeRoutesAddonsToCompileOnlyAndTestScopes() throws IOException {
+        // Same reroute applies to every loader-conditional main-scope dep:
+        // Fabric API, ModMenu, DevLogin. The test-framework dep stays on
+        // testImplementation (test scopes never reach the published POM, so
+        // no override is needed there).
+        writeBuild("""
+                allay {
+                    configureForLibrary()
+                }
+                """);
+        writeGradleProperties("""
+                fabric_version=0.100.0
+                mod_menu_version=11.0.0
+                dev_login_version=1.0.0
+                init_loader_testing=true
+                """);
+
+        String compileOnly = depsOf("compileOnly");
+        String testRuntimeOnly = depsOf("testRuntimeOnly");
+        String implementation = depsOf("implementation");
+        String testImplementation = depsOf("testImplementation");
+
+        assertTrue(compileOnly.contains("net.fabricmc.fabric-api:fabric-api:0.100.0+26.1"),
+                "Library mode: fabric-api on compileOnly: " + compileOnly);
+        assertTrue(compileOnly.contains("com.terraformersmc:modmenu:11.0.0"),
+                "Library mode: modmenu on compileOnly: " + compileOnly);
+        assertTrue(compileOnly.contains("com.ptsmods:devlogin:1.0.0"),
+                "Library mode: devlogin on compileOnly: " + compileOnly);
+        assertTrue(testRuntimeOnly.contains("net.fabricmc.fabric-api:fabric-api:0.100.0+26.1"),
+                "Library mode: fabric-api on testRuntimeOnly: " + testRuntimeOnly);
+        assertTrue(testRuntimeOnly.contains("com.terraformersmc:modmenu:11.0.0"),
+                "Library mode: modmenu on testRuntimeOnly: " + testRuntimeOnly);
+        assertTrue(testRuntimeOnly.contains("com.ptsmods:devlogin:1.0.0"),
+                "Library mode: devlogin on testRuntimeOnly: " + testRuntimeOnly);
+        assertFalse(implementation.contains("net.fabricmc.fabric-api"),
+                "Library mode: fabric-api NOT on implementation: " + implementation);
+        assertFalse(implementation.contains("com.terraformersmc:modmenu"),
+                "Library mode: modmenu NOT on implementation: " + implementation);
+        assertFalse(implementation.contains("com.ptsmods:devlogin"),
+                "Library mode: devlogin NOT on implementation: " + implementation);
+        assertTrue(testImplementation.contains("net.fabricmc:fabric-loader-junit:0.16.0"),
+                "Library mode: test framework stays on testImplementation: " + testImplementation);
+    }
+
+    @Test
+    void libraryModeOverridesModMenuCompileOnlyKnob() throws IOException {
+        // mod_menu_compile_only is a consumer-facing toggle: when true,
+        // ModMenu rides on compileOnly so it never lands on the consumer's
+        // runtime classpath. Library mode forces the compileOnly path
+        // (plus the test scopes) regardless — a library should never ship
+        // ModMenu as a runtime dep on its POM, even when the consumer toggle
+        // is false.
+        writeBuild("""
+                allay {
+                    configureForLibrary()
+                }
+                """);
+        writeGradleProperties("""
+                mod_menu_version=11.0.0
+                mod_menu_compile_only=false
+                """);
+
+        String compileOnly = depsOf("compileOnly");
+        String testRuntimeOnly = depsOf("testRuntimeOnly");
+        String implementation = depsOf("implementation");
+
+        assertTrue(compileOnly.contains("com.terraformersmc:modmenu:11.0.0"),
+                "Library mode overrides mod_menu_compile_only=false → compileOnly: " + compileOnly);
+        assertTrue(testRuntimeOnly.contains("com.terraformersmc:modmenu:11.0.0"),
+                "Library mode adds modmenu to testRuntimeOnly: " + testRuntimeOnly);
+        assertFalse(implementation.contains("com.terraformersmc:modmenu"),
+                "Library mode keeps modmenu off implementation regardless of toggle: " + implementation);
+    }
+
+    @Test
+    void libraryModeFabricInstallerLibrariesRoutedToCompileOnly() throws IOException {
+        // sponge-mixin and the Fabric installer's other libraries flow
+        // through the same library-aware helper. The launcher resolves
+        // a real Fabric loader JAR to read fabric-installer.json, so this
+        // test requires network access — same constraint as
+        // neoforgeRealVersionPullsUserdevLibrariesOntoImplementation above.
+        writeBuild("""
+                allay {
+                    configureForLibrary()
+                }
+                """);
+        writeGradleProperties("");
+
+        String compileOnly = depsOf("compileOnly");
+        String testRuntimeOnly = depsOf("testRuntimeOnly");
+        String implementation = depsOf("implementation");
+
+        assertTrue(compileOnly.contains("net.fabricmc:sponge-mixin"),
+                "Library mode: sponge-mixin on compileOnly: " + compileOnly);
+        assertTrue(testRuntimeOnly.contains("net.fabricmc:sponge-mixin"),
+                "Library mode: sponge-mixin on testRuntimeOnly: " + testRuntimeOnly);
+        assertFalse(implementation.contains("net.fabricmc:sponge-mixin"),
+                "Library mode: sponge-mixin NOT on implementation: " + implementation);
+    }
+
+    @Test
+    void libraryModePublishedPomExcludesLoaderAndAddonDeps() throws IOException {
+        // End-to-end POM-hygiene check: generate the actual Maven POM the
+        // `maven` publication would publish (from the `java` software
+        // component, per PublishingConfigurator.wireArtifacts), and assert
+        // none of the loader / addon coordinates appear. Sets stub Maven
+        // credentials so CorePluginsConfigurator applies maven-publish.
+        writeBuild("""
+                allay {
+                    configureForLibrary()
+                }
+                """);
+        writeGradleProperties("""
+                fabric_version=0.100.0
+                mod_menu_version=11.0.0
+                dev_login_version=1.0.0
+                init_loader_testing=true
+                selfHostedMavenUser=ci-stub
+                selfHostedMavenPass=ci-stub
+                """);
+
+        run("generatePomFileForMavenPublication");
+        File pomFile = new File(projectDir, "build/publications/maven/pom-default.xml");
+        assertTrue(pomFile.exists(),
+                "Generated POM at build/publications/maven/pom-default.xml");
+        String pom = java.nio.file.Files.readString(pomFile.toPath());
+
+        assertFalse(pom.contains("<artifactId>fabric-loader</artifactId>"),
+                "POM excludes Fabric loader: " + pom);
+        assertFalse(pom.contains("<artifactId>fabric-api</artifactId>"),
+                "POM excludes Fabric API: " + pom);
+        assertFalse(pom.contains("<artifactId>modmenu</artifactId>"),
+                "POM excludes ModMenu: " + pom);
+        assertFalse(pom.contains("<artifactId>devlogin</artifactId>"),
+                "POM excludes DevLogin: " + pom);
+        assertFalse(pom.contains("<artifactId>sponge-mixin</artifactId>"),
+                "POM excludes sponge-mixin: " + pom);
+    }
+
+    @Test
+    void libraryModeNeoforgePublishedPomExcludesUserdevLibraries() throws IOException {
+        // The userdev-libraries path (NeoForge / Forge) flows through the
+        // same library-aware helper. A real NeoForge version is required
+        // to force userdev resolution at config time (a stub would silently
+        // degrade to the empty-libraries fallback and the test wouldn't
+        // verify the reroute).
+        writeBuild("""
+                allay {
+                    configureForLibrary()
+                }
+                """);
+        writeGradleProperties("""
+                loader=neoforge
+                loader_version=26.1.2.36-beta
+                selfHostedMavenUser=ci-stub
+                selfHostedMavenPass=ci-stub
+                """);
+
+        run("generatePomFileForMavenPublication");
+        File pomFile = new File(projectDir, "build/publications/maven/pom-default.xml");
+        assertTrue(pomFile.exists());
+        String pom = java.nio.file.Files.readString(pomFile.toPath());
+
+        assertFalse(pom.contains("<artifactId>neoforge</artifactId>"),
+                "POM excludes NeoForge launcher: " + pom);
+        assertFalse(pom.contains("<groupId>net.neoforged.fancymodloader</groupId>"),
+                "POM excludes fancymodloader: " + pom);
+        assertFalse(pom.contains("<artifactId>sponge-mixin</artifactId>"),
+                "POM excludes sponge-mixin: " + pom);
+        assertFalse(pom.contains("<artifactId>bus</artifactId>"),
+                "POM excludes NeoForge event bus: " + pom);
+    }
+
     private String depsOf(String configuration) throws IOException {
         return run("dependencies", "--configuration", configuration).getOutput();
     }

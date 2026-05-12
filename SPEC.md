@@ -625,6 +625,30 @@ analogous concept):
 - Quilt Standard Library on `implementation` (when `qsl_version` is set; `loader=quilt`
   only).
 
+#### 5.3.1. Library-mode scope override
+
+When `configureForLibrary()` is set (§4.5), every dep listed above as `implementation`
+is rerouted onto `compileOnly` + `testCompileOnly` + `testRuntimeOnly` instead. With
+`java-library` applied:
+
+- `compileOnly` keeps the dep on `compileClasspath` (so the library compiles against
+  the loader / userdev / Fabric API / etc.) but excludes it from the published POM
+  — exactly the hygiene a shared library needs so a downstream consumer's
+  `{libId}Bundle` resolution closure doesn't accidentally pull in the library's
+  loader deps as transitives.
+- `testCompileOnly` + `testRuntimeOnly` restore compile + runtime visibility for
+  the library's own tests; test configurations don't propagate to the published
+  POM either.
+
+`runClient`/`runServer` on a library-mode project augments the JavaExec classpath
+with `compileClasspath` so the same `compileOnly` deps are resolvable at task
+execution. The launcher coord, the Fabric-installer-listed libraries, the
+NeoForge/Forge userdev libraries, Fabric API, ModMenu (regardless of
+`mod_menu_compile_only`), DevLogin, and QSL all flow through this override.
+
+The loader JUnit harness stays on `testImplementation` in either mode — test scopes
+never reach the published POM, so no override is needed there.
+
 ### 5.4. Library Bundling
 
 The library is consumed as a published binary dependency — its compiled `.class` files,

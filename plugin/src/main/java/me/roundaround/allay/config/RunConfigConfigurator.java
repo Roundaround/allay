@@ -2,6 +2,7 @@ package me.roundaround.allay.config;
 
 import com.google.gson.Gson;
 import me.roundaround.allay.AllayProperties;
+import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.RuleEvaluator;
 import me.roundaround.allay.game.VersionMetadata;
@@ -138,6 +139,7 @@ public final class RunConfigConfigurator implements Configurator {
             task.classpath(
                     mainOutput,
                     project.getConfigurations().getByName("runtimeClasspath"));
+            augmentClasspathForLibraryMode(project, task);
         });
 
         project.getTasks().register("runServer", JavaExec.class, task -> {
@@ -149,7 +151,36 @@ public final class RunConfigConfigurator implements Configurator {
             task.classpath(
                     mainOutput,
                     project.getConfigurations().getByName("runtimeClasspath"));
+            augmentClasspathForLibraryMode(project, task);
         });
+    }
+
+    /**
+     * Library-mode projects ({@code configureForLibrary()}) carry their
+     * loader / userdev / game / mixin deps on {@code compileOnly} +
+     * {@code testCompileOnly} + {@code testRuntimeOnly} instead of
+     * {@code implementation} (see {@code CompilationConfigurator
+     * .addLibraryAwareMainScopeDep}) so the published POM stays clean.
+     * The side effect is that {@code runtimeClasspath} no longer carries
+     * those deps, which would leave {@code runClient}/{@code runServer}
+     * unable to launch.
+     *
+     * <p>To restore runnability for the library project itself, append
+     * {@code compileClasspath} to the JavaExec classpath. {@code
+     * compileClasspath} extends from {@code compileOnly} +
+     * {@code implementation} + {@code api}, so it sees all of the
+     * compile-only loader deps plus anything the library itself declared
+     * on the standard main scopes. Duplicates with {@code runtimeClasspath}
+     * are harmless — JavaExec's classpath FileCollection deduplicates.
+     *
+     * <p>This is gated on library mode so non-library consumer mods
+     * keep the previously narrow {@code runtimeClasspath} composition.
+     */
+    private static void augmentClasspathForLibraryMode(Project project, JavaExec task) {
+        AllayExtension extension = project.getExtensions().getByType(AllayExtension.class);
+        if (extension.isConfiguredForLibrary()) {
+            task.classpath(project.getConfigurations().getByName("compileClasspath"));
+        }
     }
 
     private enum RunKind {CLIENT, SERVER}
