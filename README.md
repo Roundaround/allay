@@ -2,7 +2,7 @@
 
 A self-contained Gradle plugin for Minecraft mod development on **Minecraft 26.1+**. Allay owns the whole pipeline directly — game-artifact resolution from Mojang, asset and native-library provisioning, run-config generation, annotation-driven mod metadata, build-time constants, variant builds, library bundling, Maven publishing, and Modrinth + CurseForge publishing — without applying any upstream mod-toolchain plugin.
 
-> **Status:** pre-1.0. The 19-phase implementation plan in [`TASKS.md`](TASKS.md) is feature-complete against [`SPEC.md`](SPEC.md); some end-to-end smoke paths live in [`scripts/maintainer-smoke.md`](scripts/maintainer-smoke.md) rather than CI because they depend on real Mojang downloads or per-user filesystem state.
+> **Status:** pre-1.0. The 19-phase implementation plan is feature-complete against [`SPEC.md`](SPEC.md); some end-to-end smoke paths live in [`scripts/maintainer-smoke.md`](scripts/maintainer-smoke.md) rather than CI because they depend on real Mojang downloads or per-user filesystem state. Phase-by-phase status lives in the consolidated workspace [`TASKS.md`](../claude-workdir/TASKS.md) (this repo's [`TASKS.md`](TASKS.md) is a short snapshot pointing there).
 
 ## Why Allay
 
@@ -207,7 +207,7 @@ To run either:
 ## Documentation
 
 - [`SPEC.md`](SPEC.md) — the design contract. Every responsibility, behavior, configuration-surface element, and custom task. Read this before opening a non-trivial PR.
-- [`TASKS.md`](TASKS.md) — phased implementation plan with completion notes. Useful for understanding why each piece looks the way it does.
+- [`TASKS.md`](TASKS.md) — short status pointer; the full phase-by-phase implementation plan with completion notes lives in the workspace-level [`claude-workdir/TASKS.md`](../claude-workdir/TASKS.md) alongside the Trove and consumer-mod tasks.
 - [`CLAUDE.md`](CLAUDE.md) — repo rules + workflow conventions for AI-assisted contributions.
 - [`scripts/maintainer-smoke.md`](scripts/maintainer-smoke.md) — runbook for the end-to-end smoke tests that don't run in CI (real Mojang downloads, hash-mismatch corruption, real platform-publish dry runs).
 

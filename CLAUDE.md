@@ -32,7 +32,7 @@ A working predecessor lives at `../roundalib-gradle`. It implements much of what
 - The eager `BuildContext` record-snapshot pattern (loaded at apply time). Allay uses `Provider<T>` chains for configuration-cache friendliness; commitment #2 makes this non-negotiable.
 - The four-phase `ProjectConfigurator` interface (`runFirst` / `afterProjectEval` / `afterLoomApply` / `runLast`). Allay's single `apply(Project)` is intentional — afterEvaluate work is opt-in per configurator, not built into the interface.
 
-`TASKS.md` carries per-phase pointers at the end of the file naming the specific predecessor files to consult when each phase comes up.
+The workspace-level [`claude-workdir/TASKS.md`](../claude-workdir/TASKS.md) carries the predecessor-file pointers per phase (under "Allay — Predecessor reference per phase"); local [`TASKS.md`](TASKS.md) is a short status snapshot.
 
 ## Repository status
 
