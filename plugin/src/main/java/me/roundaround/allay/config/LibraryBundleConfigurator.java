@@ -153,7 +153,8 @@ public final class LibraryBundleConfigurator implements Configurator {
             }
 
             addBomPlatformDep(p, library, identity);
-            registerPerLoaderSubstitution(p, library, identity, activeLoader.id());
+            registerPerLoaderSubstitution(p, library, identity, activeLoader.id(),
+                    properties.minecraftVersion.get());
             wireBundleInfoIntoSourceSet(p, generateBundleInfo);
             wireShadowJarOutputIntoAssemble(p);
         });
@@ -255,6 +256,36 @@ public final class LibraryBundleConfigurator implements Configurator {
                             + ":" + identity.id() + ") for IDE attach. "
                             + "NEVER added to a source set.");
         });
+
+        // Wire the bundle into the consumer's compile and runtime classpaths.
+        // Without this, consumer source that references library types
+        // (the whole point of bundling) doesn't compile — A5 dropped the
+        // legacy `populateBundleConfigurations` path that handled this
+        // implicitly, and the redesign left the classpath wiring out.
+        //
+        // Why compile + runtime + test variants:
+        //   - compileClasspath: consumer source references library types
+        //     (e.g. `me.roundaround.trove.config.option.IntConfigOption`).
+        //   - runtimeClasspath: dev-time `runClient` boots the consumer
+        //     UNSHADED, so library classes need to be loadable at their
+        //     original FQNs. (The shaded JAR's relocated copies are only
+        //     present in publish/distribute paths.)
+        //   - testCompileClasspath / testRuntimeClasspath: tests that
+        //     exercise library types compile and run the same way.
+        //
+        // extendsFrom on a `canBeResolved=true` configuration is a
+        // dual-role pattern — bundle is both the dependency bucket the
+        // consumer declares deps on AND the resolvable Shadow reads from.
+        // Splitting into a `{libId}BundleDeps` (bucket) + `{libId}Bundle`
+        // (resolvable that extends the bucket) would be more idiomatic
+        // but changes the consumer DSL (`troveBundle("...")` becomes
+        // `troveBundleDeps("...")` or similar). The dual-role form works
+        // and preserves the public-facing config name. The library DSL
+        // is locked at A5; restructuring is post-v5.
+        configurations.named("compileClasspath", c -> c.extendsFrom(configurations.getByName(bundleName)));
+        configurations.named("runtimeClasspath", c -> c.extendsFrom(configurations.getByName(bundleName)));
+        configurations.named("testCompileClasspath", c -> c.extendsFrom(configurations.getByName(bundleName)));
+        configurations.named("testRuntimeClasspath", c -> c.extendsFrom(configurations.getByName(bundleName)));
     }
 
     /**
@@ -323,30 +354,60 @@ public final class LibraryBundleConfigurator implements Configurator {
      * rewrite idempotent and confined to the library's own modules.
      */
     private static void registerPerLoaderSubstitution(
-            Project project, LibraryExtension library, LibraryIdentity identity, String loaderId) {
+            Project project, LibraryExtension library, LibraryIdentity identity,
+            String loaderId, String minecraftVersion) {
         if (!library.getPerLoader().getOrElse(false)) {
             return;
         }
         String libGroup = identity.group();
         String libId = identity.id();
         String bundleName = identity.bundleConfigurationName();
-        project.getConfigurations().named(bundleName, config ->
-                config.getResolutionStrategy().getDependencySubstitution().all(sub -> {
-                    ComponentSelector requested = sub.getRequested();
-                    if (!(requested instanceof ModuleComponentSelector ms)) {
-                        return;
-                    }
-                    String newModule = computePerLoaderRewrite(
-                            ms.getGroup(), ms.getModule(), libGroup, libId, loaderId);
-                    if (newModule == null) {
-                        return;
-                    }
-                    String newCoord = ms.getVersion() == null || ms.getVersion().isEmpty()
-                            ? libGroup + ":" + newModule
-                            : libGroup + ":" + newModule + ":" + ms.getVersion();
-                    sub.useTarget(newCoord,
-                            "Allay perLoader: rewrite to active loader '" + loaderId + "'");
-                }));
+        // Per the BOM contract (Allay SPEC §4.1, Trove SPEC §3.4 / T3):
+        // every artifact pinned in {libId}-bom:V+MC carries the same version
+        // (V+MC). Gradle's useTarget(...) requires a fully-specified G:A:V,
+        // so when the consumer's coord is bare (e.g. `troveBundle("...trove-config-gui")`
+        // — the version-less form the BOM is meant to support) we fill in
+        // the BOM's version. The BOM itself still gets resolved (via the
+        // platform() dep added by addBomPlatformDep), but the substituted
+        // target now passes Gradle's coord-format validation.
+        String libraryVersion = library.getVersion().get();
+        String bomManagedVersion = libraryVersion + "+" + minecraftVersion;
+
+        // Dependency-substitution rules are per-configuration. Bundle gets the
+        // rule for Shadow's resolution path, but the consumer's compile and
+        // runtime classpaths (which `extendsFrom(bundle)` per
+        // registerBundleConfigurations) RESOLVE with their OWN strategy and
+        // inherit dependencies, NOT resolution rules. Register the rule on
+        // every classpath that pulls these deps so the rewrite is applied
+        // uniformly at every resolution site.
+        String[] resolutionTargets = {
+                bundleName, "compileClasspath", "runtimeClasspath",
+                "testCompileClasspath", "testRuntimeClasspath"
+        };
+        for (String configName : resolutionTargets) {
+            project.getConfigurations().named(configName, config ->
+                    config.getResolutionStrategy().getDependencySubstitution().all(sub -> {
+                        ComponentSelector requested = sub.getRequested();
+                        if (!(requested instanceof ModuleComponentSelector ms)) {
+                            return;
+                        }
+                        String newModule = computePerLoaderRewrite(
+                                ms.getGroup(), ms.getModule(), libGroup, libId, loaderId);
+                        if (newModule == null) {
+                            return;
+                        }
+                        // useTarget requires a fully-specified G:A:V. When
+                        // the consumer's coord is bare (BOM-managed version,
+                        // the documented path), fill in the BOM's version —
+                        // every artifact in {libId}-bom shares it by
+                        // construction (Trove T3 / Allay SPEC §4.1).
+                        String version = (ms.getVersion() == null || ms.getVersion().isEmpty())
+                                ? bomManagedVersion
+                                : ms.getVersion();
+                        sub.useTarget(libGroup + ":" + newModule + ":" + version,
+                                "Allay perLoader: rewrite to active loader '" + loaderId + "'");
+                    }));
+        }
     }
 
     /**
