@@ -82,6 +82,26 @@ class LoaderProfileTest {
     }
 
     @Test
+    void onlyForgeNeedsAUniversalClassifierOnTheLauncherCompileCoord() {
+        // Forge's launcher coord (net.minecraftforge:forge:V) has
+        // <packaging>pom</packaging> with no <dependencies>; the actual
+        // Forge classes (net.minecraftforge.event.*, .client.event.*,
+        // .fml.event.lifecycle.*) ship at the :universal classifier.
+        // CompilationConfigurator.addLauncherDependency threads this
+        // onto the compile coord.
+        assertEquals("universal", LoaderProfile.FORGE.launcherClassifier());
+
+        // NeoForge's default classifier IS the universal jar.
+        assertNull(LoaderProfile.NEOFORGE.launcherClassifier());
+
+        // Fabric / Quilt: launcher coord is fabric-loader / quilt-loader
+        // itself (a real jar at default classifier); no concept of a
+        // separate "loader classes" classifier.
+        assertNull(LoaderProfile.FABRIC.launcherClassifier());
+        assertNull(LoaderProfile.QUILT.launcherClassifier());
+    }
+
+    @Test
     void fabricCompatibleAddonsTracksLoaderFamily() {
         // Fabric and Quilt accept fabric-api / mod_menu / dev_login conventions.
         assertTrue(LoaderProfile.FABRIC.fabricCompatibleAddons());

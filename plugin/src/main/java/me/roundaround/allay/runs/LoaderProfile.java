@@ -54,7 +54,8 @@ public enum LoaderProfile {
             "fabric.mod.json",
             "-Dfabric.development=true",
             /* fabricCompatibleAddons */ true,
-            /* prefixVersionWithMinecraftVersion */ false),
+            /* prefixVersionWithMinecraftVersion */ false,
+            /* launcherClassifier */ null),
 
     NEOFORGE(
             "neoforge",
@@ -82,7 +83,11 @@ public enum LoaderProfile {
             // NeoForge's published version string already encodes the MC
             // version (e.g. 26.1.X.Y), so loader_version goes into the coord
             // verbatim without an extra prefix.
-            /* prefixVersionWithMinecraftVersion */ false),
+            /* prefixVersionWithMinecraftVersion */ false,
+            // NeoForge's default classifier (no classifier suffix) is the
+            // universal jar containing the FML+platform classes, so compile
+            // deps don't need to thread one through.
+            /* launcherClassifier */ null),
 
     FORGE(
             "forge",
@@ -100,7 +105,20 @@ public enum LoaderProfile {
             // launcher coordinate prefixes minecraft_version. Consumers
             // therefore set loader_version to the plain forge component
             // (e.g. 62.0.9) and this profile reconstructs the full coord.
-            /* prefixVersionWithMinecraftVersion */ true),
+            /* prefixVersionWithMinecraftVersion */ true,
+            // Forge publishes its launcher artifact's POM with
+            // <packaging>pom</packaging> and no <dependencies> — the actual
+            // Forge classes (net.minecraftforge.event.*, .client.event.*,
+            // .fml.event.lifecycle.*, .common.MinecraftForge, etc.) live at
+            // the `:universal` classifier. Without threading the classifier
+            // through, every compile against a Forge-event API fails with
+            // "package net.minecraftforge.event does not exist". The
+            // sibling `:userdev` classifier (with config.json's
+            // {libraries, runs, ...} block) is handled separately by
+            // CompilationConfigurator#addNeoForgeForgeUserdevLibraries and
+            // RunConfigConfigurator#resolveUserdevRuns; those callers keep
+            // using the base coord and append their own classifier.
+            /* launcherClassifier */ "universal"),
 
     /**
      * Stretch goal — see SPEC §11. Quilt forked Fabric's loader, so the
@@ -120,7 +138,8 @@ public enum LoaderProfile {
             "quilt.mod.json",
             "-Dquilt.development=true",
             /* fabricCompatibleAddons */ true,
-            /* prefixVersionWithMinecraftVersion */ false);
+            /* prefixVersionWithMinecraftVersion */ false,
+            /* launcherClassifier */ null);
 
     private final String id;
     private final String repoName;
@@ -135,6 +154,7 @@ public enum LoaderProfile {
     private final String developmentJvmArg;
     private final boolean fabricCompatibleAddons;
     private final boolean prefixVersionWithMinecraftVersion;
+    private final String launcherClassifier;
 
     LoaderProfile(String id,
                   String repoName, String repoUrl,
@@ -144,7 +164,8 @@ public enum LoaderProfile {
                   String modManifestPath,
                   String developmentJvmArg,
                   boolean fabricCompatibleAddons,
-                  boolean prefixVersionWithMinecraftVersion) {
+                  boolean prefixVersionWithMinecraftVersion,
+                  String launcherClassifier) {
         this.id = id;
         this.repoName = repoName;
         this.repoUrl = repoUrl;
@@ -158,6 +179,7 @@ public enum LoaderProfile {
         this.developmentJvmArg = developmentJvmArg;
         this.fabricCompatibleAddons = fabricCompatibleAddons;
         this.prefixVersionWithMinecraftVersion = prefixVersionWithMinecraftVersion;
+        this.launcherClassifier = launcherClassifier;
     }
 
     /**
@@ -233,6 +255,38 @@ public enum LoaderProfile {
      */
     public boolean prefixVersionWithMinecraftVersion() {
         return prefixVersionWithMinecraftVersion;
+    }
+
+    /**
+     * Maven classifier that names the launcher artifact carrying the
+     * loader's compile-time platform classes (FML, the event surface,
+     * etc.), or {@code null} when the default classifier already
+     * resolves to that jar.
+     *
+     * <p>NeoForge: returns {@code null} because
+     * {@code net.neoforged:neoforge:V}'s default classifier IS the
+     * universal jar.
+     *
+     * <p>Forge: returns {@code "universal"} because
+     * {@code net.minecraftforge:forge:V}'s POM has
+     * {@code <packaging>pom</packaging>} with no {@code <dependencies>}
+     * — the real Forge classes ship at the {@code :universal}
+     * classifier.
+     *
+     * <p>Fabric / Quilt: returns {@code null} — there's no
+     * "loader-classes JAR" concept; the launcher coord is just
+     * fabric-loader itself, and the rest of the compile-time API ships
+     * inside that jar's {@code fabric-installer.json} (read by
+     * {@code CompilationConfigurator.addFabricInstallerLibraries}).
+     *
+     * <p>Only {@code CompilationConfigurator.addLauncherDependency}
+     * threads this onto the compile coord. Callers that build derived
+     * coords (the {@code :userdev@jar} pull, the {@code :sources@jar}
+     * pull) keep using {@link #launcherCoordinate(String, String)} and
+     * append their own classifier.
+     */
+    public String launcherClassifier() {
+        return launcherClassifier;
     }
 
     public String clientMainClass() {

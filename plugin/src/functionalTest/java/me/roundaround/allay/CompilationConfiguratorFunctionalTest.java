@@ -205,16 +205,53 @@ class CompilationConfiguratorFunctionalTest {
     }
 
     @Test
-    void forgeLoaderSwapsLauncherToMinecraftforgeWithMcPrefix() throws IOException {
-        writeBuild("");
+    void forgeLoaderSwapsLauncherToMinecraftforgeWithMcPrefixAndUniversalClassifier() throws IOException {
+        // Two assertions stacked here:
+        //  (a) `dependencies --configuration implementation` shows the
+        //      module coord — Forge's published coord uses {mc}-{forge}
+        //      (LoaderProfile.FORGE sets prefixVersionWithMinecraftVersion
+        //      = true), so loader_version = 0.16.0 + minecraft_version =
+        //      26.1 → 26.1-0.16.0.
+        //  (b) The :universal classifier IS threaded onto the artifact
+        //      — Gradle's dep-tree output strips classifiers (they're
+        //      artifact metadata, not module metadata), so a `dependencies`
+        //      probe alone misses this. The :universal classifier is
+        //      required because the launcher coord's POM is
+        //      <packaging>pom</packaging> with no <dependencies>; the
+        //      actual Forge classes ship at that classifier (LoaderProfile.FORGE
+        //      sets launcherClassifier = "universal"). Without it,
+        //      CompileJava fails with "package net.minecraftforge.event
+        //      does not exist" on any consumer that touches a Forge-event API.
+        //
+        //  Probe task pattern mirrors PublishingConfiguratorFunctionalTest
+        //  .variantArtifactsAttachedWithCorrectClassifiers.
+        writeBuild("""
+                tasks.register("printImplementationClassifiers") {
+                    doLast {
+                        configurations.named("implementation").get().dependencies.forEach { d ->
+                            if (d is org.gradle.api.artifacts.ExternalModuleDependency) {
+                                if (d.artifacts.isEmpty()) {
+                                    println("DEP: " + d.group + ":" + d.name + ":" + d.version + " classifier=")
+                                } else {
+                                    d.artifacts.forEach { a ->
+                                        println("DEP: " + d.group + ":" + d.name + ":" + d.version + " classifier=" + a.classifier)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                """);
         writeGradleProperties("loader=forge\n");
 
         String implementation = depsOf("implementation");
-        // Forge's published coord uses {mc}-{forge} (LoaderProfile.FORGE
-        // sets prefixVersionWithMinecraftVersion = true), so loader_version
-        // = 0.16.0 + minecraft_version = 26.1 → 26.1-0.16.0.
         assertTrue(implementation.contains("net.minecraftforge:forge:26.1-0.16.0"),
                 "loader=forge swaps launcher to net.minecraftforge:forge with MC prefix: " + implementation);
+
+        String out = run("printImplementationClassifiers").getOutput();
+        assertTrue(out.contains("DEP: net.minecraftforge:forge:26.1-0.16.0 classifier=universal"),
+                "Forge launcher dep carries :universal classifier (POM-only main artifact; "
+                        + "the real classes live at this classifier): " + out);
     }
 
     @Test

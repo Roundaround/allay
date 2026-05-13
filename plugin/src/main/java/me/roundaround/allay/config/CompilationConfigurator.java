@@ -235,13 +235,30 @@ public final class CompilationConfigurator implements Configurator {
      * consumer mode, {@code compileOnly} + {@code testCompileOnly} +
      * {@code testRuntimeOnly} in library mode (§5.3.1).
      *
-     * <p>For NeoForge and Forge this resolves to the {@code universalJar}
-     * variant — the patched-Minecraft+platform-classes JAR — which is
-     * exactly what compile-time consumer code targeting
+     * <p>For NeoForge and Forge this needs to resolve to the universal
+     * jar — the patched-Minecraft+platform-classes JAR carrying
+     * compile-time consumer code's
      * {@code net.neoforged.neoforge.*} / {@code net.minecraftforge.*}
-     * needs to see. The launcher's own POM/module does NOT pull in the
-     * loader's API libraries (FML, sponge-mixin, the event bus, etc.):
-     * those live behind a separate capability
+     * targets. The two loaders publish that jar differently:
+     *
+     * <ul>
+     *   <li><b>NeoForge:</b> {@code net.neoforged:neoforge:V}'s default
+     *       classifier IS the universal jar
+     *       ({@link LoaderProfile#launcherClassifier()} returns
+     *       {@code null}) — a plain coord suffices.</li>
+     *   <li><b>Forge:</b> {@code net.minecraftforge:forge:V}'s POM has
+     *       {@code <packaging>pom</packaging>} with no
+     *       {@code <dependencies>}; the actual classes ship at the
+     *       {@code :universal} classifier
+     *       ({@link LoaderProfile#launcherClassifier()} returns
+     *       {@code "universal"}). Without appending the classifier,
+     *       every consumer compile against a Forge-event API fails with
+     *       "package net.minecraftforge.event does not exist".</li>
+     * </ul>
+     *
+     * <p>The launcher's own POM/module does NOT pull in the loader's
+     * API libraries (FML, sponge-mixin, the event bus, etc.): those
+     * live behind a separate capability
      * ({@code net.neoforged:neoforge-dependencies} on NeoForge) or
      * inside the {@code -userdev.jar} classifier (Forge has no Gradle
      * module at all). {@link #addNeoForgeForgeUserdevLibraries} fills
@@ -251,6 +268,10 @@ public final class CompilationConfigurator implements Configurator {
     private void addLauncherDependency(DependencyHandler dependencies, AllayExtension extension) {
         String coord = activeLoader.launcherCoordinate(
                 properties.loaderVersion.get(), properties.minecraftVersion.get());
+        String classifier = activeLoader.launcherClassifier();
+        if (classifier != null) {
+            coord = coord + ":" + classifier;
+        }
         addLibraryAwareMainScopeDep(dependencies, extension, coord);
     }
 
