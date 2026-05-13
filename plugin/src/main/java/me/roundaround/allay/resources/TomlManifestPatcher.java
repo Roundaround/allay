@@ -96,6 +96,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         applyModsEntryDefaults(modsEntry);
         appendDescriptionFooter(modsEntry, context);
         addMixinConfigs(config, context);
+        addAccessTransformers(config, context);
         addDependencies(config, context);
 
         // Interface injections: write the manifest key + return a sidecar
@@ -267,6 +268,33 @@ public final class TomlManifestPatcher implements ManifestPatcher {
             rebuilt.add(entry);
         }
         config.set("mixins", rebuilt);
+    }
+
+    /**
+     * SPEC §5.17 step 3 (NeoForge / Forge): append an
+     * {@code [[accessTransformers]] file = "..."} entry at the manifest's
+     * root level (sibling of {@code [[mods]]}, not nested under it — both
+     * loaders' schemas parse the array from the root). Skipped when no AW
+     * path is set on the context (consumer didn't author a file) or when
+     * an entry with the same file path already exists (consumer's manual
+     * declaration wins, matching the rest of the patcher's tie-breaking).
+     */
+    private static void addAccessTransformers(CommentedConfig config, PatchContext context) {
+        String path = context.accessTransformsPath();
+        if (path == null || path.isBlank()) {
+            return;
+        }
+        List<Config> existing = config.getOrElse("accessTransformers", new ArrayList<>());
+        for (Config entry : existing) {
+            String filePath = entry.get("file");
+            if (path.equals(filePath)) {
+                return;
+            }
+        }
+        Config entry = TomlFormat.newConfig();
+        entry.set("file", path);
+        existing.add(entry);
+        config.set("accessTransformers", existing);
     }
 
     private void addDependencies(CommentedConfig config, PatchContext context) {

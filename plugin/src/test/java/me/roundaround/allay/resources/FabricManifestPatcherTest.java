@@ -197,6 +197,44 @@ class FabricManifestPatcherTest {
     }
 
     @Test
+    void accessWidenerFieldEmittedWhenPathProvided() {
+        // SPEC §5.17 step 3 (Fabric): a top-level `accessWidener` field
+        // pointing at the JAR-root file (consumer-namespaced filename).
+        String out = patcher.patch(null, ctx()
+                .accessTransformsPath("testmod.accesswidener").build()).manifestContent();
+        JsonObject root = parse(out);
+        assertEquals("testmod.accesswidener", root.get("accessWidener").getAsString());
+    }
+
+    @Test
+    void accessWidenerFieldOmittedWhenPathAbsent() {
+        // No AW path set on the context (consumer didn't author one) →
+        // patched manifest has no `accessWidener` field.
+        String out = patcher.patch(null, ctx().build()).manifestContent();
+        JsonObject root = parse(out);
+        assertFalse(root.has("accessWidener"),
+                "accessWidener field omitted when no AW path: " + out);
+    }
+
+    @Test
+    void existingAccessWidenerPreserved() {
+        // Consumer manually declared the field — patcher leaves it
+        // untouched (consumer's choice wins, matching the rest of the
+        // patcher's tie-breaking).
+        String source = """
+                {
+                  "schemaVersion": 1,
+                  "id": "testmod",
+                  "accessWidener": "custom.accesswidener"
+                }
+                """;
+        String out = patcher.patch(source, ctx()
+                .accessTransformsPath("testmod.accesswidener").build()).manifestContent();
+        JsonObject root = parse(out);
+        assertEquals("custom.accesswidener", root.get("accessWidener").getAsString());
+    }
+
+    @Test
     void unmatchedTokensLeftInPlaceInUserStrings() {
         String source = """
                 {
@@ -232,18 +270,21 @@ class FabricManifestPatcherTest {
         String fabricApiVersion = null;
         ScanResult scanResult = ScanResult.empty();
         List<String> mixinConfigFilenames = List.of();
+        String accessTransformsPath = null;
 
         CtxBuilder scanResult(ScanResult s) { this.scanResult = s; return this; }
         CtxBuilder mixinConfigFilenames(List<String> f) { this.mixinConfigFilenames = f; return this; }
         CtxBuilder minecraftVersion(String mc) { this.minecraftVersion = mc; return this; }
         CtxBuilder fabricApiVersion(String v) { this.fabricApiVersion = v; return this; }
+        CtxBuilder accessTransformsPath(String p) { this.accessTransformsPath = p; return this; }
 
         PatchContext build() {
             return new PatchContext(
                     groupId, modId, modVersion,
                     modVersion + "+" + minecraftVersion,
                     minecraftVersion, loaderVersion, allayVersion,
-                    fabricApiVersion, scanResult, mixinConfigFilenames);
+                    fabricApiVersion, scanResult, mixinConfigFilenames,
+                    accessTransformsPath);
         }
     }
 }

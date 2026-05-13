@@ -381,6 +381,142 @@ class ResourcesConfiguratorFunctionalTest {
     }
 
     @Test
+    void fabricAccessWidenerFieldEmittedInPatchedManifest() throws IOException {
+        // SPEC §5.17 step 3 (Fabric): when the consumer ships a
+        // {modId}.accesswidener, populateModResources writes the file
+        // through AND patches the fabric.mod.json's top-level
+        // accessWidener field to point at it. End-to-end check from
+        // consumer source to patched manifest.
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
+
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "testmod.accesswidener"), """
+                accessWidener v2 named
+                accessible class net/minecraft/client/gui/screens/Screen
+                """);
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-aw-fabric-manifest-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+
+        run("populateModResources");
+
+        File manifest = new File(projectDir, "build/allay/resources/fabric.mod.json");
+        assertTrue(manifest.exists(), "fabric.mod.json patched: " + manifest);
+        String content = java.nio.file.Files.readString(manifest.toPath());
+        assertTrue(content.contains("\"accessWidener\": \"testmod.accesswidener\""),
+                "Fabric manifest references the AW file: " + content);
+    }
+
+    @Test
+    void neoforgeAccessTransformerEntryEmittedInPatchedManifest() throws IOException {
+        // SPEC §5.17 step 3 (NeoForge/Forge): a root-level
+        // [[accessTransformers]] file = "..." entry pointing at the
+        // META-INF/accesstransformer.cfg the task copied through.
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{},"
+                + "\"modAnnotations\":{\"com.example.testmod.TestMod\":\"testmod\"}}");
+
+        File metaInfDir = new File(projectDir, "src/main/resources/META-INF");
+        metaInfDir.mkdirs();
+        write(new File(metaInfDir, "accesstransformer.cfg"),
+                "public net.minecraft.client.gui.screens.Screen\n");
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-at-neoforge-manifest-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=21.0.0
+                loader=neoforge
+                """);
+
+        run("populateModResources");
+
+        File manifest = new File(projectDir,
+                "build/allay/resources/META-INF/neoforge.mods.toml");
+        assertTrue(manifest.exists());
+        String content = java.nio.file.Files.readString(manifest.toPath());
+        assertTrue(content.contains("[[accessTransformers]]"),
+                "[[accessTransformers]] table emitted: " + content);
+        assertTrue(content.contains("file = \"META-INF/accesstransformer.cfg\""),
+                "AT entry points at the consumer-authored file: " + content);
+    }
+
+    @Test
+    void manifestHookOmittedWhenConsumerDidNotAuthorAwFile() throws IOException {
+        // When the consumer didn't ship an AW/AT, the manifest stays
+        // free of the accessWidener field (Fabric) — the discovery and
+        // patch steps no-op symmetrically.
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-aw-absent-manifest-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+
+        run("populateModResources");
+
+        File manifest = new File(projectDir, "build/allay/resources/fabric.mod.json");
+        assertTrue(manifest.exists());
+        String content = java.nio.file.Files.readString(manifest.toPath());
+        assertFalse(content.contains("accessWidener"),
+                "accessWidener field omitted when no consumer AW authored: " + content);
+    }
+
+    @Test
     void accessTransformsCopyStepSkippedWhenSourceFileAbsent() throws IOException {
         // When the consumer hasn't authored an AW/AT file, the copy step
         // silently no-ops. No output file appears at the conventional path.

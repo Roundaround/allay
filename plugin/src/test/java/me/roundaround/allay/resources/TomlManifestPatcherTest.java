@@ -285,6 +285,63 @@ class TomlManifestPatcherTest {
     }
 
     @Test
+    void accessTransformersArrayEmittedWhenPathProvided() {
+        // SPEC §5.17 step 3 (NeoForge/Forge): a root-level
+        // [[accessTransformers]] file = "..." array (sibling of [[mods]],
+        // not nested under it — that's the NeoForge/Forge schema shape).
+        String out = neoforge.patch(null, ctx()
+                .accessTransformsPath("META-INF/accesstransformer.cfg").build()).manifestContent();
+        assertTrue(out.contains("[[accessTransformers]]"),
+                "Rendered output contains [[accessTransformers]] table: " + out);
+
+        Config parsed = parseToml(out);
+        List<Config> ats = parsed.get("accessTransformers");
+        assertEquals(1, ats.size(), "Single accessTransformers entry emitted");
+        assertEquals("META-INF/accesstransformer.cfg", ats.get(0).get("file"));
+    }
+
+    @Test
+    void accessTransformersArrayOmittedWhenPathAbsent() {
+        String out = neoforge.patch(null, ctx().build()).manifestContent();
+        assertFalse(out.contains("[[accessTransformers]]"),
+                "[[accessTransformers]] omitted when no AW/AT path: " + out);
+    }
+
+    @Test
+    void existingAccessTransformersEntryPreservedAndNotDuplicated() {
+        // Consumer manually declared the same path — patcher leaves it
+        // alone (no duplicate entry).
+        String source = """
+                modLoader = "javafml"
+                loaderVersion = "[1,)"
+                [[mods]]
+                modId = "testmod"
+                [[accessTransformers]]
+                file = "META-INF/accesstransformer.cfg"
+                """;
+        String out = neoforge.patch(source, ctx()
+                .accessTransformsPath("META-INF/accesstransformer.cfg").build()).manifestContent();
+        Config parsed = parseToml(out);
+        List<Config> ats = parsed.get("accessTransformers");
+        assertEquals(1, ats.size(),
+                "Patcher doesn't duplicate when consumer already declared the entry");
+        assertEquals("META-INF/accesstransformer.cfg", ats.get(0).get("file"));
+    }
+
+    @Test
+    void forgePatcherEmitsAccessTransformersArrayToo() {
+        // The TomlManifestPatcher is parameterized; both NeoForge and Forge
+        // share the array shape per SPEC §5.17 since their mods.toml schemas
+        // converged on this point.
+        String out = forge.patch(null, ctx()
+                .accessTransformsPath("META-INF/accesstransformer.cfg").build()).manifestContent();
+        Config parsed = parseToml(out);
+        List<Config> ats = parsed.get("accessTransformers");
+        assertEquals(1, ats.size());
+        assertEquals("META-INF/accesstransformer.cfg", ats.get(0).get("file"));
+    }
+
+    @Test
     void renderedOutputContainsArrayOfTablesSyntax() {
         // Sanity check: TOML rendering produces [[mods]], [[mixins]], [[dependencies.testmod]]
         // markers that the loaders' own parsers will recognize. Doesn't substitute for
@@ -329,16 +386,19 @@ class TomlManifestPatcherTest {
         String fabricApiVersion = null;
         ScanResult scanResult = new ScanResult(Map.of(), Map.of(), Map.of(), validMod());
         List<String> mixinConfigFilenames = List.of();
+        String accessTransformsPath = null;
 
         CtxBuilder scanResult(ScanResult s) { this.scanResult = s; return this; }
         CtxBuilder mixinConfigFilenames(List<String> f) { this.mixinConfigFilenames = f; return this; }
+        CtxBuilder accessTransformsPath(String p) { this.accessTransformsPath = p; return this; }
 
         PatchContext build() {
             return new PatchContext(
                     groupId, modId, modVersion,
                     modVersion + "+" + minecraftVersion,
                     minecraftVersion, loaderVersion, allayVersion,
-                    fabricApiVersion, scanResult, mixinConfigFilenames);
+                    fabricApiVersion, scanResult, mixinConfigFilenames,
+                    accessTransformsPath);
         }
     }
 }

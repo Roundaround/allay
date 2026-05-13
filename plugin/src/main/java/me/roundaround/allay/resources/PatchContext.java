@@ -30,6 +30,17 @@ import java.util.List;
  * @param mixinConfigFilenames Filenames emitted by {@link MixinConfigGenerator} —
  *                            the patcher adds these as mixin config references in
  *                            the format the active loader expects.
+ * @param accessTransformsPath Relative path of the loader-conventional
+ *                            visibility-widening file at the output JAR's root
+ *                            ({@code {modId}.accesswidener} for Fabric/Quilt,
+ *                            {@code META-INF/accesstransformer.cfg} for
+ *                            NeoForge/Forge) — non-null only when the consumer
+ *                            authored such a file under {@code src/main/resources/}
+ *                            (the task fills in null when there's nothing to
+ *                            declare). Patchers use this to emit the per-loader
+ *                            manifest hook per SPEC §5.17 step 3. Null in library
+ *                            mode (the task itself doesn't run there) and when
+ *                            the consumer doesn't ship a widening file.
  */
 public record PatchContext(
         String groupId,
@@ -41,6 +52,7 @@ public record PatchContext(
         String allayVersion,
         String fabricApiVersion,
         ScanResult scanResult,
-        List<String> mixinConfigFilenames
+        List<String> mixinConfigFilenames,
+        String accessTransformsPath
 ) {
 }

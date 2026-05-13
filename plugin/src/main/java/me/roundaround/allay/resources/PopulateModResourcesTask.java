@@ -268,6 +268,11 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
 
         String manifestRelative = getModManifestPath().get();
         String sourceManifest = readSourceManifest(resourcesDir, manifestRelative);
+        // SPEC §5.17 step 3: pass the AW/AT path to the patcher ONLY when
+        // the consumer authored a file at that path (copyAccessTransformsIfPresent
+        // emitted it into outputDir). When no file exists, the patcher
+        // gets null and skips the manifest hook.
+        String accessTransformsPath = resolveAccessTransformsPath(outputDir);
         PatchContext context = new PatchContext(
                 getGroupId().get(),
                 modId,
@@ -278,7 +283,8 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
                 getAllayVersion().get(),
                 getFabricApiVersion().getOrNull(),
                 scanResult,
-                mixinConfigFilenames);
+                mixinConfigFilenames,
+                accessTransformsPath);
 
         ManifestPatcher.PatchResult patchResult = patcher.patch(sourceManifest, context);
         Path manifestOut = outputDir.resolve(manifestRelative);
@@ -322,6 +328,23 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
             }
             return sources;
         }
+    }
+
+    /**
+     * Return the AW/AT path the manifest patcher should declare in the
+     * loader's manifest hook (SPEC §5.17 step 3). Non-null only when
+     * the copy step actually emitted a file at the configured path —
+     * that's the same precondition: source file was authored under
+     * {@code src/main/resources/}. Returns the relative path on success
+     * so the manifest hook can reference exactly what landed in the JAR.
+     */
+    private String resolveAccessTransformsPath(Path outputDir) {
+        String relativePath = getAccessTransformsPath().getOrElse("");
+        if (relativePath.isBlank()) {
+            return null;
+        }
+        Path emitted = outputDir.resolve(relativePath);
+        return Files.isRegularFile(emitted) ? relativePath : null;
     }
 
     /**

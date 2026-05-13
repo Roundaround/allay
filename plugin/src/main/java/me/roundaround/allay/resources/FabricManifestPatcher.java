@@ -65,6 +65,7 @@ public final class FabricManifestPatcher implements ManifestPatcher {
         mergeEntrypoints(manifest, context.scanResult().entrypoints());
         mergeMixinConfigs(manifest, context.mixinConfigFilenames());
         mergeInjectedInterfaces(manifest, context.scanResult().injectedInterfaces());
+        applyAccessWidener(manifest, context.accessTransformsPath());
         ensureMinecraftDependency(manifest, context.minecraftVersion());
         if (context.fabricApiVersion() != null && !context.fabricApiVersion().isBlank()) {
             ensureFabricApiDependency(manifest);
@@ -237,6 +238,28 @@ public final class FabricManifestPatcher implements ManifestPatcher {
         }
         custom.add(INJECTED_INTERFACES_KEY, rebuilt);
         manifest.add("custom", custom);
+    }
+
+    /**
+     * SPEC §5.17 step 3 (Fabric): emit the top-level {@code accessWidener}
+     * field pointing at the JAR-root file that
+     * {@link PopulateModResourcesTask} copied through from the consumer's
+     * {@code src/main/resources/}. The path argument is null when no AW
+     * was authored (or when running in library mode — that case never
+     * reaches this patcher, since the task is disabled).
+     *
+     * <p>A pre-existing manually-declared {@code accessWidener} field is
+     * left untouched. This matches the broader "consumer's choices win"
+     * tie-breaking direction Allay uses for every other manifest patch.
+     */
+    private static void applyAccessWidener(JsonObject manifest, String accessTransformsPath) {
+        if (accessTransformsPath == null || accessTransformsPath.isBlank()) {
+            return;
+        }
+        if (manifest.has("accessWidener")) {
+            return;
+        }
+        manifest.addProperty("accessWidener", accessTransformsPath);
     }
 
     private static void ensureMinecraftDependency(JsonObject manifest, String minecraftVersion) {
