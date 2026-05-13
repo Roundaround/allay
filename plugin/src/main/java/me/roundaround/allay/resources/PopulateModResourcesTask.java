@@ -151,6 +151,23 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     @Input
     public abstract Property<String> getModManifestPath();
 
+    /**
+     * Conventional path for the active loader's visibility-widening file
+     * (SPEC §5.17), relative to {@code src/main/resources/} and to the
+     * output JAR's root: {@code {modId}.accesswidener} for Fabric/Quilt,
+     * {@code META-INF/accesstransformer.cfg} for NeoForge/Forge.
+     * Resolved by {@link me.roundaround.allay.runs.LoaderProfile#accessTransformsPath(String)}.
+     *
+     * <p>The task uses this to locate a hand-authored consumer file
+     * under {@code resourcesDir} and copy it verbatim to {@code outputDir}.
+     * No format parsing happens at this stage — that's library-merge
+     * territory (P20.4). MC 26.1+ ships with non-obfuscated names so the
+     * file the consumer wrote IS the file the loader reads at runtime
+     * (SPEC §1.2: no remap step).
+     */
+    @Input
+    public abstract Property<String> getAccessTransformsPath();
+
     @OutputDirectory
     public abstract DirectoryProperty getOutputDirectory();
 
@@ -232,6 +249,12 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
             mixinConfigFilenames.addAll(libraryMixinFilenames);
         }
 
+        // Step 1b: access wideners / access transformers (SPEC §5.17).
+        // Discovery only — copy the consumer's hand-authored file from
+        // resourcesDir to outputDir at the same relative path. Library
+        // merge + manifest hook emission land in later phases.
+        copyAccessTransformsIfPresent(resourcesDir, outputDir);
+
         // Step 2: mod manifest patching (loader-specific dispatch).
         ManifestPatcher patcher = patcherFor(getLoaderId().get());
         if (patcher == null) {
@@ -299,6 +322,36 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
             }
             return sources;
         }
+    }
+
+    /**
+     * SPEC §5.17 step 1: discovery. If the consumer authored a file at
+     * the active loader's {@code accessTransformsPath()} under
+     * {@code src/main/resources/}, copy it through to the output dir at
+     * the same relative path. No content rewrites — MC 26.1+ ships with
+     * non-obfuscated names so the file the consumer wrote IS the file
+     * the loader reads at runtime.
+     *
+     * <p>Skipped silently when {@code resourcesDir} is null (no source
+     * resource roots), the path property is unset/blank, or no file
+     * exists at the expected path. The library-merge case (where library
+     * JARs contribute their own AW/AT entries) lands in P20.4.
+     */
+    private void copyAccessTransformsIfPresent(Path resourcesDir, Path outputDir) throws IOException {
+        if (resourcesDir == null) {
+            return;
+        }
+        String relativePath = getAccessTransformsPath().getOrElse("");
+        if (relativePath.isBlank()) {
+            return;
+        }
+        Path source = resourcesDir.resolve(relativePath);
+        if (!Files.isRegularFile(source)) {
+            return;
+        }
+        Path target = outputDir.resolve(relativePath);
+        Files.createDirectories(target.getParent() == null ? outputDir : target.getParent());
+        Files.copy(source, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
 
     private static String readSourceManifest(Path resourcesDir, String relativePath) throws IOException {

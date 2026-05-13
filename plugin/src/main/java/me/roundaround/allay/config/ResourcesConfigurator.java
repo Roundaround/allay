@@ -86,6 +86,12 @@ public final class ResourcesConfigurator implements Configurator {
                     task.getFabricApiVersion().set(properties.fabricVersion);
                     task.getLoaderId().set(activeLoader.id());
                     task.getModManifestPath().set(activeLoader.modManifestPath());
+                    // SPEC §5.17: per-loader convention for the visibility-
+                    // widening file. Fabric/Quilt's path is modId-prefixed; the
+                    // active loader is captured here at config time so the
+                    // task input stays stable across task invocations.
+                    task.getAccessTransformsPath().set(
+                            properties.modId.map(activeLoader::accessTransformsPath));
 
                     task.getOutputDirectory().set(
                             project.getLayout().getBuildDirectory().dir("allay/resources"));

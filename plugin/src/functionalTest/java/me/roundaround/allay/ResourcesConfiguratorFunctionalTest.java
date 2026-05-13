@@ -273,6 +273,150 @@ class ResourcesConfiguratorFunctionalTest {
                 "Minecraft dependency entry present: " + content);
     }
 
+    @Test
+    void fabricAccessWidenerCopiedToOutputAtConsumerNamespacedPath() throws IOException {
+        // SPEC §5.17: Fabric expects {modId}.accesswidener at the JAR root.
+        // The consumer authors this file at src/main/resources/{modId}.accesswidener
+        // and populateModResources copies it through to the output dir
+        // verbatim (MC 26.1+ is non-obfuscated; the path the consumer
+        // wrote IS the path the loader reads).
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
+
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "testmod.accesswidener"), """
+                accessWidener v2 named
+                accessible class net/minecraft/client/gui/screens/Screen
+                """);
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-aw-fabric-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+
+        run("populateModResources");
+
+        File copied = new File(projectDir,
+                "build/allay/resources/testmod.accesswidener");
+        assertTrue(copied.exists(),
+                "Fabric AW copied to output at {modId}.accesswidener: " + copied);
+
+        String content = java.nio.file.Files.readString(copied.toPath());
+        assertTrue(content.startsWith("accessWidener v2 named"),
+                "AW header preserved verbatim: " + content);
+        assertTrue(content.contains("accessible class net/minecraft/client/gui/screens/Screen"),
+                "AW entries preserved verbatim: " + content);
+    }
+
+    @Test
+    void neoforgeAccessTransformerCopiedToOutputAtMetaInfPath() throws IOException {
+        // SPEC §5.17: NeoForge/Forge use a fixed META-INF/accesstransformer.cfg
+        // path (not modId-prefixed). The consumer authors the file at
+        // src/main/resources/META-INF/accesstransformer.cfg and the task
+        // copies it through verbatim.
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{},"
+                + "\"modAnnotations\":{\"com.example.testmod.TestMod\":\"testmod\"}}");
+
+        File metaInfDir = new File(projectDir, "src/main/resources/META-INF");
+        metaInfDir.mkdirs();
+        write(new File(metaInfDir, "accesstransformer.cfg"), """
+                public net.minecraft.client.gui.screens.Screen
+                public-f net.minecraft.client.Minecraft field_71415_G
+                """);
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-at-neoforge-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=21.0.0
+                loader=neoforge
+                """);
+
+        run("populateModResources");
+
+        File copied = new File(projectDir,
+                "build/allay/resources/META-INF/accesstransformer.cfg");
+        assertTrue(copied.exists(),
+                "NeoForge AT copied to output at META-INF/accesstransformer.cfg: " + copied);
+
+        String content = java.nio.file.Files.readString(copied.toPath());
+        assertTrue(content.contains("public net.minecraft.client.gui.screens.Screen"),
+                "AT entries preserved verbatim: " + content);
+        assertTrue(content.contains("public-f net.minecraft.client.Minecraft field_71415_G"),
+                "AT field entry preserved verbatim: " + content);
+    }
+
+    @Test
+    void accessTransformsCopyStepSkippedWhenSourceFileAbsent() throws IOException {
+        // When the consumer hasn't authored an AW/AT file, the copy step
+        // silently no-ops. No output file appears at the conventional path.
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-aw-absent-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+
+        run("populateModResources");
+
+        File expectedPath = new File(projectDir,
+                "build/allay/resources/testmod.accesswidener");
+        assertFalse(expectedPath.exists(),
+                "No AW emitted when consumer didn't author one: " + expectedPath);
+    }
+
     private void writeNeoforgeBuild() throws IOException {
         write(new File(projectDir, "settings.gradle.kts"),
                 "rootProject.name = \"allay-resources-neoforge-test\"\n");
