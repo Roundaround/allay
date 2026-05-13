@@ -102,6 +102,29 @@ class LoaderProfileTest {
     }
 
     @Test
+    void accessTransformsPathFollowsLoaderConvention() {
+        // SPEC §5.17: Fabric/Quilt put a per-mod accesswidener at the JAR
+        // root (filename namespaced by modId so multiple mods coexist in
+        // dev); NeoForge/Forge use a fixed META-INF/accesstransformer.cfg
+        // and discover it via the [[accessTransformers]] TOML array.
+        assertEquals("mymod.accesswidener",
+                LoaderProfile.FABRIC.accessTransformsPath("mymod"));
+        assertEquals("mymod.accesswidener",
+                LoaderProfile.QUILT.accessTransformsPath("mymod"));
+        // Different modId — only Fabric / Quilt's path varies.
+        assertEquals("other.accesswidener",
+                LoaderProfile.FABRIC.accessTransformsPath("other"));
+
+        // NeoForge / Forge's path is constant — the modId arg is ignored.
+        assertEquals("META-INF/accesstransformer.cfg",
+                LoaderProfile.NEOFORGE.accessTransformsPath("mymod"));
+        assertEquals("META-INF/accesstransformer.cfg",
+                LoaderProfile.FORGE.accessTransformsPath("mymod"));
+        assertEquals("META-INF/accesstransformer.cfg",
+                LoaderProfile.NEOFORGE.accessTransformsPath("other"));
+    }
+
+    @Test
     void fabricCompatibleAddonsTracksLoaderFamily() {
         // Fabric and Quilt accept fabric-api / mod_menu / dev_login conventions.
         assertTrue(LoaderProfile.FABRIC.fabricCompatibleAddons());

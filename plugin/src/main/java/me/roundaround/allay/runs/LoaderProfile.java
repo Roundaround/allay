@@ -318,6 +318,36 @@ public enum LoaderProfile {
         return modManifestPath;
     }
 
+    /**
+     * Conventional path for the loader's visibility-widening file (SPEC
+     * §5.17), relative to the JAR root (and to the consumer's
+     * {@code src/main/resources/} when authored by hand). The same path
+     * is what the loader reads at runtime and what
+     * {@code populateModResources} copies through to the output JAR —
+     * there's no remap step because MC 26.1+ ships with non-obfuscated
+     * names (SPEC §1.2).
+     *
+     * <ul>
+     *   <li>Fabric / Quilt: {@code {modId}.accesswidener} at the JAR
+     *       root. The modId prefix lets multiple Fabric mods coexist in
+     *       a dev environment without filename collisions; runtime
+     *       discovery is via the per-mod {@code accessWidener} field in
+     *       the FMJ rather than a fixed filename.</li>
+     *   <li>NeoForge / Forge: {@code META-INF/accesstransformer.cfg} —
+     *       fixed filename, discovered via the
+     *       {@code [[accessTransformers]]} array in the TOML manifest.</li>
+     * </ul>
+     *
+     * <p>{@code modId} is consumed by the Fabric / Quilt paths and
+     * ignored by NeoForge / Forge (whose path is constant).
+     */
+    public String accessTransformsPath(String modId) {
+        return switch (this) {
+            case FABRIC, QUILT -> modId + ".accesswidener";
+            case NEOFORGE, FORGE -> "META-INF/accesstransformer.cfg";
+        };
+    }
+
     public String developmentJvmArg() {
         return developmentJvmArg;
     }
