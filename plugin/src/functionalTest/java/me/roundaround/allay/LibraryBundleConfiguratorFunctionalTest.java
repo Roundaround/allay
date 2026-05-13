@@ -254,6 +254,143 @@ class LibraryBundleConfiguratorFunctionalTest {
     }
 
     @Test
+    void bundleExtendsCompileAndRuntimeAndTestClasspaths() throws IOException {
+        // A8 step 1: {libId}Bundle must feed compileClasspath + runtimeClasspath
+        // + their test siblings so consumer source that references library
+        // types compiles. Pre-A8, the bundle was a Shadow-only resolution sink;
+        // examplemod's common source set referencing me.roundaround.trove.*
+        // failed compileJava on all three loaders even though the bundle
+        // resolved correctly. The introspection check below is the unit-level
+        // regression marker; the load-bearing end-to-end (a real consumer
+        // build with library-typed source compiling cleanly) is M5.
+        writeBuild("""
+                allay {
+                    library {
+                        version.set("5.0.0")
+                    }
+                }
+                tasks.register("printExtensions") {
+                    val bundle = configurations.named("troveBundle").get()
+                    val cc = configurations.named("compileClasspath").get()
+                    val rc = configurations.named("runtimeClasspath").get()
+                    val tcc = configurations.named("testCompileClasspath").get()
+                    val trc = configurations.named("testRuntimeClasspath").get()
+                    doLast {
+                        println("CC_EXTENDS_BUNDLE: " + cc.extendsFrom.contains(bundle))
+                        println("RC_EXTENDS_BUNDLE: " + rc.extendsFrom.contains(bundle))
+                        println("TCC_EXTENDS_BUNDLE: " + tcc.extendsFrom.contains(bundle))
+                        println("TRC_EXTENDS_BUNDLE: " + trc.extendsFrom.contains(bundle))
+                    }
+                }
+                """);
+        writeGradleProperties("library_id=me.roundaround:trove\n");
+
+        String out = run("printExtensions").getOutput();
+        assertTrue(out.contains("CC_EXTENDS_BUNDLE: true"),
+                "compileClasspath extendsFrom troveBundle: " + out);
+        assertTrue(out.contains("RC_EXTENDS_BUNDLE: true"),
+                "runtimeClasspath extendsFrom troveBundle: " + out);
+        assertTrue(out.contains("TCC_EXTENDS_BUNDLE: true"),
+                "testCompileClasspath extendsFrom troveBundle: " + out);
+        assertTrue(out.contains("TRC_EXTENDS_BUNDLE: true"),
+                "testRuntimeClasspath extendsFrom troveBundle: " + out);
+    }
+
+    @Test
+    void perLoaderSubstitutionAndBomVersionFillInApplyOnCompileClasspath() throws IOException {
+        // A8 steps 2 + 3: the per-loader substitution rule has to be registered
+        // on every resolution site (not just bundle), AND useTarget(...) needs
+        // a fully-specified G:A:V so version-less consumer coords get the BOM's
+        // own version (library.version + "+" + minecraft_version) filled in.
+        //
+        // Failure modes captured pre-A8:
+        //   - With substitution only on bundle: compileClasspath sees the bare
+        //     coord (rule never fires) → "Could not find me.roundaround:trove-config-gui:"
+        //   - With substitution registered on compileClasspath but useTarget
+        //     called with a 2-segment string: → "Invalid format:
+        //     'me.roundaround:trove-fabric-core'. Group, name and version
+        //     cannot be empty"
+        //
+        // Same fixture shape as
+        // perLoaderSubstitutionRewritesUnPrefixedConsumerDepToActiveLoaderForm
+        // (trove-fabric-core JAR + trove-bom POM), but we probe compileClasspath
+        // instead of troveBundle. The lenient artifact view lets non-trove deps
+        // (jetbrains annotations, allay-api, fabric-loader) fail to resolve in
+        // this isolated test env without failing the whole probe — the only
+        // file we care about is the substituted trove artifact.
+        File libDir = new File(projectDir,
+                "fixture-repo/me/roundaround/trove-fabric-core/5.0.0+26.1");
+        libDir.mkdirs();
+        File libJar = new File(libDir, "trove-fabric-core-5.0.0+26.1.jar");
+        try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
+             var jos = new java.util.jar.JarOutputStream(os)) {
+            putEntry(jos, "me/roundaround/trove/core/Marker.class",
+                    synthesizeEmptyClass("me/roundaround/trove/core/Marker"));
+        }
+        write(new File(libDir, "trove-fabric-core-5.0.0+26.1.pom"),
+                stubPom("trove-fabric-core", "5.0.0+26.1", "jar"));
+
+        File bomDir = new File(projectDir,
+                "fixture-repo/me/roundaround/trove-bom/5.0.0+26.1");
+        bomDir.mkdirs();
+        write(new File(bomDir, "trove-bom-5.0.0+26.1.pom"),
+                stubBomPom("trove", "5.0.0+26.1"));
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-cc-substitution-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                repositories {
+                    maven {
+                        name = "fixture"
+                        url = uri(file("fixture-repo"))
+                    }
+                }
+
+                allay {
+                    library {
+                        version.set("5.0.0")
+                        perLoader.set(true)
+                    }
+                }
+
+                dependencies {
+                    // Version-less form — the BOM-managed path. A8 step 3 fills
+                    // in 5.0.0+26.1 at substitution time so useTarget(...) sees
+                    // a fully-specified G:A:V.
+                    "troveBundle"("me.roundaround:trove-core")
+                }
+
+                tasks.register("probeCompileClasspath") {
+                    val view = configurations.named("compileClasspath").get()
+                            .incoming.artifactView { lenient(true) }.files
+                    doLast {
+                        view.forEach { println("CC_FILE: " + it.name) }
+                    }
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                library_id=me.roundaround:trove
+                """);
+
+        String out = run("probeCompileClasspath").getOutput();
+        assertTrue(out.contains("CC_FILE: trove-fabric-core-5.0.0+26.1.jar"),
+                "compileClasspath resolves the substituted + BOM-versioned trove-fabric-core artifact: " + out);
+        assertFalse(out.contains("CC_FILE: trove-core-5.0.0+26.1.jar"),
+                "Unprefixed form does not appear post-substitution on compileClasspath: " + out);
+        assertFalse(out.contains("CC_FILE: trove-core-.jar"),
+                "Version-less artifact name does not appear (BOM-managed version filled in): " + out);
+    }
+
+    @Test
     void generateBundleInfoTaskAlwaysRegisteredButDisabledWhenLibraryInactive() throws IOException {
         writeBuild("""
                 tasks.register("printState") {
