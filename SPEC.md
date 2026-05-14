@@ -1390,113 +1390,85 @@ plain Mojang class / field / method names directly. There is no remap step —
 SPEC §1.2's "no mappings / no remapping" non-goal still holds because the names
 never change between author time and runtime.
 
-Allay exposes a **loader-neutral bridge** so consumers declare widening once and
-Allay generates the correct native file + manifest registration per loader. The
-bridge is the primary surface; the per-loader native files exist only as
-Allay's translated output. As an escape hatch, consumers may instead hand-author
-the native file directly (§5.17.3) — useful for incremental migration and edge
-cases the bridge schema can't yet express.
+Allay's surface is a **single source format — Fabric's `accessWidener v2 named`**.
+Consumers (and libraries) author one `.accesswidener` file regardless of which
+loader they target; Allay copies it through verbatim for Fabric / Quilt and
+translates it to AT for NeoForge / Forge. This keeps widening declarations in
+the same shape across loaders, parallel to how `@Entrypoint` and `@Mixin`
+annotations stay loader-neutral while PopulateModResources emits each loader's
+native manifest hooks.
 
-#### 5.17.1. Bridge file format
+#### 5.17.1. Source file
 
-The bridge is a structured TOML file at `src/main/resources/{modId}.allayaccess.toml`
-(consumer) or `src/main/resources/{libNamespace}.allayaccess.toml` (library).
+Consumers author `src/main/resources/{modId}.accesswidener` in standard Fabric
+AW v2 named text format:
 
-```toml
-# src/main/resources/{modId}.allayaccess.toml
+```
+accessWidener v2 named
+# Lines starting with '#' are comments. Trailing comments after a directive
+# are allowed.
 
-# Class-level widening. Each [[classes]] entry takes a fully-qualified
-# class name and a target access level. Optional `extendable = true`
-# strips `final` from the class (Fabric AW's "extendable" directive;
-# AT's class-level "-f" suffix).
-[[classes]]
-name = "net.minecraft.client.gui.screens.Screen"
-access = "public"
-# extendable = false  # default
+# Widen visibility to public (AW "accessible" → AT "public").
+accessible class net/minecraft/client/gui/screens/Screen
+accessible field net/minecraft/client/Minecraft window J
+accessible method net/minecraft/world/entity/Entity tick ()V
 
-# Field-level widening. `owner`, `name`, and `desc` (JVM type descriptor)
-# uniquely identify the field. Optional `mutable = true` strips `final`
-# (Fabric AW's "mutable" directive; AT's "-f" suffix).
-[[fields]]
-owner = "net.minecraft.client.Minecraft"
-name = "window"
-desc = "J"
-access = "public"
-# mutable = false  # default
-
-# Method-level widening. `owner`, `name`, and `desc` (JVM method
-# descriptor) uniquely identify the method. Optional `overridable = true`
-# strips `final` (Fabric AW's "extendable" applied to a method; AT's
-# "-f" suffix).
-[[methods]]
-owner = "net.minecraft.world.entity.Entity"
-name = "tick"
-desc = "()V"
-access = "public"
-# overridable = false  # default
+# Strip final (AW "extendable" on class or method, "mutable" on field →
+# AT "-f" suffix).
+extendable class net/minecraft/world/entity/Entity
+mutable field net/minecraft/client/Minecraft running Z
+extendable method net/minecraft/world/entity/Entity tick ()V
 ```
 
-**Schema rules (v1):**
+Library authors use the same format at
+`src/main/resources/{libNamespace}.accesswidener`.
 
-- `access` is required on every entry. Permitted value: `"public"`. Future
-  versions may add `"protected"` / `"private"` once a Forge or NeoForge consumer
-  needs them — Fabric AW only models the public / non-public boundary, so
-  non-public levels would be a loader-specific concession.
-- `extendable` / `mutable` / `overridable` are orthogonal boolean flags layered
-  on top of `access`. They default to `false`. They CAN be set without
-  `access`, but: the AT-side output is forced to `public-f` because AT cannot
-  strip final without also setting visibility, while the AW-side output emits
-  the per-flag directive verbatim. Allay logs a warning at translation time
-  when a flag-only entry would behave asymmetrically across loaders.
-- Class / field / method targets use dot notation (`net.minecraft.foo.Bar`).
-  Allay's translator converts to slash notation for AW and keeps dot notation
-  for AT.
-- `desc` follows the JVM descriptor specification (`J` for `long`,
-  `Ljava/lang/String;` for `String`, `()V` for void no-arg method, etc.).
-- Comments (`#`) follow TOML conventions.
-- Strict parsing: unknown keys, missing required keys, and invalid `access`
-  values are build-time errors with actionable messages.
+The header MUST be `accessWidener v<version> <namespace>` where version is
+`1` or `2` and namespace is `named`. Other namespaces (`intermediary`,
+`mojang`) are rejected — SPEC §1.2 mandates non-obfuscated names throughout,
+so any namespace other than `named` would imply a remap step Allay does not
+perform.
+
+The file is the single source of truth — consumers do NOT author
+`META-INF/accesstransformer.cfg` directly even when targeting NeoForge or
+Forge. AW is the bridge.
 
 #### 5.17.2. Translation
 
-Allay translates the parsed bridge model to the active loader's native format
-at `populateModResources` time:
+For Fabric and Quilt, Allay copies the source AW file verbatim from
+`src/main/resources/{modId}.accesswidener` to the populate output directory at
+the same path. The header and entries are preserved as-is.
 
-| Bridge entry | AW (Fabric / Quilt) | AT (NeoForge / Forge) |
-|---|---|---|
-| `[[classes]] access="public"` | `accessible class {target_slashes}` | `public {target_dots}` |
-| `[[classes]] extendable=true` | `extendable class {target_slashes}` | `public-f {target_dots}` |
-| Both on one class | both directives | `public-f {target_dots}` |
-| `[[fields]] access="public"` | `accessible field {owner_slashes} {name} {desc}` | `public {owner_dots} {name}` |
-| `[[fields]] mutable=true` | `mutable field {owner_slashes} {name} {desc}` | `public-f {owner_dots} {name}` |
-| `[[methods]] access="public"` | `accessible method {owner_slashes} {name} {desc}` | `public {owner_dots} {name}{desc}` |
-| `[[methods]] overridable=true` | `extendable method {owner_slashes} {name} {desc}` | `public-f {owner_dots} {name}{desc}` |
+For NeoForge and Forge, Allay parses the AW directives and emits AT lines at
+`META-INF/accesstransformer.cfg`:
 
-AW output is prefixed with the `accessWidener v2 named` header and lands at
-`{modId}.accesswidener` (JAR root). AT output has no header and lands at
-`META-INF/accesstransformer.cfg`. Entries are emitted in TOML declaration order
-within each kind (classes → fields → methods); duplicates (same target +
-descriptor + flag set) are deduped silently.
+| AW directive | AT line |
+|---|---|
+| `accessible class X` | `public X` |
+| `extendable class X` | `public-f X` |
+| Both for the same class | `public-f X` (merged; AT cannot strip-final without changing visibility) |
+| `accessible field X.Y D` | `public X Y` |
+| `mutable field X.Y D` | `public-f X Y` |
+| Both for the same field | `public-f X Y` |
+| `accessible method X.Y D` | `public X Y(D)` |
+| `extendable method X.Y D` | `public-f X Y(D)` |
+| Both for the same method | `public-f X Y(D)` |
 
-#### 5.17.3. Native escape hatch
+Class names convert from AW's slash notation to AT's dot notation. Methods
+concatenate the descriptor onto the name (`tick ()V` → `tick()V`). Entries
+emit in AW declaration order; duplicates (same target + member + descriptor +
+flag set) are deduped silently.
 
-When the bridge file `{modId}.allayaccess.toml` is absent but a hand-authored
-native file is present at the loader's conventional path
-(`src/main/resources/{modId}.accesswidener` for Fabric / Quilt;
-`src/main/resources/META-INF/accesstransformer.cfg` for NeoForge / Forge), Allay
-copies it through verbatim instead of translating. This supports incremental
-migration from existing mods and accommodates edge cases the bridge schema
-can't yet express.
+AT-side asymmetry: AT cannot strip `final` without also setting visibility, so
+a `mutable` / `extendable` AW directive — even when it lacks a paired
+`accessible` directive — emits `public-f` on AT. The asymmetry is rare in
+practice (the vast majority of widening is "make public") and consistent with
+how existing Fabric / NeoForge interop tools handle the case.
 
-When BOTH a bridge file and a native file are present in the consumer's
-sources, Allay fails the build with a clear error — there must be exactly one
-source of truth.
+#### 5.17.3. Manifest patching
 
-#### 5.17.4. Manifest patching
-
-Allay patches the active loader's manifest at `populateModResources` time —
-identically regardless of whether the file came from the bridge or the native
-escape hatch:
+Allay patches the active loader's manifest at `populateModResources` time
+based on whether the output file landed:
 
 - Fabric / Quilt: add a top-level `accessWidener: "{modId}.accesswidener"`
   field to `fabric.mod.json` (or `quilt.mod.json`).
@@ -1506,49 +1478,63 @@ escape hatch:
 A consumer-authored field with the same key is left untouched — same
 "consumer's choice wins" tie-breaking the rest of the patcher uses.
 
+#### 5.17.4. Source-file exclusion on NeoForge / Forge
+
+For Fabric / Quilt, the consumer's `{modId}.accesswidener` is BOTH the
+build-time source AND the runtime artifact; it ships in the JAR via the
+standard processResources path.
+
+For NeoForge / Forge, the source AW file is a build-time input only. The
+loader reads `META-INF/accesstransformer.cfg` and would ignore an AW file.
+To avoid shipping a dead resource, Allay excludes `{modId}.accesswidener`
+from `processResources` on NeoForge / Forge builds.
+
 #### 5.17.5. Library merging
 
 When the consumer's project bundles a library via `library {}`, Allay walks
-each bundled JAR for one of:
+each bundled JAR for `{libNamespace}.accesswidener` (the library's AW source).
+Library AW entries are parsed and unioned with the consumer's AW model; the
+union is translated (or copied through for Fabric / Quilt) to the consumer's
+loader-native output. The merged file replaces both sources in the populate
+output directory.
 
-1. A bridge file at `{libNamespace}.allayaccess.toml`.
-2. As a fallback if (1) is absent, a native file at
-   `{libNamespace}.accesswidener` (Fabric / Quilt) or
-   `META-INF/accesstransformer.cfg` (NeoForge / Forge).
+Library originals (`{libNamespace}.accesswidener` in each bundled JAR) are
+excluded from Shadow output via the same scoped exclude block as
+`*.mixins.json` (SPEC §5.4 step 5) so the final shaded JAR contains only the
+consumer's merged native file.
 
-Library bridge entries are parsed into the same model the consumer's bridge
-uses; native fallback files are parsed back into the model by the matching
-inverse parser. The merged model is unioned with the consumer's bridge model
-(deduped by canonical entry key — target + member name + descriptor + flag
-set) and translated to the consumer's per-loader native output. Library
-originals (bridge `.toml` AND native files) are excluded from Shadow output
-via the same scoped exclude block as `*.mixins.json` (SPEC §5.4 step 5) so the
-final shaded JAR contains only the consumer's merged native file.
+Consumer entries win on canonical-key collisions (same target + member +
+descriptor) — matching SPEC §5.4's "consumer wins" direction for lang / mixin
+merging.
+
+Allay's library-bundling scope assumes libraries are also built with Allay
+(per SPEC §5.4), so a bundled library always ships an AW source rather than
+a hand-authored `META-INF/accesstransformer.cfg`. Bundling a non-Allay
+NeoForge / Forge library that only ships AT is out of scope for v1.
 
 #### 5.17.6. Library mode
 
 A library project that opts in via `configureForLibrary()`:
 
-- MUST author its bridge declarations at
-  `src/main/resources/{libNamespace}.allayaccess.toml` (or the native fallback
-  at `src/main/resources/{libNamespace}.accesswidener` /
-  `META-INF/accesstransformer.cfg` — same one-source-of-truth rule as
-  consumer mode).
-- Has the bridge translation step run even though the full
-  `populateModResources` pipeline is disabled in library mode. This is the
-  one bridge-aware sub-step that runs in library mode, so the published
-  library JAR contains BOTH the bridge `.toml` and the translated native
-  file. Allay-bundled downstream consumers consume the bridge; non-Allay
-  tooling (a consumer that bundles the library by hand, a developer
-  inspecting the JAR) sees the native file.
+- Authors its widening declarations at
+  `src/main/resources/{libNamespace}.accesswidener`.
+- Ships the AW source file in the published JAR (it flows through via the
+  standard processResources path since the library project is loader-neutral
+  enough that the AW format works as the runtime artifact on Fabric / Quilt
+  and as the consumer-readable source on NeoForge / Forge).
+- Does NOT get the translation step run — libraries publish only the AW
+  source format; consumers translate at bundle time. Loading the library
+  standalone on NeoForge / Forge is out of scope (libraries are bundled);
+  if it ever becomes in scope, an opt-in publish-time translation flag is
+  the right shape.
 - Does NOT get an `accessWidener` / `accessTransformers` field on its own
-  manifest. The library is meant to be bundled, not loaded standalone;
-  declaring the field at the library level would be misleading.
+  manifest. Declaring it at the library level would be misleading — the
+  library is meant to be bundled, and the consumer's manifest is canonical.
 
 Allay does NOT apply the transforms — the loader's runtime is responsible for
-that. The plugin's surface is purely "parse the bridge, merge from libraries,
-translate to native, declare in the manifest, exclude library originals from
-Shadow output."
+that. The plugin's surface is purely "read the consumer's AW, merge from
+library AWs, copy through or translate to the active loader's native, declare
+in the manifest, exclude library originals from Shadow output."
 
 ---
 
