@@ -367,61 +367,102 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     }
 
     /**
-     * SPEC §5.17 step 1+2: read the consumer's class tweaker source
-     * (always {@code {modId}.classtweaker} under
-     * {@code src/main/resources/}) and either:
+     * SPEC §5.17 steps 1, 2, and 5: read the consumer's class tweaker
+     * source (always {@code {modId}.classtweaker} under
+     * {@code src/main/resources/}), parse library class tweakers from
+     * each bundled JAR's {@code {libNamespace}.classtweaker} entry,
+     * union them with the consumer's, and emit the result to the
+     * loader's native output path.
+     *
+     * <p>Three execution paths:
      *
      * <ul>
-     *   <li>copy it through verbatim to the output dir at the same
-     *       path when {@code getNativeOutputPath() == getClassTweakerSourcePath()}
-     *       (Fabric / Quilt — the source IS the runtime artifact); or</li>
-     *   <li>parse it via {@link me.roundaround.allay.classtweaker.ClassTweakerParser},
-     *       translate to AT via
-     *       {@link me.roundaround.allay.classtweaker.AccessTransformerWriter},
-     *       and write the translated AT text to the output dir at
-     *       {@code getNativeOutputPath()} otherwise (NeoForge / Forge —
-     *       runtime reads META-INF/accesstransformer.cfg).</li>
+     *   <li><b>No consumer source + no library sources</b>: skip — no
+     *       output file emitted, no manifest hook patched in.</li>
+     *   <li><b>Consumer source only, no library sources, source path
+     *       equals output path (Fabric / Quilt)</b>: copy the consumer
+     *       file through verbatim. Preserves original comments and
+     *       whitespace per SPEC §5.17.2.</li>
+     *   <li><b>Consumer source only, no library sources, source ≠
+     *       output (NeoForge / Forge)</b>: parse + translate to AT.</li>
+     *   <li><b>Library sources present</b> (with or without consumer
+     *       source): parse the consumer source if any, union with the
+     *       library models (consumer wins on canonical-key collisions
+     *       per SPEC §5.17.5), then emit the merged model as either
+     *       canonical class-tweaker text (Fabric / Quilt) or AT
+     *       (NeoForge / Forge). Verbatim formatting is lost in this
+     *       case — the file is regenerated from the parsed model.</li>
      * </ul>
      *
-     * Skipped silently when {@code resourcesDir} is null (no source
-     * resource roots), either path property is unset, or no source
-     * file exists. The library-merge case lands in P20.6 on top of this
-     * dispatch.
+     * <p>Library originals are stripped from Shadow output by the
+     * scoped exclude in {@code LibraryBundleConfigurator} (same shape
+     * as the {@code *.mixins.json} exclude, SPEC §5.4 step 5).
      */
     private void emitNativeClassTweakerOutput(Path resourcesDir, Path outputDir) throws IOException {
-        if (resourcesDir == null) {
-            return;
-        }
         String sourcePath = getClassTweakerSourcePath().getOrElse("");
         String outputPath = getNativeOutputPath().getOrElse("");
         if (sourcePath.isBlank() || outputPath.isBlank()) {
             return;
         }
-        Path source = resourcesDir.resolve(sourcePath);
-        if (!Files.isRegularFile(source)) {
+
+        // Library class tweakers, if any (bundle JARs + libNamespace
+        // both required — same precondition the library-mixin extractor
+        // uses).
+        List<me.roundaround.allay.classtweaker.ClassTweaker> librarySources = new ArrayList<>();
+        if (!getLibraryBundleJars().isEmpty() && getLibraryAssetNamespace().isPresent()) {
+            librarySources.addAll(LibraryClassTweakerExtractor.extract(
+                    getLibraryBundleJars(),
+                    getLibraryAssetNamespace().get()));
+        }
+
+        Path source = resourcesDir == null ? null : resourcesDir.resolve(sourcePath);
+        boolean consumerExists = source != null && Files.isRegularFile(source);
+
+        if (!consumerExists && librarySources.isEmpty()) {
             return;
         }
+
         Path target = outputDir.resolve(outputPath);
         Files.createDirectories(target.getParent() == null ? outputDir : target.getParent());
 
-        if (sourcePath.equals(outputPath)) {
-            // Fabric / Quilt — source IS the runtime artifact. Copy
-            // through, preserving original comments + whitespace.
-            Files.copy(source, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        // Fast path: no library merge needed. Preserve verbatim
+        // formatting for the Fabric / Quilt pass-through.
+        if (librarySources.isEmpty()) {
+            if (sourcePath.equals(outputPath)) {
+                Files.copy(source, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                return;
+            }
+            me.roundaround.allay.classtweaker.ClassTweaker parsed;
+            try (var reader = Files.newBufferedReader(source)) {
+                parsed = me.roundaround.allay.classtweaker.ClassTweakerParser.parse(reader);
+            }
+            Files.writeString(target,
+                    me.roundaround.allay.classtweaker.AccessTransformerWriter.write(parsed));
             return;
         }
 
-        // NeoForge / Forge — parse the class tweaker source and write
-        // an AT-translated version at the loader's META-INF path. The
-        // translator silently drops Fabric-only directives per
-        // SPEC §5.17.7 (call-out in the README's "Class Tweakers —
-        // Fabric-only features" table).
-        me.roundaround.allay.classtweaker.ClassTweaker parsed;
-        try (var reader = Files.newBufferedReader(source)) {
-            parsed = me.roundaround.allay.classtweaker.ClassTweakerParser.parse(reader);
+        // Library merge path. Consumer first so it wins on collisions
+        // (ClassTweaker.union dedupes by first-seen on canonical key).
+        List<me.roundaround.allay.classtweaker.ClassTweaker> mergeSources = new ArrayList<>();
+        if (consumerExists) {
+            try (var reader = Files.newBufferedReader(source)) {
+                mergeSources.add(me.roundaround.allay.classtweaker.ClassTweakerParser.parse(reader));
+            }
         }
-        String atText = me.roundaround.allay.classtweaker.AccessTransformerWriter.write(parsed);
-        Files.writeString(target, atText);
+        mergeSources.addAll(librarySources);
+        me.roundaround.allay.classtweaker.ClassTweaker merged =
+                me.roundaround.allay.classtweaker.ClassTweaker.union(mergeSources);
+
+        if (sourcePath.equals(outputPath)) {
+            // Fabric / Quilt: emit canonical class-tweaker text.
+            Files.writeString(target,
+                    me.roundaround.allay.classtweaker.ClassTweakerWriter.write(merged));
+        } else {
+            // NeoForge / Forge: emit AT (Fabric-only directives in the
+            // merged model are silently dropped per SPEC §5.17.7).
+            Files.writeString(target,
+                    me.roundaround.allay.classtweaker.AccessTransformerWriter.write(merged));
+        }
     }
 
     private static String readSourceManifest(Path resourcesDir, String relativePath) throws IOException {

@@ -754,6 +754,113 @@ class LibraryBundleConfiguratorFunctionalTest {
         }
     }
 
+    @Test
+    void shadowJarExcludesLibraryClassTweakerOriginalsWhileKeepingConsumerMergedOutput() throws IOException {
+        // SPEC §5.17.5: library `{libNamespace}.classtweaker` files have
+        // already been merged into the consumer's class tweaker by
+        // populateModResources. The Shadow JAR must strip the library
+        // originals so the final JAR contains only the consumer's merged
+        // copy. Same Spec-predicate shape as the *.mixins.json exclude.
+        //
+        // This test is targeted at the Shadow exclude rule in
+        // LibraryBundleConfigurator — it bypasses populateModResources
+        // (which would also write its own consumer-side class tweaker;
+        // we provide that file via src/main/resources/ instead) and runs
+        // shadowJar in isolation. The exclude operates on the bundle's
+        // file stream regardless of whether populate or processResources
+        // produced the consumer side.
+        File libDir = new File(projectDir, "fixture-repo/me/roundaround/roundalib-core/1.0.0+26.1");
+        libDir.mkdirs();
+        File libJar = new File(libDir, "roundalib-core-1.0.0+26.1.jar");
+        try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
+             var jos = new java.util.jar.JarOutputStream(os)) {
+            putEntry(jos, "me/roundaround/roundalib/core/Foo.class",
+                    synthesizeEmptyClass("me/roundaround/roundalib/core/Foo"));
+            putEntry(jos, "roundalib.classtweaker",
+                    "classTweaker v1 official\naccessible class net/example/Lib\n");
+        }
+        write(new File(libDir, "roundalib-core-1.0.0+26.1.pom"),
+                stubPom("roundalib-core", "1.0.0+26.1", "jar"));
+
+        File bomDir = new File(projectDir, "fixture-repo/me/roundaround/roundalib-bom/1.0.0+26.1");
+        bomDir.mkdirs();
+        write(new File(bomDir, "roundalib-bom-1.0.0+26.1.pom"),
+                stubBomPom("roundalib", "1.0.0+26.1"));
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-shadow-ct-exclude-test\"\n");
+        // Provide a consumer-authored .classtweaker so the {modId}.
+        // prefix path is populated and the predicate has a "keep" case
+        // to exercise alongside the "strip" case.
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "testmod.classtweaker"),
+                "classTweaker v1 official\naccessible class net/example/Consumer\n");
+
+        write(new File(projectDir, "build.gradle.kts"), """
+                import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                repositories {
+                    maven {
+                        name = "fixture"
+                        url = uri(file("fixture-repo"))
+                    }
+                }
+
+                allay {
+                    library {
+                        version.set("1.0.0")
+                    }
+                }
+
+                dependencies {
+                    "roundalibBundle"("me.roundaround:roundalib-core:1.0.0+26.1")
+                }
+
+                listOf("compileJava", "compileApiJava",
+                       "processAnnotations", "populateModResources",
+                       "fetchVersionManifest", "fetchVersionMetadata",
+                       "fetchGameJars", "fetchAssetIndex", "fetchAssets",
+                       "extractNatives", "resolveGameLibraries",
+                       "generateConstants", "generateBundleInfo").forEach { name ->
+                    tasks.findByName(name)?.enabled = false
+                }
+
+                tasks.named<ShadowJar>("shadowJar") {
+                    setDependsOn(setOf("processResources"))
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                library_id=me.roundaround:roundalib
+                """);
+
+        run("shadowJar");
+
+        File shadedJar = new File(projectDir, "build/libs/testmod-0.1.0+26.1.jar");
+        assertTrue(shadedJar.exists(), "shadowJar produced primary artifact: " + shadedJar);
+
+        try (java.util.jar.JarFile jar = new java.util.jar.JarFile(shadedJar)) {
+            StringBuilder allEntries = new StringBuilder();
+            jar.stream().forEach(e -> allEntries.append("  ").append(e.getName()).append("\n"));
+
+            // The library's class tweaker (libNamespace-prefixed) is stripped.
+            assertTrue(jar.getEntry("roundalib.classtweaker") == null,
+                    "Library classtweaker excluded from shadowJar output.\nEntries:\n" + allEntries);
+            // The consumer's class tweaker ({modId}.-prefixed) survives.
+            assertTrue(jar.getEntry("testmod.classtweaker") != null,
+                    "Consumer classtweaker survives the exclude.\nEntries:\n" + allEntries);
+        }
+    }
+
     private static void putEntry(java.util.jar.JarOutputStream jos, String name, String content)
             throws IOException {
         jos.putNextEntry(new java.util.jar.JarEntry(name));

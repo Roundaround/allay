@@ -10,6 +10,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Writer;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -698,6 +699,231 @@ class ResourcesConfiguratorFunctionalTest {
         String content = java.nio.file.Files.readString(manifest.toPath());
         assertFalse(content.contains("accessWidener"),
                 "accessWidener field omitted when no consumer AW authored: " + content);
+    }
+
+    @Test
+    void fabricLibraryClassTweakerMergedWithConsumerOnOutputPath() throws IOException {
+        // SPEC §5.17.5 (Fabric / Quilt): bundled library ships its own
+        // {libNamespace}.classtweaker; populate merges with consumer's
+        // class tweaker and writes the union back at the consumer's
+        // path. Consumer entries win on collisions per SPEC §5.4
+        // "consumer wins" direction.
+        File libJar = new File(projectDir, "fixtures/roundalib-core-1.0.0+26.1.jar");
+        libJar.getParentFile().mkdirs();
+        try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
+             var jos = new java.util.jar.JarOutputStream(os)) {
+            jos.putNextEntry(new java.util.jar.JarEntry("roundalib.classtweaker"));
+            jos.write("""
+                    classTweaker v1 official
+                    accessible class net/minecraft/world/level/Level
+                    extendable class net/minecraft/world/entity/Entity
+                    """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            jos.closeEntry();
+        }
+
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
+
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "testmod.classtweaker"), """
+                classTweaker v1 official
+                accessible class net/minecraft/client/gui/screens/Screen
+                """);
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-ct-lib-merge-fabric-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                    libraryBundleJars.setFrom(files("fixtures/roundalib-core-1.0.0+26.1.jar"))
+                    libraryAssetNamespace.set("roundalib")
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+
+        run("populateModResources");
+
+        File merged = new File(projectDir,
+                "build/allay/resources/testmod.classtweaker");
+        assertTrue(merged.exists(),
+                "Merged class tweaker emitted at consumer's path: " + merged);
+
+        String content = java.nio.file.Files.readString(merged.toPath());
+        // Header preserved (writer emits classTweaker v1 official).
+        assertTrue(content.startsWith("classTweaker v1 official"),
+                "Header on merged output: " + content);
+        // Consumer's entry survives.
+        assertTrue(content.contains("accessible class net/minecraft/client/gui/screens/Screen"),
+                "Consumer entry present: " + content);
+        // Both library entries flow through.
+        assertTrue(content.contains("accessible class net/minecraft/world/level/Level"),
+                "Library accessible entry merged: " + content);
+        assertTrue(content.contains("extendable class net/minecraft/world/entity/Entity"),
+                "Library extendable entry merged: " + content);
+    }
+
+    @Test
+    void neoforgeLibraryClassTweakerMergedAndTranslatedToAt() throws IOException {
+        // SPEC §5.17.5 (NeoForge / Forge): merge consumer + library class
+        // tweakers, then translate the union to AT. The library's
+        // Fabric-only directives are still parsed (and would round-trip
+        // on Fabric) but get dropped from the AT-side output per
+        // SPEC §5.17.7.
+        File libJar = new File(projectDir, "fixtures/roundalib-core-1.0.0+26.1.jar");
+        libJar.getParentFile().mkdirs();
+        try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
+             var jos = new java.util.jar.JarOutputStream(os)) {
+            jos.putNextEntry(new java.util.jar.JarEntry("roundalib.classtweaker"));
+            jos.write("""
+                    classTweaker v1 official
+                    accessible class net/minecraft/world/level/Level
+                    inject-interface net/minecraft/world/entity/Entity com/example/lib/MyMarker
+                    """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            jos.closeEntry();
+        }
+
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{},"
+                + "\"modAnnotations\":{\"com.example.testmod.TestMod\":\"testmod\"}}");
+
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "testmod.classtweaker"), """
+                classTweaker v1 official
+                accessible class net/minecraft/client/gui/screens/Screen
+                """);
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-ct-lib-merge-neoforge-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                    libraryBundleJars.setFrom(files("fixtures/roundalib-core-1.0.0+26.1.jar"))
+                    libraryAssetNamespace.set("roundalib")
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=21.0.0
+                loader=neoforge
+                """);
+
+        run("populateModResources");
+
+        File at = new File(projectDir,
+                "build/allay/resources/META-INF/accesstransformer.cfg");
+        assertTrue(at.exists(),
+                "Merged AT emitted at META-INF path: " + at);
+
+        String content = java.nio.file.Files.readString(at.toPath());
+        // Consumer's accessible-class entry translates to `public X`.
+        assertTrue(content.contains("public net.minecraft.client.gui.screens.Screen"),
+                "Consumer access translated: " + content);
+        // Library's accessible-class entry also translates.
+        assertTrue(content.contains("public net.minecraft.world.level.Level"),
+                "Library access merged + translated: " + content);
+        // Library's inject-interface entry is dropped per SPEC §5.17.7.
+        assertFalse(content.contains("inject-interface"),
+                "Library inject-interface stripped from AT: " + content);
+        assertFalse(content.contains("MyMarker"),
+                "Library injected-interface name absent from AT: " + content);
+    }
+
+    @Test
+    void consumerEntriesWinOnCollisionWithLibraryEntries() throws IOException {
+        // SPEC §5.4 "consumer wins" tie-breaking: when both consumer and
+        // library declare the same canonical entry, the consumer's wins.
+        // We probe this via the transitive flag — library declares the
+        // entry transitively, consumer declares it non-transitively;
+        // ClassTweaker.union OR-promotes transitive, so the merged entry
+        // should be transitive. (This is the more-permissive merge rule
+        // documented on ClassTweaker.union; it's worth asserting from
+        // the populate-task end-to-end path so a regression here
+        // surfaces in the integration layer too.)
+        File libJar = new File(projectDir, "fixtures/roundalib-core-1.0.0+26.1.jar");
+        libJar.getParentFile().mkdirs();
+        try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
+             var jos = new java.util.jar.JarOutputStream(os)) {
+            jos.putNextEntry(new java.util.jar.JarEntry("roundalib.classtweaker"));
+            jos.write("""
+                    classTweaker v1 official
+                    transitive-accessible class net/minecraft/world/level/Level
+                    """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            jos.closeEntry();
+        }
+
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
+
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "testmod.classtweaker"), """
+                classTweaker v1 official
+                accessible class net/minecraft/world/level/Level
+                """);
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-ct-merge-collision-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                    libraryBundleJars.setFrom(files("fixtures/roundalib-core-1.0.0+26.1.jar"))
+                    libraryAssetNamespace.set("roundalib")
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+
+        run("populateModResources");
+
+        File merged = new File(projectDir,
+                "build/allay/resources/testmod.classtweaker");
+        String content = java.nio.file.Files.readString(merged.toPath());
+        // Exactly one accessible-class entry for that target — the
+        // canonical-key dedupe collapsed the two sources.
+        int accessibleCount = content.split("accessible class net/minecraft/world/level/Level", -1).length - 1;
+        assertEquals(1, accessibleCount,
+                "Single merged entry for the colliding target: " + content);
+        // Transitive prefix appears because library declared it transitively;
+        // union OR-promotes.
+        assertTrue(content.contains("transitive-accessible class net/minecraft/world/level/Level"),
+                "Transitive OR-merge: more-permissive wins: " + content);
     }
 
     @Test

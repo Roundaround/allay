@@ -516,6 +516,18 @@ public final class LibraryBundleConfigurator implements Configurator {
             String name = element.getRelativePath().getLastName();
             return name.endsWith(".mixins.json") && !name.startsWith(mixinPrefix);
         });
+        // SPEC §5.17.5 / §5.4 step 5: library .classtweaker files have
+        // already been merged into the consumer's class tweaker by
+        // populateModResources; the library originals
+        // ({libNamespace}.classtweaker in each bundle JAR) must not
+        // also survive in the shaded output. Same shape as the mixin
+        // exclude above — only strip class tweakers whose filename
+        // doesn't start with {modId}. so the consumer's own merged
+        // file (on Fabric / Quilt) survives.
+        task.exclude(element -> {
+            String name = element.getRelativePath().getLastName();
+            return name.endsWith(".classtweaker") && !name.startsWith(mixinPrefix);
+        });
 
         // Path-conflicting library originals — same JAR-internal path as
         // a consumer-side file:
