@@ -927,6 +927,61 @@ class ResourcesConfiguratorFunctionalTest {
     }
 
     @Test
+    void libraryModeShipsClassTweakerSourceAndOmitsManifestField() throws IOException {
+        // SPEC §5.17.6: in library mode, the project authors a
+        // {libNamespace}.classtweaker and it flows through to the
+        // published JAR via the standard processResources path. The
+        // library's own fabric.mod.json does NOT get an `accessWidener`
+        // field — declaring the field is the consumer's job at bundle
+        // time. populateModResources is disabled in library mode
+        // (existing wiring), so there's no patcher run that could add
+        // the field. This test confirms both halves.
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "samplelib.classtweaker"), """
+                classTweaker v1 official
+                accessible class net/example/Foo
+                """);
+        write(new File(resourcesDir, "fabric.mod.json"),
+                "{\"id\": \"samplelib\", \"schemaVersion\": 1}");
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-lib-mode-ct-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                allay {
+                    configureForLibrary()
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=samplelib
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+
+        run("processResources");
+
+        // The class tweaker source flows through to processResources output.
+        File ct = new File(projectDir, "build/resources/main/samplelib.classtweaker");
+        assertTrue(ct.exists(),
+                "Library .classtweaker flows through processResources in library mode: " + ct);
+
+        // The library's fabric.mod.json is the consumer-authored one
+        // verbatim — populate is disabled in library mode, so no
+        // patcher run injected an `accessWidener` field.
+        File manifest = new File(projectDir, "build/resources/main/fabric.mod.json");
+        assertTrue(manifest.exists());
+        String content = java.nio.file.Files.readString(manifest.toPath());
+        assertFalse(content.contains("accessWidener"),
+                "Library manifest has NO accessWidener field — consumer adds it at bundle time: " + content);
+    }
+
+    @Test
     void accessTransformsCopyStepSkippedWhenSourceFileAbsent() throws IOException {
         // When the consumer hasn't authored an AW/AT file, the copy step
         // silently no-ops. No output file appears at the conventional path.

@@ -1,0 +1,19 @@
+# SPEC §5.17 — Class Tweaker source for the sample consumer. Single
+# source format across loaders: Allay copies through verbatim on
+# Fabric / Quilt and translates to META-INF/accesstransformer.cfg on
+# NeoForge / Forge. The fabric.mod.json's `accessWidener` field is
+# patched in automatically by `populateModResources` (Fabric kept the
+# JSON field name for backwards compatibility even after renaming the
+# file format to "class tweakers"); the TOML [[accessTransformers]]
+# array is patched in for NeoForge / Forge.
+#
+# Fabric-only directives (`inject-interface`, `extend-enum`,
+# `transitive-` prefix) are silently dropped from the NeoForge / Forge
+# AT-side output — see README's "Class Tweakers — Fabric-only
+# features" table.
+
+classTweaker v1 official
+
+# Make Player accessible so consumer-side mixins / extensions can
+# reach private members. Real game class FQN.
+accessible class net/minecraft/world/entity/player/Player

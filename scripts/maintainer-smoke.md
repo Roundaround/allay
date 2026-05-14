@@ -76,7 +76,49 @@ allay {
 
 Then publish a fake library to Maven Local with the right coordinate, and confirm Gradle resolves it from `~/.m2/repository/com/example/samplelib-core/...` while NOT pulling unrelated artifacts from Maven Local. Verify by also publishing a same-named-different-group artifact and confirming it's NOT picked up.
 
-## 6. Real platform-publish dry run
+## 6. Class Tweaker runtime apply
+
+Phase 20 / SPEC §5.17: a consumer's `{modId}.classtweaker` widens the
+runtime visibility of the targets it lists. CI verifies the build-side
+pipeline (parser, AT translation, library merge, Shadow exclude, manifest
+patch) end-to-end, but verifying that the loader actually applies the
+modification at runtime needs a real client. The sample consumer ships
+a class tweaker at `examples/sample-consumer/src/main/resources/sampleconsumer.classtweaker`
+that widens `net/minecraft/world/entity/player/Player`.
+
+```sh
+gradle -p examples/sample-consumer runClient
+```
+
+Inside Minecraft, open a single-player world (or join any server) and
+check that no `IllegalAccessError` lands in the launcher log when the
+mod's CLIENT entrypoint touches the previously-non-accessible Player
+member. The absence of an error IS the assertion — Fabric's loader
+applies the access widener at class-load time, so a misconfigured
+manifest hook or a malformed class tweaker would surface as a launcher
+crash before the world finishes loading.
+
+For NeoForge / Forge the equivalent check uses the AT path:
+
+```sh
+gradle -p examples/sample-consumer runClient \
+  -Dloader=neoforge -Dloader_version=21.0.0
+```
+
+…and inspect the assembled JAR for the translated AT line:
+
+```sh
+unzip -p examples/sample-consumer/build/libs/sampleconsumer-*.jar \
+  META-INF/accesstransformer.cfg
+```
+
+Expect `public net.minecraft.world.entity.player.Player`. Library
+merging is exercised separately by adding a library JAR shipping a
+`{libNamespace}.classtweaker` to the bundle config and asserting that
+the consumer's emitted file (Fabric) or AT (NeoForge / Forge)
+contains both consumer and library entries.
+
+## 7. Real platform-publish dry run
 
 Add real `modrinth_token` and a real Modrinth `projectId` for a staging project. Run:
 

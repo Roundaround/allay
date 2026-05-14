@@ -861,6 +861,173 @@ class LibraryBundleConfiguratorFunctionalTest {
         }
     }
 
+    @Test
+    void endToEndConsumerBundlesLibraryClassTweakerMergesAndPatchesManifestAndStripsLibraryOriginal()
+            throws IOException {
+        // SPEC §5.17 P20.7 acceptance test — exercises the FULL
+        // pipeline end-to-end on a Fabric consumer bundling a library:
+        //
+        // 1. populateModResources runs:
+        //    - parses consumer `sampleconsumer.classtweaker`
+        //    - parses library `samplelib.classtweaker` from the bundle JAR
+        //    - unions (consumer wins on collisions)
+        //    - writes merged `sampleconsumer.classtweaker` to populate output
+        //    - patches the consumer's fabric.mod.json to add the
+        //      `accessWidener` field
+        // 2. processResources folds populate output (including the
+        //    merged class tweaker + patched manifest) into the resources
+        //    that shadowJar consumes.
+        // 3. shadowJar runs:
+        //    - bundles the library's classes + resources
+        //    - excludes library `samplelib.classtweaker` per SPEC §5.17.5
+        //
+        // The shaded JAR asserted at the end has:
+        //   - one `sampleconsumer.classtweaker` containing BOTH consumer and
+        //     library entries
+        //   - fabric.mod.json with `"accessWidener": "sampleconsumer.classtweaker"`
+        //   - NO `samplelib.classtweaker`
+        File libDir = new File(projectDir, "fixture-repo/com/example/samplelib-core/1.0.0+26.1");
+        libDir.mkdirs();
+        File libJar = new File(libDir, "samplelib-core-1.0.0+26.1.jar");
+        try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
+             var jos = new java.util.jar.JarOutputStream(os)) {
+            putEntry(jos, "com/example/samplelib/Foo.class",
+                    synthesizeEmptyClass("com/example/samplelib/Foo"));
+            putEntry(jos, "samplelib.classtweaker",
+                    "classTweaker v1 official\nextendable class net/example/Library\n");
+            putEntry(jos, "fabric.mod.json", "{\"id\": \"samplelib\"}");
+        }
+        write(new File(libDir, "samplelib-core-1.0.0+26.1.pom"),
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n"
+                        + "    <modelVersion>4.0.0</modelVersion>\n"
+                        + "    <groupId>com.example</groupId>\n"
+                        + "    <artifactId>samplelib-core</artifactId>\n"
+                        + "    <version>1.0.0+26.1</version>\n"
+                        + "    <packaging>jar</packaging>\n"
+                        + "</project>\n");
+
+        File bomDir = new File(projectDir, "fixture-repo/com/example/samplelib-bom/1.0.0+26.1");
+        bomDir.mkdirs();
+        write(new File(bomDir, "samplelib-bom-1.0.0+26.1.pom"),
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n"
+                        + "    <modelVersion>4.0.0</modelVersion>\n"
+                        + "    <groupId>com.example</groupId>\n"
+                        + "    <artifactId>samplelib-bom</artifactId>\n"
+                        + "    <version>1.0.0+26.1</version>\n"
+                        + "    <packaging>pom</packaging>\n"
+                        + "    <dependencyManagement><dependencies/></dependencyManagement>\n"
+                        + "</project>\n");
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-ct-e2e-test\"\n");
+
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "sampleconsumer.classtweaker"),
+                "classTweaker v1 official\naccessible class net/example/Consumer\n");
+        write(new File(resourcesDir, "fabric.mod.json"),
+                "{\"id\": \"sampleconsumer\", \"schemaVersion\": 1}");
+
+        // Stub scan-result so populate's manifest patcher runs without
+        // needing processAnnotations to have produced one.
+        write(new File(projectDir, "stub-scan.json"),
+                "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
+
+        write(new File(projectDir, "build.gradle.kts"), """
+                import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                repositories {
+                    maven {
+                        name = "fixture"
+                        url = uri(file("fixture-repo"))
+                    }
+                }
+
+                allay {
+                    library {
+                        version.set("1.0.0")
+                    }
+                }
+
+                dependencies {
+                    "samplelibBundle"("com.example:samplelib-core:1.0.0+26.1")
+                }
+
+                // Keep populateModResources enabled (we WANT it to run
+                // the merge), but bypass its compileJava-tied deps and
+                // feed it the stub scan result instead.
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                }
+
+                // Disable the network-dependent / compile-dependent
+                // tasks. Keep populateModResources and processResources
+                // alive — both are load-bearing for this end-to-end check.
+                listOf("compileJava", "compileApiJava",
+                       "processAnnotations",
+                       "fetchVersionManifest", "fetchVersionMetadata",
+                       "fetchGameJars", "fetchAssetIndex", "fetchAssets",
+                       "extractNatives", "resolveGameLibraries",
+                       "generateConstants", "generateBundleInfo").forEach { name ->
+                    tasks.findByName(name)?.enabled = false
+                }
+
+                tasks.named<ShadowJar>("shadowJar") {
+                    setDependsOn(setOf("processResources"))
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=sampleconsumer
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                library_id=com.example:samplelib
+                """);
+
+        run("shadowJar");
+
+        File shadedJar = new File(projectDir, "build/libs/sampleconsumer-0.1.0+26.1.jar");
+        assertTrue(shadedJar.exists(), "shadowJar produced primary artifact: " + shadedJar);
+
+        try (java.util.jar.JarFile jar = new java.util.jar.JarFile(shadedJar)) {
+            StringBuilder allEntries = new StringBuilder();
+            jar.stream().forEach(e -> allEntries.append("  ").append(e.getName()).append("\n"));
+
+            // 1. Library original stripped.
+            assertTrue(jar.getEntry("samplelib.classtweaker") == null,
+                    "Library .classtweaker excluded from shadowJar.\nEntries:\n" + allEntries);
+
+            // 2. Consumer-namespaced merged class tweaker present, with
+            //    both consumer and library entries.
+            java.util.zip.ZipEntry ctEntry = jar.getEntry("sampleconsumer.classtweaker");
+            assertTrue(ctEntry != null,
+                    "Merged consumer class tweaker present.\nEntries:\n" + allEntries);
+            String ct = new String(jar.getInputStream(ctEntry).readAllBytes(),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(ct.startsWith("classTweaker v1 official"),
+                    "Merged class tweaker has the canonical header: " + ct);
+            assertTrue(ct.contains("accessible class net/example/Consumer"),
+                    "Consumer entry survives merge: " + ct);
+            assertTrue(ct.contains("extendable class net/example/Library"),
+                    "Library entry merged into consumer output: " + ct);
+
+            // 3. fabric.mod.json patched to point at the class tweaker.
+            String fmj = new String(jar.getInputStream(jar.getEntry("fabric.mod.json"))
+                    .readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            assertTrue(fmj.contains("\"accessWidener\": \"sampleconsumer.classtweaker\""),
+                    "fabric.mod.json references the merged class tweaker: " + fmj);
+        }
+    }
+
     private static void putEntry(java.util.jar.JarOutputStream jos, String name, String content)
             throws IOException {
         jos.putNextEntry(new java.util.jar.JarEntry(name));

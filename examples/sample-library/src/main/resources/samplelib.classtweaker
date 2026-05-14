@@ -1,0 +1,15 @@
+# SPEC §5.17 — Class Tweaker source for the sample library. Shipped in
+# the published JAR via standard processResources; consumers bundling
+# this library inherit these entries via Allay's library-merge step,
+# which translates the union to the consumer's per-loader native
+# format. Library mode does NOT add an `accessWidener` field to this
+# library's own fabric.mod.json (SPEC §5.17.6) — declaring the file
+# is the consumer's job at bundle time.
+
+classTweaker v1 official
+
+# Make Screen extendable so library-side mixins can subclass it.
+# (Placeholder reference — the sample-consumer/placeholder/ stand-ins
+# don't include this class; a real library would use real game class
+# names from MC 26.1+.)
+extendable class net/minecraft/client/gui/screens/Screen
