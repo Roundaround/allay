@@ -86,11 +86,15 @@ public final class ResourcesConfigurator implements Configurator {
                     task.getFabricApiVersion().set(properties.fabricVersion);
                     task.getLoaderId().set(activeLoader.id());
                     task.getModManifestPath().set(activeLoader.modManifestPath());
-                    // SPEC §5.17: per-loader convention for the visibility-
-                    // widening file. Fabric/Quilt's path is modId-prefixed; the
-                    // active loader is captured here at config time so the
-                    // task input stays stable across task invocations.
-                    task.getAccessTransformsPath().set(
+                    // SPEC §5.17: Class Tweaker is the universal source
+                    // format. Source is always `{modId}.classtweaker`;
+                    // output is the active loader's native path (same
+                    // file for Fabric/Quilt, AT path for NeoForge/Forge).
+                    // The populate task dispatches between copy-through
+                    // and translate based on whether the two paths match.
+                    task.getClassTweakerSourcePath().set(
+                            properties.modId.map(modId -> modId + ".classtweaker"));
+                    task.getNativeOutputPath().set(
                             properties.modId.map(activeLoader::accessTransformsPath));
 
                     task.getOutputDirectory().set(
@@ -105,6 +109,17 @@ public final class ResourcesConfigurator implements Configurator {
             task.dependsOn(populate);
             task.from(populate.flatMap(PopulateModResourcesTask::getOutputDirectory));
             task.setDuplicatesStrategy(DuplicatesStrategy.INCLUDE);
+
+            // SPEC §5.17.4: on NeoForge / Forge the consumer's
+            // `{modId}.classtweaker` is a build-time input only — the
+            // loader reads `META-INF/accesstransformer.cfg` (which the
+            // populate task generates) and would ignore the .classtweaker
+            // file. Exclude it from processResources so we don't ship a
+            // dead resource. On Fabric / Quilt the same file IS the
+            // runtime artifact, so it stays.
+            if (activeLoader == LoaderProfile.NEOFORGE || activeLoader == LoaderProfile.FORGE) {
+                task.exclude(properties.modId.get() + ".classtweaker");
+            }
         });
 
         // Library mode: disable the task. The library project ships hand-authored

@@ -152,21 +152,36 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     public abstract Property<String> getModManifestPath();
 
     /**
-     * Conventional path for the active loader's visibility-widening file
-     * (SPEC §5.17), relative to {@code src/main/resources/} and to the
-     * output JAR's root: {@code {modId}.accesswidener} for Fabric/Quilt,
-     * {@code META-INF/accesstransformer.cfg} for NeoForge/Forge.
-     * Resolved by {@link me.roundaround.allay.runs.LoaderProfile#accessTransformsPath(String)}.
+     * Where to find the consumer's authored Class Tweaker source
+     * (SPEC §5.17.1), relative to {@code src/main/resources/}. Always
+     * {@code {modId}.classtweaker} regardless of active loader — the
+     * Class Tweaker format is the universal source per SPEC §5.17.
      *
-     * <p>The task uses this to locate a hand-authored consumer file
-     * under {@code resourcesDir} and copy it verbatim to {@code outputDir}.
-     * No format parsing happens at this stage — that's library-merge
-     * territory (P20.4). MC 26.1+ ships with non-obfuscated names so the
-     * file the consumer wrote IS the file the loader reads at runtime
-     * (SPEC §1.2: no remap step).
+     * <p>When the file at this path exists, the task either copies it
+     * through (Fabric / Quilt — see {@link #getNativeOutputPath()}) or
+     * parses + translates it to the loader's native format
+     * (NeoForge / Forge).
      */
     @Input
-    public abstract Property<String> getAccessTransformsPath();
+    public abstract Property<String> getClassTweakerSourcePath();
+
+    /**
+     * Where to write the loader's native class-tweaking file (SPEC §5.17),
+     * relative to the populate output directory's root and to the JAR's
+     * root: {@code {modId}.classtweaker} for Fabric/Quilt, where source
+     * and output are the same file; {@code META-INF/accesstransformer.cfg}
+     * for NeoForge/Forge, where the AT translation lands. Resolved by
+     * {@link me.roundaround.allay.runs.LoaderProfile#accessTransformsPath(String)}.
+     *
+     * <p>When source and output paths are equal (Fabric / Quilt) the
+     * source file is copied through verbatim; when they differ
+     * (NeoForge / Forge) the source is parsed via
+     * {@link me.roundaround.allay.classtweaker.ClassTweakerParser} and
+     * translated to AT via
+     * {@link me.roundaround.allay.classtweaker.AccessTransformerWriter}.
+     */
+    @Input
+    public abstract Property<String> getNativeOutputPath();
 
     @OutputDirectory
     public abstract DirectoryProperty getOutputDirectory();
@@ -249,11 +264,14 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
             mixinConfigFilenames.addAll(libraryMixinFilenames);
         }
 
-        // Step 1b: access wideners / access transformers (SPEC §5.17).
-        // Discovery only — copy the consumer's hand-authored file from
-        // resourcesDir to outputDir at the same relative path. Library
-        // merge + manifest hook emission land in later phases.
-        copyAccessTransformsIfPresent(resourcesDir, outputDir);
+        // Step 1b: class tweakers / access transformers (SPEC §5.17).
+        // Consumer authors `{modId}.classtweaker` in src/main/resources/;
+        // depending on loader we either copy through verbatim
+        // (Fabric / Quilt — source IS the runtime artifact) or parse +
+        // translate to AT (NeoForge / Forge — runtime reads
+        // META-INF/accesstransformer.cfg). Library-merge support lands
+        // in P20.6.
+        emitNativeClassTweakerOutput(resourcesDir, outputDir);
 
         // Step 2: mod manifest patching (loader-specific dispatch).
         ManifestPatcher patcher = patcherFor(getLoaderId().get());
@@ -268,11 +286,11 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
 
         String manifestRelative = getModManifestPath().get();
         String sourceManifest = readSourceManifest(resourcesDir, manifestRelative);
-        // SPEC §5.17 step 3: pass the AW/AT path to the patcher ONLY when
-        // the consumer authored a file at that path (copyAccessTransformsIfPresent
-        // emitted it into outputDir). When no file exists, the patcher
-        // gets null and skips the manifest hook.
-        String accessTransformsPath = resolveAccessTransformsPath(outputDir);
+        // SPEC §5.17 step 3: pass the OUTPUT path to the patcher ONLY
+        // when emitNativeClassTweakerOutput actually wrote a file at
+        // it. When the consumer didn't author a class tweaker, the
+        // patcher gets null and skips the manifest hook.
+        String accessTransformsPath = resolveNativeOutputPath(outputDir);
         PatchContext context = new PatchContext(
                 getGroupId().get(),
                 modId,
@@ -331,15 +349,16 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     }
 
     /**
-     * Return the AW/AT path the manifest patcher should declare in the
-     * loader's manifest hook (SPEC §5.17 step 3). Non-null only when
-     * the copy step actually emitted a file at the configured path —
-     * that's the same precondition: source file was authored under
-     * {@code src/main/resources/}. Returns the relative path on success
-     * so the manifest hook can reference exactly what landed in the JAR.
+     * Return the output path the manifest patcher should declare in
+     * the loader's manifest hook (SPEC §5.17 step 3). Non-null only
+     * when {@link #emitNativeClassTweakerOutput} actually wrote a file
+     * at the output path — that's the same precondition: source file
+     * was authored under {@code src/main/resources/}. Returns the
+     * relative path on success so the manifest hook can reference
+     * exactly what landed in the JAR.
      */
-    private String resolveAccessTransformsPath(Path outputDir) {
-        String relativePath = getAccessTransformsPath().getOrElse("");
+    private String resolveNativeOutputPath(Path outputDir) {
+        String relativePath = getNativeOutputPath().getOrElse("");
         if (relativePath.isBlank()) {
             return null;
         }
@@ -348,33 +367,61 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     }
 
     /**
-     * SPEC §5.17 step 1: discovery. If the consumer authored a file at
-     * the active loader's {@code accessTransformsPath()} under
-     * {@code src/main/resources/}, copy it through to the output dir at
-     * the same relative path. No content rewrites — MC 26.1+ ships with
-     * non-obfuscated names so the file the consumer wrote IS the file
-     * the loader reads at runtime.
+     * SPEC §5.17 step 1+2: read the consumer's class tweaker source
+     * (always {@code {modId}.classtweaker} under
+     * {@code src/main/resources/}) and either:
      *
-     * <p>Skipped silently when {@code resourcesDir} is null (no source
-     * resource roots), the path property is unset/blank, or no file
-     * exists at the expected path. The library-merge case (where library
-     * JARs contribute their own AW/AT entries) lands in P20.4.
+     * <ul>
+     *   <li>copy it through verbatim to the output dir at the same
+     *       path when {@code getNativeOutputPath() == getClassTweakerSourcePath()}
+     *       (Fabric / Quilt — the source IS the runtime artifact); or</li>
+     *   <li>parse it via {@link me.roundaround.allay.classtweaker.ClassTweakerParser},
+     *       translate to AT via
+     *       {@link me.roundaround.allay.classtweaker.AccessTransformerWriter},
+     *       and write the translated AT text to the output dir at
+     *       {@code getNativeOutputPath()} otherwise (NeoForge / Forge —
+     *       runtime reads META-INF/accesstransformer.cfg).</li>
+     * </ul>
+     *
+     * Skipped silently when {@code resourcesDir} is null (no source
+     * resource roots), either path property is unset, or no source
+     * file exists. The library-merge case lands in P20.6 on top of this
+     * dispatch.
      */
-    private void copyAccessTransformsIfPresent(Path resourcesDir, Path outputDir) throws IOException {
+    private void emitNativeClassTweakerOutput(Path resourcesDir, Path outputDir) throws IOException {
         if (resourcesDir == null) {
             return;
         }
-        String relativePath = getAccessTransformsPath().getOrElse("");
-        if (relativePath.isBlank()) {
+        String sourcePath = getClassTweakerSourcePath().getOrElse("");
+        String outputPath = getNativeOutputPath().getOrElse("");
+        if (sourcePath.isBlank() || outputPath.isBlank()) {
             return;
         }
-        Path source = resourcesDir.resolve(relativePath);
+        Path source = resourcesDir.resolve(sourcePath);
         if (!Files.isRegularFile(source)) {
             return;
         }
-        Path target = outputDir.resolve(relativePath);
+        Path target = outputDir.resolve(outputPath);
         Files.createDirectories(target.getParent() == null ? outputDir : target.getParent());
-        Files.copy(source, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+
+        if (sourcePath.equals(outputPath)) {
+            // Fabric / Quilt — source IS the runtime artifact. Copy
+            // through, preserving original comments + whitespace.
+            Files.copy(source, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return;
+        }
+
+        // NeoForge / Forge — parse the class tweaker source and write
+        // an AT-translated version at the loader's META-INF path. The
+        // translator silently drops Fabric-only directives per
+        // SPEC §5.17.7 (call-out in the README's "Class Tweakers —
+        // Fabric-only features" table).
+        me.roundaround.allay.classtweaker.ClassTweaker parsed;
+        try (var reader = Files.newBufferedReader(source)) {
+            parsed = me.roundaround.allay.classtweaker.ClassTweakerParser.parse(reader);
+        }
+        String atText = me.roundaround.allay.classtweaker.AccessTransformerWriter.write(parsed);
+        Files.writeString(target, atText);
     }
 
     private static String readSourceManifest(Path resourcesDir, String relativePath) throws IOException {

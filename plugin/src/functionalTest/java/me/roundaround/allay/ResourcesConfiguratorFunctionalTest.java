@@ -328,24 +328,26 @@ class ResourcesConfiguratorFunctionalTest {
     }
 
     @Test
-    void neoforgeAccessTransformerCopiedToOutputAtMetaInfPath() throws IOException {
-        // SPEC §5.17: NeoForge/Forge use a fixed META-INF/accesstransformer.cfg
-        // path (not modId-prefixed). The consumer authors the file at
-        // src/main/resources/META-INF/accesstransformer.cfg and the task
-        // copies it through verbatim.
+    void neoforgeClassTweakerTranslatedToAccessTransformerAtMetaInfPath() throws IOException {
+        // SPEC §5.17.2: NeoForge / Forge consumers author `{modId}.classtweaker`
+        // just like Fabric. The populate task parses the source class
+        // tweaker, translates the AT-expressible subset to AT lines,
+        // and writes the result to META-INF/accesstransformer.cfg.
         File scanFile = new File(projectDir, "stub-scan.json");
         write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{},"
                 + "\"modAnnotations\":{\"com.example.testmod.TestMod\":\"testmod\"}}");
 
-        File metaInfDir = new File(projectDir, "src/main/resources/META-INF");
-        metaInfDir.mkdirs();
-        write(new File(metaInfDir, "accesstransformer.cfg"), """
-                public net.minecraft.client.gui.screens.Screen
-                public-f net.minecraft.client.Minecraft field_71415_G
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "testmod.classtweaker"), """
+                classTweaker v1 official
+                accessible class net/minecraft/client/gui/screens/Screen
+                mutable field net/minecraft/client/Minecraft window J
+                accessible method net/minecraft/world/entity/Entity tick ()V
                 """);
 
         write(new File(projectDir, "settings.gradle.kts"),
-                "rootProject.name = \"allay-at-neoforge-test\"\n");
+                "rootProject.name = \"allay-ct-translate-neoforge-test\"\n");
         write(new File(projectDir, "build.gradle.kts"), """
                 import me.roundaround.allay.resources.PopulateModResourcesTask
 
@@ -369,16 +371,192 @@ class ResourcesConfiguratorFunctionalTest {
 
         run("populateModResources");
 
-        File copied = new File(projectDir,
+        // The translated AT lands at the NeoForge native path...
+        File atFile = new File(projectDir,
                 "build/allay/resources/META-INF/accesstransformer.cfg");
-        assertTrue(copied.exists(),
-                "NeoForge AT copied to output at META-INF/accesstransformer.cfg: " + copied);
+        assertTrue(atFile.exists(),
+                "NeoForge AT written at META-INF/accesstransformer.cfg: " + atFile);
 
-        String content = java.nio.file.Files.readString(copied.toPath());
-        assertTrue(content.contains("public net.minecraft.client.gui.screens.Screen"),
-                "AT entries preserved verbatim: " + content);
-        assertTrue(content.contains("public-f net.minecraft.client.Minecraft field_71415_G"),
-                "AT field entry preserved verbatim: " + content);
+        String at = java.nio.file.Files.readString(atFile.toPath());
+        assertTrue(at.contains("public net.minecraft.client.gui.screens.Screen"),
+                "accessible class translated to public: " + at);
+        assertTrue(at.contains("public-f net.minecraft.client.Minecraft window"),
+                "mutable field translated to public-f (AT asymmetry): " + at);
+        assertTrue(at.contains("public net.minecraft.world.entity.Entity tick()V"),
+                "accessible method translated with concatenated descriptor: " + at);
+
+        // ...and the source .classtweaker does NOT also land in the
+        // output dir (the translator wrote AT instead).
+        File ctOutput = new File(projectDir,
+                "build/allay/resources/testmod.classtweaker");
+        assertFalse(ctOutput.exists(),
+                "Source .classtweaker not copied to output on NeoForge "
+                        + "(only the translated AT ships): " + ctOutput);
+    }
+
+    @Test
+    void neoforgeProcessResourcesExcludesSourceClassTweaker() throws IOException {
+        // SPEC §5.17.4: on NeoForge / Forge the consumer-authored
+        // `{modId}.classtweaker` is a build-time input only — the loader
+        // reads AT, not the class tweaker. Allay excludes the source
+        // file from processResources so it doesn't ship in the runtime
+        // JAR as a dead resource. The translated AT lands at the
+        // META-INF path via the populate output (separately wired).
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{},"
+                + "\"modAnnotations\":{\"com.example.testmod.TestMod\":\"testmod\"}}");
+
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "testmod.classtweaker"), """
+                classTweaker v1 official
+                accessible class net/minecraft/world/entity/Entity
+                """);
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-ct-pr-exclude-neoforge-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=21.0.0
+                loader=neoforge
+                """);
+
+        run("processResources");
+
+        // The translated AT IS in the processed resources (via the
+        // populate output).
+        File at = new File(projectDir,
+                "build/resources/main/META-INF/accesstransformer.cfg");
+        assertTrue(at.exists(),
+                "Translated AT lands in processResources output on NeoForge: " + at);
+
+        // The source .classtweaker is NOT.
+        File ctInJar = new File(projectDir,
+                "build/resources/main/testmod.classtweaker");
+        assertFalse(ctInJar.exists(),
+                "Source .classtweaker excluded from processResources output on NeoForge: " + ctInJar);
+    }
+
+    @Test
+    void fabricProcessResourcesShipsSourceClassTweaker() throws IOException {
+        // Counterpart to the NeoForge exclude check: on Fabric / Quilt
+        // the consumer's .classtweaker IS the runtime artifact, so
+        // SPEC §5.17.4's exclude does NOT apply — the file flows
+        // through processResources as a normal resource.
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
+
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "testmod.classtweaker"), """
+                classTweaker v1 official
+                accessible class net/minecraft/world/entity/Entity
+                """);
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-ct-pr-keep-fabric-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+
+        run("processResources");
+
+        File ctInJar = new File(projectDir,
+                "build/resources/main/testmod.classtweaker");
+        assertTrue(ctInJar.exists(),
+                "Source .classtweaker ships in processResources output on Fabric (it IS the runtime file): " + ctInJar);
+    }
+
+    @Test
+    void neoforgeFabricOnlyDirectivesSkippedFromAtOutput() throws IOException {
+        // SPEC §5.17.7: inject-interface and extend-enum have no AT analog;
+        // they're silently dropped from the AT-side output. README
+        // documents this as Fabric-only. End-to-end check that the
+        // populate task respects the call-out.
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{},"
+                + "\"modAnnotations\":{\"com.example.testmod.TestMod\":\"testmod\"}}");
+
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "testmod.classtweaker"), """
+                classTweaker v1 official
+                accessible class net/minecraft/world/entity/Entity
+                inject-interface net/minecraft/world/entity/Entity com/example/MyInterface
+                extend-enum net/minecraft/world/inventory/RecipeBookType TESTMOD_BOOK
+                """);
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-ct-fabric-only-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=21.0.0
+                loader=neoforge
+                """);
+
+        run("populateModResources");
+
+        File atFile = new File(projectDir,
+                "build/allay/resources/META-INF/accesstransformer.cfg");
+        String at = java.nio.file.Files.readString(atFile.toPath());
+        // The access-like directive is present.
+        assertTrue(at.contains("public net.minecraft.world.entity.Entity"),
+                "Access-like directive translated to AT: " + at);
+        // The two Fabric-only directives are absent.
+        assertFalse(at.contains("inject-interface"),
+                "inject-interface dropped from AT output: " + at);
+        assertFalse(at.contains("MyInterface"),
+                "Injected interface name absent from AT output: " + at);
+        assertFalse(at.contains("extend-enum"),
+                "extend-enum dropped from AT output: " + at);
+        assertFalse(at.contains("TESTMOD_BOOK"),
+                "Extended enum constant absent from AT output: " + at);
     }
 
     @Test
@@ -432,21 +610,24 @@ class ResourcesConfiguratorFunctionalTest {
     }
 
     @Test
-    void neoforgeAccessTransformerEntryEmittedInPatchedManifest() throws IOException {
+    void neoforgeAccessTransformerEntryEmittedInPatchedManifestFromClassTweakerSource() throws IOException {
         // SPEC §5.17 step 3 (NeoForge/Forge): a root-level
         // [[accessTransformers]] file = "..." entry pointing at the
-        // META-INF/accesstransformer.cfg the task copied through.
+        // META-INF/accesstransformer.cfg the populate task wrote from
+        // the consumer's .classtweaker source.
         File scanFile = new File(projectDir, "stub-scan.json");
         write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{},"
                 + "\"modAnnotations\":{\"com.example.testmod.TestMod\":\"testmod\"}}");
 
-        File metaInfDir = new File(projectDir, "src/main/resources/META-INF");
-        metaInfDir.mkdirs();
-        write(new File(metaInfDir, "accesstransformer.cfg"),
-                "public net.minecraft.client.gui.screens.Screen\n");
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        write(new File(resourcesDir, "testmod.classtweaker"), """
+                classTweaker v1 official
+                accessible class net/minecraft/client/gui/screens/Screen
+                """);
 
         write(new File(projectDir, "settings.gradle.kts"),
-                "rootProject.name = \"allay-at-neoforge-manifest-test\"\n");
+                "rootProject.name = \"allay-ct-neoforge-manifest-test\"\n");
         write(new File(projectDir, "build.gradle.kts"), """
                 import me.roundaround.allay.resources.PopulateModResourcesTask
 
@@ -477,7 +658,7 @@ class ResourcesConfiguratorFunctionalTest {
         assertTrue(content.contains("[[accessTransformers]]"),
                 "[[accessTransformers]] table emitted: " + content);
         assertTrue(content.contains("file = \"META-INF/accesstransformer.cfg\""),
-                "AT entry points at the consumer-authored file: " + content);
+                "AT entry points at the translated AT file: " + content);
     }
 
     @Test
