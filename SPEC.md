@@ -1373,94 +1373,111 @@ A re-implementation may target additional IDEs by following the same shape: a si
 authoritative `generateRunConfigs` task, plus optional IDE-specific writers that
 share its inputs.
 
-### 5.17. Access wideners and access transformers
+### 5.17. Class tweakers and access transformers
 
-Mod loaders ship a "visibility widening" mechanism that lets a mod relax JVM
-access modifiers on selected classes / fields / methods at load time. Every
-supported loader has its own native file format, manifest hook, and conventional
-path:
+Mod loaders ship a mechanism for tweaking compiled JVM classes at load time —
+visibility widening, final stripping, interface injection, enum extension.
+Each supported loader has its own native file format, manifest hook, and
+conventional path:
 
 | Loader | Native file | Manifest hook | Format |
 |---|---|---|---|
-| Fabric / Quilt | `{modId}.accesswidener` (JAR root) | top-level `accessWidener` (single-string filename) | Fabric Loader's `accessWidener v2 named` text format |
+| Fabric / Quilt | `{modId}.classtweaker` (JAR root) | top-level `accessWidener` field in `fabric.mod.json` (single-string filename — the key name is historical and Fabric kept it for backwards compatibility) | Fabric Loader's `classTweaker v1 official` text format |
 | NeoForge / Forge | `META-INF/accesstransformer.cfg` | root-level `[[accessTransformers]]` array with `file = "..."` | Forge AT text format |
 
 Because Minecraft 26.1+ ships with non-obfuscated names, both formats reference
 plain Mojang class / field / method names directly. There is no remap step —
-SPEC §1.2's "no mappings / no remapping" non-goal still holds because the names
-never change between author time and runtime.
+SPEC §1.2's "no mappings / no remapping" non-goal still holds because the
+names never change between author time and runtime.
 
-Allay's surface is a **single source format — Fabric's `accessWidener v2 named`**.
-Consumers (and libraries) author one `.accesswidener` file regardless of which
+Allay's surface is a **single source format — Fabric's
+`classTweaker v1 official`** (formerly called access wideners; Fabric extended
+the grammar with interface injection and enum extension and renamed the file
+extension accordingly — see Fabric's
+[Class Tweakers docs](https://docs.fabricmc.net/develop/class-tweakers/)).
+Consumers (and libraries) author one `.classtweaker` file regardless of which
 loader they target; Allay copies it through verbatim for Fabric / Quilt and
-translates it to AT for NeoForge / Forge. This keeps widening declarations in
-the same shape across loaders, parallel to how `@Entrypoint` and `@Mixin`
-annotations stay loader-neutral while PopulateModResources emits each loader's
-native manifest hooks.
+translates the AT-expressible subset to AT for NeoForge / Forge. This keeps
+the declaration source in the same shape across loaders, parallel to how
+`@Entrypoint` and `@Mixin` annotations stay loader-neutral while
+PopulateModResources emits each loader's native manifest hooks.
 
 #### 5.17.1. Source file
 
-Consumers author `src/main/resources/{modId}.accesswidener` in standard Fabric
-AW v2 named text format:
+Consumers author `src/main/resources/{modId}.classtweaker` in standard Fabric
+Class Tweaker v1 official format:
 
 ```
-accessWidener v2 named
+classTweaker v1 official
 # Lines starting with '#' are comments. Trailing comments after a directive
 # are allowed.
 
-# Widen visibility to public (AW "accessible" → AT "public").
+# Widen visibility to public.
 accessible class net/minecraft/client/gui/screens/Screen
 accessible field net/minecraft/client/Minecraft window J
 accessible method net/minecraft/world/entity/Entity tick ()V
 
-# Strip final (AW "extendable" on class or method, "mutable" on field →
-# AT "-f" suffix).
+# Strip final (extendable on class/method, mutable on field).
 extendable class net/minecraft/world/entity/Entity
 mutable field net/minecraft/client/Minecraft running Z
 extendable method net/minecraft/world/entity/Entity tick ()V
+
+# Inject an interface into an existing class.
+inject-interface net/minecraft/world/level/material/FlowingFluid com/example/mymod/BucketEmptySoundGetter
+
+# Add a constant to an existing enum.
+extend-enum net/minecraft/world/inventory/RecipeBookType MYMOD_RECIPE_BOOK_TYPE
+
+# Transitive variants propagate the modification to mods that depend on
+# this one (Fabric-only feature; silently dropped on NeoForge / Forge).
+transitive-accessible class net/minecraft/world/entity/Player
 ```
 
 Library authors use the same format at
-`src/main/resources/{libNamespace}.accesswidener`.
+`src/main/resources/{libNamespace}.classtweaker`.
 
-The header MUST be `accessWidener v<version> <namespace>` where version is
-`1` or `2` and namespace is `named`. Other namespaces (`intermediary`,
-`mojang`) are rejected — SPEC §1.2 mandates non-obfuscated names throughout,
-so any namespace other than `named` would imply a remap step Allay does not
-perform.
+The header MUST be `classTweaker v<version> official`. v1 is the current
+shipping spec. The namespace MUST be `official` — under SPEC §1.2 the file
+references the same Mojang names the runtime sees, and `official` is the
+Fabric Class Tweakers convention for that namespace.
 
 The file is the single source of truth — consumers do NOT author
 `META-INF/accesstransformer.cfg` directly even when targeting NeoForge or
-Forge. AW is the bridge.
+Forge. Class tweakers ARE the bridge.
 
 #### 5.17.2. Translation
 
-For Fabric and Quilt, Allay copies the source AW file verbatim from
-`src/main/resources/{modId}.accesswidener` to the populate output directory at
-the same path. The header and entries are preserved as-is.
+For Fabric and Quilt, Allay copies the source `.classtweaker` file verbatim
+from `src/main/resources/{modId}.classtweaker` to the populate output
+directory at the same path. The header and entries are preserved as-is, so
+the Fabric-only directives (`inject-interface`, `extend-enum`, the
+`transitive-` prefix) reach the loader as authored.
 
-For NeoForge and Forge, Allay parses the AW directives and emits AT lines at
-`META-INF/accesstransformer.cfg`:
+For NeoForge and Forge, Allay parses the class tweaker directives and emits
+AT lines at `META-INF/accesstransformer.cfg`:
 
-| AW directive | AT line |
+| Class Tweaker directive | AT line |
 |---|---|
 | `accessible class X` | `public X` |
 | `extendable class X` | `public-f X` |
 | Both for the same class | `public-f X` (merged; AT cannot strip-final without changing visibility) |
-| `accessible field X.Y D` | `public X Y` |
-| `mutable field X.Y D` | `public-f X Y` |
-| Both for the same field | `public-f X Y` |
-| `accessible method X.Y D` | `public X Y(D)` |
-| `extendable method X.Y D` | `public-f X Y(D)` |
-| Both for the same method | `public-f X Y(D)` |
+| `accessible field X y D` | `public X y` |
+| `mutable field X y D` | `public-f X y` |
+| Both for the same field | `public-f X y` |
+| `accessible method X y D` | `public X y(D)` |
+| `extendable method X y D` | `public-f X y(D)` |
+| Both for the same method | `public-f X y(D)` |
+| `inject-interface X I[<sig>]` | **skipped** — no AT analog (see §5.17.7) |
+| `extend-enum X NAME` | **skipped** — no AT analog (see §5.17.7) |
+| `transitive-` prefix on anything | prefix dropped; the underlying directive still emits if AT-supported |
 
-Class names convert from AW's slash notation to AT's dot notation. Methods
-concatenate the descriptor onto the name (`tick ()V` → `tick()V`). Entries
-emit in AW declaration order; duplicates (same target + member + descriptor +
-flag set) are deduped silently.
+Class names convert from class tweaker slash notation to AT dot notation.
+Methods concatenate the descriptor onto the name (`tick ()V` → `tick()V`).
+Entries emit in declaration order; duplicates (same target + member +
+descriptor + flag set) are deduped silently.
 
-AT-side asymmetry: AT cannot strip `final` without also setting visibility, so
-a `mutable` / `extendable` AW directive — even when it lacks a paired
+AT-side asymmetry: AT cannot strip `final` without also setting visibility,
+so a `mutable` / `extendable` directive — even when it lacks a paired
 `accessible` directive — emits `public-f` on AT. The asymmetry is rare in
 practice (the vast majority of widening is "make public") and consistent with
 how existing Fabric / NeoForge interop tools handle the case.
@@ -1470,8 +1487,11 @@ how existing Fabric / NeoForge interop tools handle the case.
 Allay patches the active loader's manifest at `populateModResources` time
 based on whether the output file landed:
 
-- Fabric / Quilt: add a top-level `accessWidener: "{modId}.accesswidener"`
-  field to `fabric.mod.json` (or `quilt.mod.json`).
+- Fabric / Quilt: add a top-level `accessWidener: "{modId}.classtweaker"`
+  field to `fabric.mod.json` (or `quilt.mod.json`). Fabric kept the
+  `accessWidener` JSON field name for backwards compatibility even after
+  renaming the file format to "class tweakers"; the field value points at
+  the `.classtweaker` file.
 - NeoForge / Forge: append a root-level `[[accessTransformers]]` array entry
   with `file = "META-INF/accesstransformer.cfg"` to the TOML manifest.
 
@@ -1480,25 +1500,25 @@ A consumer-authored field with the same key is left untouched — same
 
 #### 5.17.4. Source-file exclusion on NeoForge / Forge
 
-For Fabric / Quilt, the consumer's `{modId}.accesswidener` is BOTH the
+For Fabric / Quilt, the consumer's `{modId}.classtweaker` is BOTH the
 build-time source AND the runtime artifact; it ships in the JAR via the
 standard processResources path.
 
-For NeoForge / Forge, the source AW file is a build-time input only. The
-loader reads `META-INF/accesstransformer.cfg` and would ignore an AW file.
-To avoid shipping a dead resource, Allay excludes `{modId}.accesswidener`
-from `processResources` on NeoForge / Forge builds.
+For NeoForge / Forge, the source `.classtweaker` is a build-time input only.
+The loader reads `META-INF/accesstransformer.cfg` and would ignore a class
+tweaker file. To avoid shipping a dead resource, Allay excludes
+`{modId}.classtweaker` from `processResources` on NeoForge / Forge builds.
 
 #### 5.17.5. Library merging
 
 When the consumer's project bundles a library via `library {}`, Allay walks
-each bundled JAR for `{libNamespace}.accesswidener` (the library's AW source).
-Library AW entries are parsed and unioned with the consumer's AW model; the
-union is translated (or copied through for Fabric / Quilt) to the consumer's
-loader-native output. The merged file replaces both sources in the populate
-output directory.
+each bundled JAR for `{libNamespace}.classtweaker` (the library's class
+tweaker source). Library entries are parsed and unioned with the consumer's
+class tweaker model; the union is translated (or copied through for Fabric /
+Quilt) to the consumer's loader-native output. The merged file replaces both
+sources in the populate output directory.
 
-Library originals (`{libNamespace}.accesswidener` in each bundled JAR) are
+Library originals (`{libNamespace}.classtweaker` in each bundled JAR) are
 excluded from Shadow output via the same scoped exclude block as
 `*.mixins.json` (SPEC §5.4 step 5) so the final shaded JAR contains only the
 consumer's merged native file.
@@ -1508,33 +1528,51 @@ descriptor) — matching SPEC §5.4's "consumer wins" direction for lang / mixin
 merging.
 
 Allay's library-bundling scope assumes libraries are also built with Allay
-(per SPEC §5.4), so a bundled library always ships an AW source rather than
-a hand-authored `META-INF/accesstransformer.cfg`. Bundling a non-Allay
-NeoForge / Forge library that only ships AT is out of scope for v1.
+(per SPEC §5.4), so a bundled library always ships a `.classtweaker` source
+rather than a hand-authored `META-INF/accesstransformer.cfg`. Bundling a
+non-Allay NeoForge / Forge library that only ships AT is out of scope for v1.
 
 #### 5.17.6. Library mode
 
 A library project that opts in via `configureForLibrary()`:
 
-- Authors its widening declarations at
-  `src/main/resources/{libNamespace}.accesswidener`.
-- Ships the AW source file in the published JAR (it flows through via the
-  standard processResources path since the library project is loader-neutral
-  enough that the AW format works as the runtime artifact on Fabric / Quilt
-  and as the consumer-readable source on NeoForge / Forge).
-- Does NOT get the translation step run — libraries publish only the AW
-  source format; consumers translate at bundle time. Loading the library
-  standalone on NeoForge / Forge is out of scope (libraries are bundled);
-  if it ever becomes in scope, an opt-in publish-time translation flag is
-  the right shape.
+- Authors its tweaking declarations at
+  `src/main/resources/{libNamespace}.classtweaker`.
+- Ships the `.classtweaker` source file in the published JAR (it flows
+  through via the standard processResources path; libraries publish only
+  the source format since consumers translate at bundle time).
 - Does NOT get an `accessWidener` / `accessTransformers` field on its own
   manifest. Declaring it at the library level would be misleading — the
   library is meant to be bundled, and the consumer's manifest is canonical.
 
-Allay does NOT apply the transforms — the loader's runtime is responsible for
-that. The plugin's surface is purely "read the consumer's AW, merge from
-library AWs, copy through or translate to the active loader's native, declare
-in the manifest, exclude library originals from Shadow output."
+#### 5.17.7. Fabric-only directives
+
+Three Class Tweaker directives have no Forge / NeoForge AT analog and are
+silently dropped from the AT-side output:
+
+- **`inject-interface`** — adds a Java interface to a target class at load
+  time. AT has no equivalent. NeoForge / Forge expose interface injection
+  through a separate manifest mechanism (`interfaceInjections = "sidecar.json"`
+  on the TOML `[[mods]]` entry, with a sidecar JSON listing target → interfaces
+  mappings). Allay's existing source-code path — `@InjectedInterface` on a
+  Java interface declaration — produces the right output for all three
+  loaders via the SPEC §5.13 / §5.5 step 4 pipeline. Use that route for
+  cross-loader interface injection. The class-tweaker `inject-interface`
+  directive only takes effect on Fabric / Quilt.
+- **`extend-enum`** — adds a constant to an existing enum at load time.
+  AT has no equivalent and there's no cross-loader Allay surface for this
+  yet. Use only when targeting Fabric / Quilt, or implement a per-loader
+  registration path in your own code for the values you care about.
+- **`transitive-` prefix** — propagates the modification to mods that depend
+  on this one. AT has no concept of transitivity. The prefix is silently
+  dropped on the AT side; the underlying directive still emits if it's
+  AT-supported.
+
+Allay does NOT apply the transforms — the loader's runtime is responsible
+for that. The plugin's surface is purely "read the consumer's
+`.classtweaker`, merge from library `.classtweaker`s, copy through or
+translate to the active loader's native, declare in the manifest, exclude
+library originals from Shadow output."
 
 ---
 

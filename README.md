@@ -24,6 +24,25 @@ Modern Minecraft (26.1+) ships official mappings, so the obfuscation gap that hi
 - **Modrinth + CurseForge publishing.** Three independent workflows: initial upload (`publishToModrinth` / `publishToCurseForge`), retroactive game-version compatibility update (`updateCompatibility`), and project-page description refresh from a markdown source (`updateDescription`). The combined `publishMod` chains workflows 1 + 3 in one invocation.
 - **Dev-loop ergonomics.** `prepareDevWorld` initializes a working directory with the right `options.txt` + `eula.txt`. `runClient` / `runServer` are always present as canonical `JavaExec` tasks. `cleanGameArtifacts`, `cleanAllayCache`, `deleteCachedPlugin`, `openMavenLocalRepo` round out the developer-convenience surface.
 - **Source-tree interface-injection updater.** `updateInterfaceInjections` scans source files (no compilation needed) for `@InjectedInterface` + `@Mixin` declarations and writes the resolved entries directly into the source mod manifest — solving the chicken-and-egg of compilation depending on a manifest that depends on compilation output.
+- **Class tweakers (access wideners, interface injection, enum extension).** Author a single `{modId}.classtweaker` in Fabric's [Class Tweaker format](https://docs.fabricmc.net/develop/class-tweakers/) (the v2 successor to access wideners) and Allay routes it: copied through verbatim for Fabric / Quilt, translated to `META-INF/accesstransformer.cfg` for NeoForge / Forge. The fabric.mod.json hook (`accessWidener` field, historical name) and the TOML `[[accessTransformers]]` array are patched in automatically. See [Class Tweakers — Fabric-only features](#class-tweakers--fabric-only-features) below for the directives that don't survive translation.
+
+## Class Tweakers — Fabric-only features
+
+Class Tweakers ship five directives; the visibility-modification trio (`accessible`, `extendable`, `mutable`) translates cleanly to Forge / NeoForge access transformers, but two structural directives plus the `transitive-` prefix have no AT analog and are dropped from the AT-side output:
+
+| Directive | Fabric / Quilt | NeoForge / Forge AT | Notes |
+|---|---|---|---|
+| `accessible class X` | ✅ as authored | ✅ → `public X` | Visibility widening; the load-bearing common case. |
+| `accessible field X y D` | ✅ as authored | ✅ → `public X y` (descriptor dropped — AT identifies fields by name alone) | |
+| `accessible method X y D` | ✅ as authored | ✅ → `public X y(D)` (descriptor concatenated onto name) | |
+| `extendable class X` | ✅ as authored | ✅ → `public-f X` | Strips final. AT forces `public-f` because it cannot strip-final without also setting visibility — see SPEC §5.17.2 for the asymmetry note. |
+| `extendable method X y D` | ✅ as authored | ✅ → `public-f X y(D)` | Same asymmetry as `extendable class`. |
+| `mutable field X y D` | ✅ as authored | ✅ → `public-f X y` | |
+| `inject-interface X I[<sig>]` | ✅ as authored | ❌ **skipped** | No AT analog. For cross-loader interface injection, use Allay's `@InjectedInterface` source-code annotation instead — it produces the right output for all three loaders via the existing `processAnnotations` → manifest pipeline. |
+| `extend-enum X NAME` | ✅ as authored | ❌ **skipped** | No AT analog. There's no cross-loader Allay surface for enum extension today; either constrain the feature to Fabric / Quilt builds, or implement a per-loader registration path in your own code for the values you care about. |
+| `transitive-` prefix on any of the above | ✅ as authored | ⚠️ prefix dropped; underlying directive still emits if AT-supports it | AT has no transitivity. The targeted modification still emits on AT without propagating to downstream mods. |
+
+When you author an `inject-interface` or `extend-enum` directive in a class tweaker file, the Fabric / Quilt builds receive it untouched; the NeoForge / Forge builds simply omit those lines from the generated AT. There's no build error — the directive is parsed and preserved on the Allay-internal model so library merging still understands it; only the AT-side writer drops it.
 
 ## Getting started
 
