@@ -274,24 +274,25 @@ class ResourcesConfiguratorFunctionalTest {
     }
 
     @Test
-    void fabricAccessWidenerCopiedToOutputAtConsumerNamespacedPath() throws IOException {
-        // SPEC §5.17: Fabric expects {modId}.accesswidener at the JAR root.
-        // The consumer authors this file at src/main/resources/{modId}.accesswidener
-        // and populateModResources copies it through to the output dir
-        // verbatim (MC 26.1+ is non-obfuscated; the path the consumer
-        // wrote IS the path the loader reads).
+    void fabricClassTweakerCopiedToOutputAtConsumerNamespacedPath() throws IOException {
+        // SPEC §5.17: Fabric expects {modId}.classtweaker at the JAR root
+        // (Class Tweakers are Fabric's v2 successor to access wideners;
+        // the file extension changed from .accesswidener to .classtweaker).
+        // The consumer authors this file at
+        // src/main/resources/{modId}.classtweaker and populateModResources
+        // copies it through to the output dir verbatim.
         File scanFile = new File(projectDir, "stub-scan.json");
         write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
 
         File resourcesDir = new File(projectDir, "src/main/resources");
         resourcesDir.mkdirs();
-        write(new File(resourcesDir, "testmod.accesswidener"), """
-                accessWidener v2 named
+        write(new File(resourcesDir, "testmod.classtweaker"), """
+                classTweaker v1 official
                 accessible class net/minecraft/client/gui/screens/Screen
                 """);
 
         write(new File(projectDir, "settings.gradle.kts"),
-                "rootProject.name = \"allay-aw-fabric-test\"\n");
+                "rootProject.name = \"allay-ct-fabric-test\"\n");
         write(new File(projectDir, "build.gradle.kts"), """
                 import me.roundaround.allay.resources.PopulateModResourcesTask
 
@@ -315,15 +316,15 @@ class ResourcesConfiguratorFunctionalTest {
         run("populateModResources");
 
         File copied = new File(projectDir,
-                "build/allay/resources/testmod.accesswidener");
+                "build/allay/resources/testmod.classtweaker");
         assertTrue(copied.exists(),
-                "Fabric AW copied to output at {modId}.accesswidener: " + copied);
+                "Fabric class tweaker copied to output at {modId}.classtweaker: " + copied);
 
         String content = java.nio.file.Files.readString(copied.toPath());
-        assertTrue(content.startsWith("accessWidener v2 named"),
-                "AW header preserved verbatim: " + content);
+        assertTrue(content.startsWith("classTweaker v1 official"),
+                "Class Tweaker header preserved verbatim: " + content);
         assertTrue(content.contains("accessible class net/minecraft/client/gui/screens/Screen"),
-                "AW entries preserved verbatim: " + content);
+                "Class Tweaker entries preserved verbatim: " + content);
     }
 
     @Test
@@ -381,24 +382,26 @@ class ResourcesConfiguratorFunctionalTest {
     }
 
     @Test
-    void fabricAccessWidenerFieldEmittedInPatchedManifest() throws IOException {
+    void fabricClassTweakerManifestFieldPointsAtClassTweakerFile() throws IOException {
         // SPEC §5.17 step 3 (Fabric): when the consumer ships a
-        // {modId}.accesswidener, populateModResources writes the file
+        // {modId}.classtweaker, populateModResources writes the file
         // through AND patches the fabric.mod.json's top-level
-        // accessWidener field to point at it. End-to-end check from
-        // consumer source to patched manifest.
+        // `accessWidener` field to point at it. The JSON field name
+        // stays as `accessWidener` for backwards compatibility — Fabric
+        // kept the field name after renaming the file format to "class
+        // tweakers".
         File scanFile = new File(projectDir, "stub-scan.json");
         write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
 
         File resourcesDir = new File(projectDir, "src/main/resources");
         resourcesDir.mkdirs();
-        write(new File(resourcesDir, "testmod.accesswidener"), """
-                accessWidener v2 named
+        write(new File(resourcesDir, "testmod.classtweaker"), """
+                classTweaker v1 official
                 accessible class net/minecraft/client/gui/screens/Screen
                 """);
 
         write(new File(projectDir, "settings.gradle.kts"),
-                "rootProject.name = \"allay-aw-fabric-manifest-test\"\n");
+                "rootProject.name = \"allay-ct-fabric-manifest-test\"\n");
         write(new File(projectDir, "build.gradle.kts"), """
                 import me.roundaround.allay.resources.PopulateModResourcesTask
 
@@ -424,8 +427,8 @@ class ResourcesConfiguratorFunctionalTest {
         File manifest = new File(projectDir, "build/allay/resources/fabric.mod.json");
         assertTrue(manifest.exists(), "fabric.mod.json patched: " + manifest);
         String content = java.nio.file.Files.readString(manifest.toPath());
-        assertTrue(content.contains("\"accessWidener\": \"testmod.accesswidener\""),
-                "Fabric manifest references the AW file: " + content);
+        assertTrue(content.contains("\"accessWidener\": \"testmod.classtweaker\""),
+                "Fabric manifest's accessWidener field references the .classtweaker file: " + content);
     }
 
     @Test
@@ -548,9 +551,9 @@ class ResourcesConfiguratorFunctionalTest {
         run("populateModResources");
 
         File expectedPath = new File(projectDir,
-                "build/allay/resources/testmod.accesswidener");
+                "build/allay/resources/testmod.classtweaker");
         assertFalse(expectedPath.exists(),
-                "No AW emitted when consumer didn't author one: " + expectedPath);
+                "No class tweaker emitted when consumer didn't author one: " + expectedPath);
     }
 
     private void writeNeoforgeBuild() throws IOException {

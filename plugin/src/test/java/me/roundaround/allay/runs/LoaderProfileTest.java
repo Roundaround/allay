@@ -103,16 +103,18 @@ class LoaderProfileTest {
 
     @Test
     void accessTransformsPathFollowsLoaderConvention() {
-        // SPEC §5.17: Fabric/Quilt put a per-mod accesswidener at the JAR
+        // SPEC §5.17: Fabric/Quilt put a per-mod .classtweaker at the JAR
         // root (filename namespaced by modId so multiple mods coexist in
         // dev); NeoForge/Forge use a fixed META-INF/accesstransformer.cfg
         // and discover it via the [[accessTransformers]] TOML array.
-        assertEquals("mymod.accesswidener",
+        // Class Tweakers are Fabric's v2 successor to access wideners —
+        // .classtweaker extension; the legacy `.accesswidener` is gone.
+        assertEquals("mymod.classtweaker",
                 LoaderProfile.FABRIC.accessTransformsPath("mymod"));
-        assertEquals("mymod.accesswidener",
+        assertEquals("mymod.classtweaker",
                 LoaderProfile.QUILT.accessTransformsPath("mymod"));
         // Different modId — only Fabric / Quilt's path varies.
-        assertEquals("other.accesswidener",
+        assertEquals("other.classtweaker",
                 LoaderProfile.FABRIC.accessTransformsPath("other"));
 
         // NeoForge / Forge's path is constant — the modId arg is ignored.

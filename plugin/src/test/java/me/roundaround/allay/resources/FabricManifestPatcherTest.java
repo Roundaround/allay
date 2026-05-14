@@ -198,22 +198,27 @@ class FabricManifestPatcherTest {
 
     @Test
     void accessWidenerFieldEmittedWhenPathProvided() {
-        // SPEC §5.17 step 3 (Fabric): a top-level `accessWidener` field
-        // pointing at the JAR-root file (consumer-namespaced filename).
+        // SPEC §5.17 step 3 (Fabric): top-level `accessWidener` field
+        // pointing at the JAR-root file (consumer-namespaced .classtweaker).
+        // The JSON field name stays as `accessWidener` for backwards
+        // compatibility with the Fabric Loader's existing reader; the
+        // VALUE is the `.classtweaker` filename (the Class Tweakers spec
+        // is the successor to access wideners but Fabric kept the field
+        // name).
         String out = patcher.patch(null, ctx()
-                .accessTransformsPath("testmod.accesswidener").build()).manifestContent();
+                .accessTransformsPath("testmod.classtweaker").build()).manifestContent();
         JsonObject root = parse(out);
-        assertEquals("testmod.accesswidener", root.get("accessWidener").getAsString());
+        assertEquals("testmod.classtweaker", root.get("accessWidener").getAsString());
     }
 
     @Test
     void accessWidenerFieldOmittedWhenPathAbsent() {
-        // No AW path set on the context (consumer didn't author one) →
-        // patched manifest has no `accessWidener` field.
+        // No class-tweaker path set on the context (consumer didn't
+        // author one) → patched manifest has no `accessWidener` field.
         String out = patcher.patch(null, ctx().build()).manifestContent();
         JsonObject root = parse(out);
         assertFalse(root.has("accessWidener"),
-                "accessWidener field omitted when no AW path: " + out);
+                "accessWidener field omitted when no class-tweaker path: " + out);
     }
 
     @Test
@@ -225,13 +230,13 @@ class FabricManifestPatcherTest {
                 {
                   "schemaVersion": 1,
                   "id": "testmod",
-                  "accessWidener": "custom.accesswidener"
+                  "accessWidener": "custom.classtweaker"
                 }
                 """;
         String out = patcher.patch(source, ctx()
-                .accessTransformsPath("testmod.accesswidener").build()).manifestContent();
+                .accessTransformsPath("testmod.classtweaker").build()).manifestContent();
         JsonObject root = parse(out);
-        assertEquals("custom.accesswidener", root.get("accessWidener").getAsString());
+        assertEquals("custom.classtweaker", root.get("accessWidener").getAsString());
     }
 
     @Test
