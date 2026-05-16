@@ -62,78 +62,13 @@ class ConstantsConfiguratorFunctionalTest {
     }
 
     @Test
-    void generatesVariantEnumAndActiveVariantConstantWhenVariantsConfigured() throws IOException {
-        writeBuild("""
-                allay {
-                    variants {
-                        create("ALPHA", "beta-test")
-                    }
-                }
-                """);
-
-        run("generateConstants", "--configuration-cache", "--warning-mode=fail");
-
-        String variant = Files.readString(generated("Variant.java"));
-        assertTrue(variant.contains("public enum Variant"));
-        assertTrue(variant.contains("BASE(\"\")"));
-        assertTrue(variant.contains("ALPHA(\"ALPHA\")"));
-        // toUpperSnakeCase: "beta-test" → BETA_TEST constant + "BETA_TEST" id
-        assertTrue(variant.contains("BETA_TEST(\"BETA_TEST\")"),
-                "Variant constant + id both use toUpperSnakeCase: " + variant);
-        assertTrue(variant.contains("public String toString()"));
-        assertTrue(variant.contains("return this.id"));
-
-        String constants = Files.readString(generated("Constants.java"));
-        assertTrue(constants.contains("public static final Variant ACTIVE_VARIANT = Variant.BASE;"),
-                "ACTIVE_VARIANT defaults to BASE when activeVariant property unset: " + constants);
-    }
-
-    @Test
-    void activeVariantPropertyDrivesActiveVariantInitializer() throws IOException {
-        writeBuild("""
-                allay {
-                    variants {
-                        create("ALPHA", "BETA")
-                    }
-                }
-                """, "activeVariant=ALPHA\n");
-
-        run("generateConstants", "--configuration-cache", "--warning-mode=fail");
-
-        String constants = Files.readString(generated("Constants.java"));
-        assertTrue(constants.contains("public static final Variant ACTIVE_VARIANT = Variant.ALPHA;"),
-                "ACTIVE_VARIANT picks up activeVariant property: " + constants);
-    }
-
-    @Test
-    void noConstantsAndNoVariantsProducesNoSources() throws IOException {
+    void noUserConstantsProducesNoSources() throws IOException {
         writeBuild("");
 
         run("generateConstants", "--configuration-cache", "--warning-mode=fail");
 
         assertFalse(Files.exists(generated("Constants.java")),
                 "no enabled state → no Constants.java generated");
-        assertFalse(Files.exists(generated("Variant.java")),
-                "no variants → no Variant.java generated");
-    }
-
-    @Test
-    void variantsAlonePullsConstantsAlongForActiveVariant() throws IOException {
-        writeBuild("""
-                allay {
-                    variants {
-                        create("ALPHA")
-                    }
-                }
-                """);
-
-        run("generateConstants", "--configuration-cache", "--warning-mode=fail");
-
-        // Variants alone shouldn't leave ACTIVE_VARIANT dangling — Constants gets generated
-        // even when no user constants are declared, so the Variant reference resolves.
-        assertTrue(Files.exists(generated("Constants.java")),
-                "Constants.java generated when variants present even without user constants");
-        assertTrue(Files.exists(generated("Variant.java")));
     }
 
     private Path generated(String simpleName) {

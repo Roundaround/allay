@@ -5,7 +5,6 @@ import me.roundaround.allay.AllayVersion;
 import me.roundaround.allay.constants.GenerateConstantsTask;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.ConstantsExtension;
-import me.roundaround.allay.dsl.VariantsExtension;
 import org.gradle.api.Project;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.tasks.SourceSet;
@@ -17,15 +16,11 @@ import java.util.Map;
 /**
  * Registers the {@code generateConstants} task and wires its output
  * directory into the main source set so {@code compileJava} picks up the
- * generated {@code Constants.java} (and {@code Variant.java} when
- * variants are configured) automatically (SPEC §5.7).
+ * generated {@code Constants.java} automatically (SPEC §5.7).
  *
- * <p>Generation is gated on {@link ConstantsExtension#isEnabled()} OR
- * {@link VariantsExtension#hasUserVariants()} — variants need
- * {@code Constants.ACTIVE_VARIANT} to be a valid {@code Variant} value,
- * so generating Variant without Constants would leave callers with a
- * dangling reference. Library mode ({@code configureForLibrary()})
- * disables generation entirely.
+ * <p>Generation is gated on {@link ConstantsExtension#isEnabled()}.
+ * Library mode ({@code configureForLibrary()}) disables generation
+ * entirely.
  */
 public final class ConstantsConfigurator implements Configurator {
 
@@ -39,7 +34,6 @@ public final class ConstantsConfigurator implements Configurator {
     public void apply(Project project) {
         AllayExtension extension = project.getExtensions().getByType(AllayExtension.class);
         ConstantsExtension constants = extension.getConstants();
-        VariantsExtension variants = extension.getVariants();
 
         TaskProvider<GenerateConstantsTask> generateConstants = project.getTasks().register(
                 "generateConstants", GenerateConstantsTask.class, task -> {
@@ -49,17 +43,13 @@ public final class ConstantsConfigurator implements Configurator {
                     task.getMinecraftVersion().set(properties.minecraftVersion);
                     task.getFullVersion().set(properties.fullVersion());
                     task.getGradlePluginVersion().set(AllayVersion.read());
-                    task.getActiveVariant().set(properties.activeVariant);
 
-                    // Provider chains so DSL state is read at task input materialization,
-                    // not at config time. ConstantsExtension/VariantsExtension are mutable
-                    // until evaluation finishes; lazy reads pick up whichever final value
-                    // the user configured.
+                    // Provider chain so DSL state is read at task input materialization,
+                    // not at config time. ConstantsExtension is mutable until evaluation
+                    // finishes; the lazy read picks up whichever final value the user
+                    // configured.
                     task.getUserValues().set(project.provider(() -> copyAsObjectMap(constants.getValues())));
-                    task.getVariantNames().set(project.provider(variants::getNames));
-                    task.getGenerateConstantsClass().set(project.provider(() ->
-                            constants.isEnabled() || variants.hasUserVariants()));
-                    task.getGenerateVariantEnum().set(project.provider(variants::hasUserVariants));
+                    task.getGenerateConstantsClass().set(project.provider(constants::isEnabled));
 
                     task.getOutputDirectory().set(
                             project.getLayout().getBuildDirectory().dir("generated/sources/java/constants"));
