@@ -1357,8 +1357,20 @@ Run configurations are written in formats appropriate to each IDE / launcher:
   regardless of IDE detection, so `./gradlew runClient` works in any environment.
 
 The `JavaExec` form is canonical — every other form is generated to invoke the same
-classpath and arguments. IDE-specific generation is best-effort: if the IDE files
-already exist with content the user has edited, Allay merges instead of overwriting.
+classpath and arguments. IDE-specific generation is best-effort and uses a
+**marker-based merge policy**:
+
+- IntelliJ + Eclipse: each generated file carries an `<!-- allay:managed -->` XML
+  comment as its first child. On re-runs, Allay overwrites a file only when that
+  marker is present; if a user removes the comment to take ownership, Allay leaves
+  the file alone afterwards.
+- VS Code: each generated entry in `launch.json` carries an `"_allay": "managed"`
+  field. Allay refreshes only entries that carry the marker; entries without it are
+  left untouched even if the `name` happens to collide.
+
+This lets Allay propagate updated JVM args / env vars / main classes to fresh
+checkouts and managed configs while still respecting the standard "drop the marker
+to take ownership" escape hatch.
 
 #### Tasks
 
