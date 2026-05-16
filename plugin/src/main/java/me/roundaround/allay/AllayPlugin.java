@@ -29,12 +29,18 @@ public class AllayPlugin implements Plugin<Project> {
     public void apply(Project project) {
         project.getLogger().lifecycle("Allay v{}", AllayVersion.read());
 
-        // Register the loader-subproject bootstrap task BEFORE the disabled-mode
-        // early return + the required-property validation so the typical
-        // multi-loader umbrella project (which itself sets allay_disabled=true
-        // and has no loader of its own) can still invoke
-        // `bootstrapLoaderSubprojects` to scaffold its child loader dirs.
+        // Configurators that ALWAYS run, regardless of disabled / umbrella mode,
+        // because they own scaffolding the umbrella project itself needs:
+        //   - BootstrapConfigurator: registers `bootstrapLoaderSubprojects`
+        //     so the umbrella can scaffold fabric/, neoforge/, forge/.
+        //   - ExtensionsConfigurator: registers the `allay { … }` DSL
+        //     extension AND, for subprojects whose parent is also an Allay
+        //     project, wires every managed Property to inherit from the
+        //     parent's extension (AL-001 DSL hoist). The umbrella declares
+        //     shared DSL config in its root build.gradle.kts; each loader
+        //     subproject's extension picks up those values automatically.
         new BootstrapConfigurator().apply(project);
+        new ExtensionsConfigurator().apply(project);
 
         AllayProperties properties = AllayProperties.read(project);
 
@@ -42,13 +48,34 @@ public class AllayPlugin implements Plugin<Project> {
             // Disabled subproject: apply java-library only so the IDE still treats this
             // as a valid Java project (source sets exist, the editor recognizes Java
             // files), then return without validating required properties or running any
-            // configurator. Use case: a NeoForge subproject that's been temporarily
-            // shelved while NeoForge catches up to the parent project's
+            // further configurator. Use case: a NeoForge subproject that's been
+            // temporarily shelved while NeoForge catches up to the parent project's
             // minecraft_version. SPEC §3.2.
             project.getPluginManager().apply("java-library");
             project.getLogger().lifecycle(
                     "Allay disabled for this project (allay_disabled=true). "
-                            + "Plugin applies java-library only; no Allay configurators run.");
+                            + "Plugin applies java-library + registers `allay {}` (so an "
+                            + "umbrella can still declare shared DSL config for children); "
+                            + "no further Allay configurators run.");
+            return;
+        }
+
+        if (isUmbrellaProject(project, properties)) {
+            // Umbrella mode (AL-001 DSL hoist): a project with no `loader_version`
+            // AND at least one subproject can't compile or publish itself, but
+            // it CAN host a shared `allay { … }` block whose values flow into
+            // each loader subproject's extension via the convention-wiring in
+            // ExtensionsConfigurator. The bootstrap task is already registered
+            // above; everything else (compilation, game artifacts, runs,
+            // resources, publishing, …) only makes sense for a project that
+            // actually targets a loader, so we skip the remaining configurators
+            // here. validateRequired() is skipped intentionally — the umbrella's
+            // loader_version is genuinely absent by design, and child subprojects
+            // run their own validation when their plugin applies.
+            project.getLogger().lifecycle(
+                    "Allay umbrella mode for this project (no `loader_version`, has "
+                            + "subprojects). Registered `allay {}` for loader subprojects "
+                            + "to inherit; skipping compile / run / publish configurators.");
             return;
         }
 
@@ -62,7 +89,6 @@ public class AllayPlugin implements Plugin<Project> {
 
         List<Configurator> configurators = List.of(
                 new CorePluginsConfigurator(properties),
-                new ExtensionsConfigurator(),
                 new CompilationConfigurator(properties, activeLoader),
                 // GameArtifactConfigurator stays loader-agnostic — Mojang's artifact
                 // pipeline doesn't depend on which loader the project targets.
@@ -103,5 +129,32 @@ public class AllayPlugin implements Plugin<Project> {
 
         project.afterEvaluate(p ->
                 p.getLogger().lifecycle("RoundaLib (None)"));
+    }
+
+    /**
+     * AL-001: a project applies Allay in "umbrella mode" when it has no
+     * {@code loader_version} AND has at least one Gradle subproject. Both
+     * halves are load-bearing:
+     *
+     * <ul>
+     *   <li>No {@code loader_version} alone isn't sufficient — a single-
+     *       project consumer with an entirely empty {@code gradle.properties}
+     *       would falsely look like an umbrella. That consumer should hit
+     *       the existing required-property failure path, not silently
+     *       become umbrella-quiet.</li>
+     *   <li>Having subprojects alone isn't sufficient either — a project
+     *       can have child subprojects (other Allay or non-Allay) AND still
+     *       be a publishable loader build itself. The presence of a
+     *       {@code loader_version} disambiguates: this project targets a
+     *       loader, so run the full Allay configurator chain regardless
+     *       of what its children are.</li>
+     * </ul>
+     *
+     * <p>{@code project.getSubprojects()} is safe to read at apply time —
+     * the project graph is fully built by {@code settings.gradle.kts}
+     * before any plugin applies.
+     */
+    private static boolean isUmbrellaProject(Project project, AllayProperties properties) {
+        return !properties.loaderVersion.isPresent() && !project.getSubprojects().isEmpty();
     }
 }
