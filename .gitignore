@@ -232,3 +232,17 @@ gradle-app.setting
 # Minecraft mod development
 
 run/
+
+# Per-user IDE state — blanket-ignore the whole .idea/ tree. The
+# selective .idea/**/*.xml patterns above (workspace.xml, tasks.xml,
+# dataSources/, etc.) are kept for reference in case this repo ever
+# wants to switch to tracking individual project-shared XMLs
+# (compiler.xml, modules.xml, jarRepositories.xml, vcs.xml — all
+# commented out in the upstream template). Today everyone working on
+# this repo treats IDE state as per-user, so blanket-ignore is the
+# clean default.
+/.idea/
+
+# Per-user Claude Code state (settings.local.json, tool permissions).
+# The shared settings.json — if ever introduced — would still track.
+/.claude/
