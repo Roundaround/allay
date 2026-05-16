@@ -1,0 +1,221 @@
+package me.roundaround.allay;
+
+import org.gradle.testkit.runner.BuildResult;
+import org.gradle.testkit.runner.GradleRunner;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.CleanupMode;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * End-to-end coverage for the {@code generateRunConfigs} task wired in
+ * {@code RunConfigConfigurator} (SPEC §5.16). Drives the task via
+ * Gradle TestKit and inspects the emitted IDE files. The first test
+ * downloads real Mojang artifacts (~100MB) into the static shared
+ * {@link #gradleUserHome}; subsequent tests reuse the warm cache.
+ */
+class GenerateRunConfigsFunctionalTest {
+
+    @TempDir
+    File projectDir;
+
+    // Static @TempDir = one dir shared across every test method in
+    // the class. The first test pays the Mojang artifact download
+    // (~100MB game JAR + assets); subsequent tests reuse the warm
+    // cache and run in seconds.
+    //
+    // The inner Gradle build leaves locked cache files (file watcher
+    // native libs, jar transforms) that JUnit's default cleanup can't
+    // delete on Windows — a passing test would still fail at cleanup
+    // time. CleanupMode.NEVER skips the delete; the OS clears Temp/
+    // periodically so the cache leak is bounded.
+    @TempDir(cleanup = CleanupMode.NEVER)
+    static File gradleUserHome;
+
+    @Test
+    void emitsIntelliJXmlWhenIdeaDirPresent() throws IOException {
+        new File(projectDir, ".idea").mkdirs();
+        primeStubs("0.16.0", "fabric");
+
+        BuildResult result = run("generateRunConfigs");
+        assertTrue(result.getOutput().contains("BUILD SUCCESSFUL")
+                || result.getOutput().toLowerCase().contains("build successful"),
+                "build succeeds: " + result.getOutput());
+
+        File clientXml = new File(projectDir, ".idea/runConfigurations/client.xml");
+        File serverXml = new File(projectDir, ".idea/runConfigurations/server.xml");
+        assertTrue(clientXml.exists(), "client.xml emitted: " + projectDir);
+        assertTrue(serverXml.exists(), "server.xml emitted");
+
+        String clientContents = Files.readString(clientXml.toPath(), StandardCharsets.UTF_8);
+        assertTrue(clientContents.contains("MAIN_CLASS_NAME"));
+        assertTrue(clientContents.contains("net.fabricmc.loader.impl.launch.knot.KnotClient"));
+        assertTrue(clientContents.contains("allay:managed"),
+                "managed marker comment included");
+        assertTrue(clientContents.contains("<shortenClasspath name=\"ARGS_FILE\" />"));
+    }
+
+    @Test
+    void emitsEclipseLaunchWhenProjectFilePresent() throws IOException {
+        new File(projectDir, ".project").createNewFile();
+        primeStubs("0.16.0", "fabric");
+
+        run("generateRunConfigs");
+
+        File serverLaunch = new File(projectDir, ".eclipse/launches/server.launch");
+        assertTrue(serverLaunch.exists(),
+                "server.launch emitted under .eclipse/launches/");
+        String contents = Files.readString(serverLaunch.toPath(), StandardCharsets.UTF_8);
+        assertTrue(contents.contains("org.eclipse.jdt.launching.localJavaApplication"));
+        assertTrue(contents.contains("org.eclipse.buildship.core.classpathprovider"));
+        assertTrue(contents.contains("KnotServer"));
+    }
+
+    @Test
+    void emitsVscodeLaunchJsonWhenVscodeDirPresent() throws IOException {
+        new File(projectDir, ".vscode").mkdirs();
+        primeStubs("0.16.0", "fabric");
+
+        run("generateRunConfigs");
+
+        File launchJson = new File(projectDir, ".vscode/launch.json");
+        assertTrue(launchJson.exists(), "launch.json emitted");
+        String contents = Files.readString(launchJson.toPath(), StandardCharsets.UTF_8);
+        assertTrue(contents.contains("\"version\": \"0.2.0\""), "skeleton: " + contents);
+        assertTrue(contents.contains("\"name\": \"client\""), "client entry: " + contents);
+        assertTrue(contents.contains("\"name\": \"server\""), "server entry: " + contents);
+        assertTrue(contents.contains("\"_allay\": \"managed\""), "managed marker present");
+        assertTrue(contents.contains("KnotClient"));
+    }
+
+    @Test
+    void emitsNothingWhenNoIdeMarkerPresent() throws IOException {
+        // No .idea/, no .project, no .vscode/.
+        primeStubs("0.16.0", "fabric");
+
+        BuildResult result = run("generateRunConfigs");
+        assertTrue(result.getOutput().contains("no IDE marker found"),
+                "lifecycle log warns about missing IDE markers: " + result.getOutput());
+        assertFalse(new File(projectDir, ".idea").exists());
+    }
+
+    @Test
+    void emitsClientWithDevLoginSiblingWhenDevLoginVersionSet() throws IOException {
+        new File(projectDir, ".idea").mkdirs();
+        primeStubs("0.16.0", "fabric", /*extraProps*/ "dev_login_version=1.0.0\n");
+
+        run("generateRunConfigs");
+
+        File devLoginXml = new File(projectDir, ".idea/runConfigurations/clientWithDevLogin.xml");
+        assertTrue(devLoginXml.exists(), "clientWithDevLogin.xml emitted");
+        String contents = Files.readString(devLoginXml.toPath(), StandardCharsets.UTF_8);
+        assertTrue(contents.contains("--msa"),
+                "DevLogin sibling carries the --msa program arg: " + contents);
+        assertTrue(contents.contains("KnotClient"));
+    }
+
+    @Test
+    void doesNotEmitDevLoginSiblingForNeoForge() throws IOException {
+        new File(projectDir, ".idea").mkdirs();
+        primeStubs("21.0.0", "neoforge", "dev_login_version=1.0.0\n");
+
+        run("generateRunConfigs");
+
+        File devLoginXml = new File(projectDir, ".idea/runConfigurations/clientWithDevLogin.xml");
+        assertFalse(devLoginXml.exists(),
+                "DevLogin sibling skipped on NeoForge (not fabric-compatible)");
+        // But the canonical client config IS emitted.
+        File clientXml = new File(projectDir, ".idea/runConfigurations/client.xml");
+        assertTrue(clientXml.exists());
+    }
+
+    @Test
+    void rerunRefreshesMarkedConfigsAndPreservesUnmarkedOnes() throws IOException {
+        new File(projectDir, ".idea").mkdirs();
+        primeStubs("0.16.0", "fabric");
+
+        run("generateRunConfigs");
+        File clientXml = new File(projectDir, ".idea/runConfigurations/client.xml");
+        assertTrue(clientXml.exists());
+
+        // Simulate a user taking ownership: drop the marker, edit content.
+        String userOwned = "<component>\n  <hand-edited/>\n</component>\n";
+        Files.writeString(clientXml.toPath(), userOwned, StandardCharsets.UTF_8);
+
+        // --rerun-tasks bypasses Gradle's UP-TO-DATE check so the writer
+        // re-evaluates the file's marker and the merge policy is exercised
+        // in the test even when no input changed.
+        run("generateRunConfigs", "--rerun-tasks");
+
+        // Marker absent → file untouched.
+        assertTrue(Files.readString(clientXml.toPath(), StandardCharsets.UTF_8)
+                        .contains("<hand-edited/>"),
+                "user-owned config without marker is preserved on re-run");
+    }
+
+    private BuildResult run(String... args) {
+        return GradleRunner.create()
+                .forwardOutput()
+                .withPluginClasspath()
+                .withArguments(allArgs(args))
+                .withProjectDir(projectDir)
+                .build();
+    }
+
+    private String[] allArgs(String[] base) {
+        // --gradle-user-home pins the inner Gradle's caches dir to the
+        // shared static @TempDir, so all tests reuse the same warm
+        // Mojang artifact cache (first test pays the download, rest
+        // reuse). It also keeps the inner build's caches isolated from
+        // the user's real ~/.gradle so the test stays hermetic.
+        String[] all = new String[base.length + 1];
+        System.arraycopy(base, 0, all, 0, base.length);
+        all[base.length] = "--gradle-user-home=" + gradleUserHome.getAbsolutePath();
+        return all;
+    }
+
+    private void primeStubs(String loaderVersion, String loader) throws IOException {
+        primeStubs(loaderVersion, loader, "");
+    }
+
+    /**
+     * Lay down the consumer-side build script + gradle.properties for
+     * one test. The task chain {@code generateRunConfigs} depends on
+     * (fetchVersionMetadata, fetchAssets, extractNatives) downloads
+     * real Mojang artifacts on first invocation; the static shared
+     * {@link #gradleUserHome} caches them so subsequent tests reuse
+     * the warm cache.
+     */
+    private void primeStubs(String loaderVersion, String loader, String extraProps) throws IOException {
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-genrunconfigs-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                plugins {
+                    id("me.roundaround.allay")
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=%s
+                loader=%s
+                %s""".formatted(loaderVersion, loader, extraProps));
+    }
+
+    private static void write(File file, String content) throws IOException {
+        try (Writer writer = new FileWriter(file)) {
+            writer.write(content);
+        }
+    }
+}
