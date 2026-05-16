@@ -36,10 +36,9 @@ import java.io.File;
  * {@link ResourcesConfigurator} for {@code processResources},
  * {@link LibraryBundleConfigurator} for {@code assemble} (depends on
  * {@code shadowJar} when bundling) + {@code jar} disable,
- * {@link VariantsConfigurator} for {@code assemble}'s {@code variantJars}
- * dep, {@link ConstantsConfigurator} + {@link LibraryBundleConfigurator}
- * for {@code compileJava}'s lazy {@code srcDir} on the generated
- * sources tasks.
+ * {@link ConstantsConfigurator} + {@link LibraryBundleConfigurator} for
+ * {@code compileJava}'s lazy {@code srcDir} on the generated sources
+ * tasks.
  */
 public final class StandardTasksConfigurator implements Configurator {
 

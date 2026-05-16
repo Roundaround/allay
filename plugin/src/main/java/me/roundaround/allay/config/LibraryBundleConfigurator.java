@@ -80,7 +80,7 @@ public final class LibraryBundleConfigurator implements Configurator {
         // afterEvaluate fires. The task is later disabled in afterEvaluate
         // when bundling isn't active. The plugin classpath cost is the
         // already-bundled Shadow library — no additional consumer classpath
-        // bloat (same rationale as Phase 10's always-registered variantJars).
+        // bloat.
         project.getPluginManager().apply("com.gradleup.shadow");
 
         // Library identity comes from the `library_id` project property
@@ -95,9 +95,9 @@ public final class LibraryBundleConfigurator implements Configurator {
         // Register generateBundleInfo at apply time so build scripts and other
         // configurators can reference it via tasks.named at config time. The
         // task is disabled in afterEvaluate when the library isn't active.
-        // (Same lesson as Phase 10's VariantsConfigurator: registering inside
-        // afterEvaluate means tasks.named<...>("generateBundleInfo") fails
-        // for build scripts that try to look it up.)
+        // (Registering inside afterEvaluate would mean
+        // tasks.named<...>("generateBundleInfo") fails for build scripts that
+        // try to look it up.)
         TaskProvider<GenerateBundleInfoTask> generateBundleInfo = project.getTasks().register(
                 "generateBundleInfo", GenerateBundleInfoTask.class, task -> {
                     task.getGroupId().set(properties.groupId);

@@ -132,7 +132,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                 });
 
         // afterEvaluate: read DSL state to wire description file source, dependency
-        // buckets, and the source/variant attachments. ModrinthExtension/CurseForgeExtension
+        // buckets, and the optional sources attachment. ModrinthExtension/CurseForgeExtension
         // / ReleaseExtension are only populated after the consumer's allay {} block runs.
         project.afterEvaluate(p -> wireDslState(
                 p, extension, publishToModrinth, publishToCurseForge,

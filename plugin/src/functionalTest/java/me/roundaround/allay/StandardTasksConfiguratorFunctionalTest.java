@@ -29,8 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * owning configurators' tests:
  * {@link ResourcesConfiguratorFunctionalTest} for processResources,
  * {@link LibraryBundleConfiguratorFunctionalTest} for assemble's
- * shadowJar dep + jar disable, {@link VariantsConfiguratorFunctionalTest}
- * for assemble's variantJars dep,
+ * shadowJar dep + jar disable,
  * {@link ConstantsConfiguratorFunctionalTest} for compileJava's srcDir.
  */
 class StandardTasksConfiguratorFunctionalTest {

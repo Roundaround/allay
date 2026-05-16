@@ -73,12 +73,6 @@ import java.util.concurrent.Callable;
  * program args, env-var map. The block is surfaced via
  * {@link LoaderUserdevRunsValueSource}; when it parses cleanly, every
  * one of those fields wins over the {@link LoaderProfile} fallback.
- *
- * <p>Per-variant siblings (`client-{variant}`, etc.) are intentionally
- * not emitted: the variants feature is being retired in favor of a
- * multi-subproject + build-services layout
- * (MANUAL_ISSUES_AND_TASKS.md). Once that lands, per-variant runs are
- * just the loader-subproject's own {@code runClient}.
  */
 public final class RunConfigConfigurator implements Configurator {
 

@@ -80,19 +80,13 @@ class ConfigurationCacheRegressionFunctionalTest {
 
     @Test
     void assembleTaskBuildsCleanlyUnderConfigurationCache() throws IOException {
-        // assemble depends on jar + sourcesJar + variantJars (when variants
-        // declared) + shadowJar (when bundling). Exercises the full standard-
-        // task wiring chain under CC.
+        // assemble depends on jar + sourcesJar + shadowJar (when bundling).
+        // Exercises the full standard-task wiring chain under CC.
         write(new File(projectDir, "settings.gradle.kts"),
                 "rootProject.name = \"cc-assemble-test\"\n");
         write(new File(projectDir, "build.gradle.kts"), """
                 plugins {
                     id("me.roundaround.allay")
-                }
-                allay {
-                    variants {
-                        create("ALPHA")
-                    }
                 }
 
                 listOf("compileJava", "compileApiJava", "processResources",
@@ -100,8 +94,7 @@ class ConfigurationCacheRegressionFunctionalTest {
                        "fetchVersionManifest", "fetchVersionMetadata",
                        "fetchGameJars", "fetchAssetIndex", "fetchAssets",
                        "extractNatives", "resolveGameLibraries",
-                       "generateConstants", "generateBundleInfo",
-                       "variantJars").forEach { name ->
+                       "generateConstants", "generateBundleInfo").forEach { name ->
                     tasks.findByName(name)?.enabled = false
                 }
                 """);
