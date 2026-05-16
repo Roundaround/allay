@@ -241,7 +241,12 @@ Each property is resolved in this order — first non-null wins:
 1. **Subproject `gradle.properties`** — `{projectDir}/gradle.properties` if it exists. The more specific (subproject) source wins over the broader (root) source, mirroring Gradle's own `findProperty` resolution. Read via a configuration-cache-friendly `ValueSource` so the file is registered as a fingerprinted CC input and edits invalidate the cache cleanly.
 2. **Gradle properties** — root `gradle.properties`, `~/.gradle/gradle.properties`, `-P` CLI flags, `org.gradle.project.<name>`/`ORG_GRADLE_PROJECT_<name>` system properties / env vars.
 
-This split lets multi-subproject library layouts (e.g. one Allay subproject per `(module × loader)` pair) carry per-subproject identity — every subproject keeps its own `mod_id` / `loader_version` — while shared values (typically `group_id` / `mod_version` / `minecraft_version`) live once in the root file. A subproject without its own `gradle.properties` still sees every root-set value through the Gradle-properties fallback.
+This split is bidirectional — *any* property can live in either source — and the right placement depends on the project shape:
+
+- **Multi-loader consumer mod** (one mod published as fabric/, neoforge/, forge/ JARs of the same mod identity — see `examplemod/`). Shared keys belong in the root `gradle.properties`: `group_id`, `mod_id`, `mod_version`, `minecraft_version`, `library_id`. Per-loader `gradle.properties` carries only what genuinely differs: `loader`, `loader_version`, and loader-specific add-on versions like `fabric_version` / `mod_menu_version` (Fabric/Quilt-only, see §3.2). Eliminates ~N×duplicate-key copies across N loader subprojects.
+- **Multi-subproject library** (one Allay subproject per `(module × loader)` pair — see `trove/`). Each subproject is a distinct publishable artifact, so per-subproject `mod_id` / `loader_version` in each subproject's own `gradle.properties` is correct. Shared values like `group_id` / `mod_version` / `minecraft_version` still live once at the root.
+
+A subproject without its own `gradle.properties` still sees every root-set value through the Gradle-properties fallback. The `BootstrapLoaderSubprojectsTask` (umbrella scaffolding) emits each per-loader `gradle.properties` with only `loader=…` set, on the assumption that the consumer-mod shape is the common case.
 
 ### 3.1. Required
 

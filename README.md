@@ -191,6 +191,8 @@ minecraft_version=26.1
 loader_version=0.16.0
 ```
 
+**Multi-loader projects:** Allay resolves each property against the subproject's own `gradle.properties` first, then falls back to the root file (see [`SPEC.md` §3](SPEC.md) for the full resolution order). For a multi-loader **consumer mod** (one mod identity across fabric/, neoforge/, forge/), put `group_id` / `mod_id` / `mod_version` / `minecraft_version` / `library_id` in the **root** `gradle.properties`, and keep only `loader` / `loader_version` (+ loader-specific add-ons like `fabric_version`) in each per-loader file. For a multi-subproject **library** with one publishable artifact per `(module × loader)` pair, the per-subproject identity (its own `mod_id` / `loader_version`) belongs in each subproject's own file. See `examplemod/` and `trove/` for worked examples of each shape.
+
 Common optional knobs (defaults in parens):
 
 | Property | Default | Use |
