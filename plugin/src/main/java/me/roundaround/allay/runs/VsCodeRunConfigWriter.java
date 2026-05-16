@@ -67,6 +67,19 @@ public final class VsCodeRunConfigWriter implements IdeRunConfigWriter {
         if (target == null) {
             return;
         }
+        if (spec.launchStyle() == RunConfigSpec.LaunchStyle.GRADLE_TASK) {
+            // VS Code's launch.json doesn't have a first-class
+            // "invoke this Gradle task" form (it would need the
+            // vscode-gradle extension to emit a `type: gradle` entry).
+            // For consistency with the IntelliJ + Eclipse Buildship
+            // emitters which DO have a first-class Gradle launch type,
+            // the cleanest v1 behavior is to skip GRADLE_TASK specs in
+            // VS Code launch.json. Users invoke `:{taskName}` via the
+            // integrated terminal or the VS Code task picker (the
+            // vscode-gradle extension surfaces `./gradlew tasks`
+            // automatically).
+            return;
+        }
         JsonObject root = readOrInit(target);
         JsonArray configs = root.has("configurations") && root.get("configurations").isJsonArray()
                 ? root.getAsJsonArray("configurations")

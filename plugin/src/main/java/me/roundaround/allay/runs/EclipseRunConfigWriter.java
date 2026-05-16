@@ -61,6 +61,9 @@ public final class EclipseRunConfigWriter implements IdeRunConfigWriter {
     }
 
     static String render(RunConfigSpec spec, ResolvedTokens tokens) {
+        if (spec.launchStyle() == RunConfigSpec.LaunchStyle.GRADLE_TASK) {
+            return renderGradleTask(spec);
+        }
         StringBuilder xml = new StringBuilder();
         xml.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n");
         xml.append("<launchConfiguration type=\"org.eclipse.jdt.launching.localJavaApplication\">\n");
@@ -107,6 +110,30 @@ public final class EclipseRunConfigWriter implements IdeRunConfigWriter {
         // Buildship-style argfile shortening (matches Loom).
         xml.append("    <booleanAttribute key=\"org.eclipse.jdt.launching.ATTR_ATTR_USE_ARGFILE\" value=\"true\"/>\n");
 
+        xml.append("</launchConfiguration>\n");
+        return xml.toString();
+    }
+
+    /**
+     * Emit an Eclipse Buildship launch config that invokes
+     * {@code ./gradlew :{taskName}} from the project. Used by the
+     * authenticated client launch (SPEC §5.12) so token refresh
+     * happens at Gradle-task time rather than at IDE-launch time.
+     */
+    static String renderGradleTask(RunConfigSpec spec) {
+        String project = spec.projectName();
+        StringBuilder xml = new StringBuilder();
+        xml.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n");
+        xml.append("<launchConfiguration type=\"org.eclipse.buildship.core.launch.runconfiguration\">\n");
+        xml.append("    <!-- ").append(IdeRunConfigWriter.MARKER).append(" -->\n");
+        xml.append("    <stringAttribute key=\"tasks\" value=\":")
+                .append(IntelliJRunConfigWriter.escapeXml(spec.taskName())).append("\"/>\n");
+        xml.append("    <stringAttribute key=\"working_dir\" value=\"${workspace_loc:")
+                .append(IntelliJRunConfigWriter.escapeXml(project)).append("}\"/>\n");
+        xml.append("    <booleanAttribute key=\"build_scans_enabled\" value=\"false\"/>\n");
+        xml.append("    <booleanAttribute key=\"offline_mode\" value=\"false\"/>\n");
+        xml.append("    <booleanAttribute key=\"show_console_view\" value=\"true\"/>\n");
+        xml.append("    <booleanAttribute key=\"show_execution_view\" value=\"true\"/>\n");
         xml.append("</launchConfiguration>\n");
         return xml.toString();
     }

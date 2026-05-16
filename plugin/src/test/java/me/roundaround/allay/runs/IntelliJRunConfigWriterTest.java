@@ -153,6 +153,35 @@ class IntelliJRunConfigWriterTest {
     }
 
     @Test
+    void renderGradleTaskEmitsGradleRunConfiguration() {
+        RunConfigSpec gradleSpec = new RunConfigSpec(
+                "runClientAuthenticated",
+                "client (authenticated)",
+                "Launches the client using the cached Microsoft account.",
+                RunConfigSpec.Kind.CLIENT,
+                "ignored.MainClass",
+                new File("run"),
+                List.of(), List.of(), Map.of(), Map.of(), List.of(),
+                "runtimeClasspath", "ignored", "test-mod",
+                RunConfigSpec.LaunchStyle.GRADLE_TASK);
+
+        String xml = IntelliJRunConfigWriter.render(gradleSpec,
+                new IdeRunConfigWriter.ResolvedTokens(List.of(), List.of(), Map.of()));
+
+        assertTrue(xml.contains("type=\"GradleRunConfiguration\""),
+                "Gradle launch type, not Application: " + xml);
+        assertTrue(xml.contains("<option value=\":runClientAuthenticated\" />"),
+                "task name baked into taskNames list: " + xml);
+        assertTrue(xml.contains("<!-- " + IdeRunConfigWriter.MARKER + " -->"),
+                "managed marker present: " + xml);
+        // Application-style fields are NOT emitted in Gradle mode.
+        assertFalse(xml.contains("MAIN_CLASS_NAME"),
+                "Gradle mode skips main class — Gradle task owns it: " + xml);
+        assertFalse(xml.contains("PROGRAM_PARAMETERS"),
+                "Gradle mode skips program args: " + xml);
+    }
+
+    @Test
     void isApplicableRequiresIdeaDir() {
         File rootDir = tmp.toFile();
         IntelliJRunConfigWriter writer = new IntelliJRunConfigWriter();

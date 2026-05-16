@@ -59,6 +59,9 @@ public final class IntelliJRunConfigWriter implements IdeRunConfigWriter {
     }
 
     static String render(RunConfigSpec spec, ResolvedTokens tokens) {
+        if (spec.launchStyle() == RunConfigSpec.LaunchStyle.GRADLE_TASK) {
+            return renderGradleTask(spec);
+        }
         StringBuilder xml = new StringBuilder();
         xml.append("<component name=\"ProjectRunConfigurationManager\">\n");
         xml.append("  <!-- ").append(IdeRunConfigWriter.MARKER).append(" -->\n");
@@ -92,6 +95,41 @@ public final class IntelliJRunConfigWriter implements IdeRunConfigWriter {
         xml.append("    </envs>\n");
 
         xml.append("    <shortenClasspath name=\"ARGS_FILE\" />\n");
+        xml.append("  </configuration>\n");
+        xml.append("</component>\n");
+        return xml.toString();
+    }
+
+    /**
+     * Emit IntelliJ's {@code GradleRunConfiguration} XML — invokes
+     * {@code ./gradlew :{taskName}} from the root project. Used by
+     * the authenticated client launch so token refresh runs at task
+     * time rather than baked-in-at-config-time (SPEC §5.12).
+     */
+    static String renderGradleTask(RunConfigSpec spec) {
+        StringBuilder xml = new StringBuilder();
+        xml.append("<component name=\"ProjectRunConfigurationManager\">\n");
+        xml.append("  <!-- ").append(IdeRunConfigWriter.MARKER).append(" -->\n");
+        xml.append("  <configuration default=\"false\" name=\"")
+                .append(escapeXml(spec.displayName()))
+                .append("\" type=\"GradleRunConfiguration\" factoryName=\"Gradle\">\n");
+        xml.append("    <ExternalSystemSettings>\n");
+        xml.append("      <option name=\"executionName\" />\n");
+        xml.append("      <option name=\"externalProjectPath\" value=\"$PROJECT_DIR$\" />\n");
+        xml.append("      <option name=\"externalSystemIdString\" value=\"GRADLE\" />\n");
+        xml.append("      <option name=\"scriptParameters\" value=\"\" />\n");
+        xml.append("      <option name=\"taskDescriptions\"><list /></option>\n");
+        xml.append("      <option name=\"taskNames\">\n");
+        xml.append("        <list>\n");
+        xml.append("          <option value=\":").append(escapeXml(spec.taskName())).append("\" />\n");
+        xml.append("        </list>\n");
+        xml.append("      </option>\n");
+        xml.append("      <option name=\"vmOptions\" value=\"\" />\n");
+        xml.append("    </ExternalSystemSettings>\n");
+        xml.append("    <ExternalSystemDebugServerProcess>true</ExternalSystemDebugServerProcess>\n");
+        xml.append("    <ExternalSystemReattachDebugProcess>true</ExternalSystemReattachDebugProcess>\n");
+        xml.append("    <DebugAllEnabled>false</DebugAllEnabled>\n");
+        xml.append("    <method v=\"2\" />\n");
         xml.append("  </configuration>\n");
         xml.append("</component>\n");
         return xml.toString();

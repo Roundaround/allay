@@ -140,19 +140,22 @@ public final class RunConfigConfigurator implements Configurator {
                 project.provider(() -> resolveUserdevRuns(project));
 
         // Build the spec list once — drives generateRunConfigs's IDE
-        // emission. The authenticated sibling is NOT in this list — its
-        // IDE config is a Gradle-task wrapper handled separately (see
-        // task #20 in the workspace TASKS.md / AL-033).
+        // emission. The authenticated sibling rides as a separate spec
+        // with LaunchStyle.GRADLE_TASK so the emitted IDE configs invoke
+        // `./gradlew :runClientAuthenticated` (and the token-refresh
+        // inside AuthenticatedRunArgsProvider runs at task time).
         Provider<List<RunConfigSpec>> specsProvider = project.provider(() -> {
             Map<String, UserdevRunConfig> userdev = runsProvider.get();
             UserdevRunConfig client = userdev.getOrDefault("client", UserdevRunConfig.empty());
             UserdevRunConfig server = userdev.getOrDefault("server", UserdevRunConfig.empty());
 
-            List<RunConfigSpec> specs = new ArrayList<>(2);
+            List<RunConfigSpec> specs = new ArrayList<>(3);
             specs.add(buildSpec(project, RunConfigSpec.Kind.CLIENT, "runClient",
                     "client", client, runDir, version));
             specs.add(buildSpec(project, RunConfigSpec.Kind.SERVER, "runServer",
                     "server", server, runDir, version));
+            specs.add(buildAuthenticatedSpec(project, "runClientAuthenticated",
+                    "client (authenticated)"));
             return specs;
         });
 
@@ -465,6 +468,37 @@ public final class RunConfigConfigurator implements Configurator {
                 "runtimeClasspath",
                 ideaModuleName(project),
                 project.getName());
+    }
+
+    /**
+     * Build the spec for the authenticated client sibling, marked
+     * {@link RunConfigSpec.LaunchStyle#GRADLE_TASK} so the IDE
+     * writers emit a Gradle-task wrapper (IntelliJ
+     * {@code GradleRunConfiguration}, Eclipse Buildship launch).
+     * Most spec fields are unused in that mode — the Gradle task
+     * itself owns main class, classpath, JVM args. We still set
+     * sensible values so a future writer that wants to fall back to
+     * an Application-style emission has data to work with.
+     */
+    private RunConfigSpec buildAuthenticatedSpec(
+            Project project, String taskName, String displayName) {
+        return new RunConfigSpec(
+                taskName,
+                displayName,
+                "Launches the Minecraft client (" + activeLoader.id()
+                        + " loader) using the cached Microsoft account; run :allayLogin once.",
+                RunConfigSpec.Kind.CLIENT,
+                activeLoader.clientMainClass(),
+                new File(project.getProjectDir(), "run"),
+                List.of(),
+                List.of(),
+                Map.of(),
+                Map.of(),
+                List.of(),
+                "runtimeClasspath",
+                ideaModuleName(project),
+                project.getName(),
+                RunConfigSpec.LaunchStyle.GRADLE_TASK);
     }
 
     private static String ideaModuleName(Project project) {

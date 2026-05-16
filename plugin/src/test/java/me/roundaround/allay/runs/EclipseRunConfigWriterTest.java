@@ -116,6 +116,37 @@ class EclipseRunConfigWriterTest {
     }
 
     @Test
+    void renderGradleTaskEmitsBuildshipLaunchConfig() {
+        RunConfigSpec gradleSpec = new RunConfigSpec(
+                "runClientAuthenticated",
+                "client (authenticated)",
+                "Launches the client using the cached Microsoft account.",
+                RunConfigSpec.Kind.CLIENT,
+                "ignored.MainClass",
+                new File("run"),
+                List.of(), List.of(), Map.of(), Map.of(), List.of(),
+                "runtimeClasspath", "ignored", "test-mod",
+                RunConfigSpec.LaunchStyle.GRADLE_TASK);
+
+        String xml = EclipseRunConfigWriter.render(gradleSpec,
+                new IdeRunConfigWriter.ResolvedTokens(List.of(), List.of(), Map.of()));
+
+        assertTrue(xml.contains("type=\"org.eclipse.buildship.core.launch.runconfiguration\""),
+                "Buildship launch type, not localJavaApplication: " + xml);
+        assertTrue(xml.contains("key=\"tasks\" value=\":runClientAuthenticated\""),
+                "task name set: " + xml);
+        assertTrue(xml.contains("${workspace_loc:test-mod}"),
+                "working dir resolves at workspace-loc: " + xml);
+        assertTrue(xml.contains("<!-- " + IdeRunConfigWriter.MARKER + " -->"),
+                "managed marker present: " + xml);
+        // Application-style fields are NOT emitted in Gradle mode.
+        assertFalse(xml.contains("MAIN_TYPE"),
+                "Gradle mode skips MAIN_TYPE — Buildship + Gradle task own it: " + xml);
+        assertFalse(xml.contains("CLASSPATH_PROVIDER"),
+                "Gradle mode skips classpath provider: " + xml);
+    }
+
+    @Test
     void isApplicableRequiresProjectFile() {
         File rootDir = tmp.toFile();
         File projDir = new File(rootDir, "p");

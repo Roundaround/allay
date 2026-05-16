@@ -184,6 +184,31 @@ class VsCodeRunConfigWriterTest {
     }
 
     @Test
+    void gradleTaskSpecSkipsEmission() throws IOException {
+        File rootDir = tmp.toFile();
+        new File(rootDir, ".vscode").mkdirs();
+
+        RunConfigSpec gradleSpec = new RunConfigSpec(
+                "runClientAuthenticated",
+                "client (authenticated)",
+                "Auth-mode launch.",
+                RunConfigSpec.Kind.CLIENT, "ignored.Main", new File("run"),
+                List.of(), List.of(), Map.of(), Map.of(), List.of(),
+                "runtimeClasspath", "module", "test-mod",
+                RunConfigSpec.LaunchStyle.GRADLE_TASK);
+
+        VsCodeRunConfigWriter writer = new VsCodeRunConfigWriter();
+        writer.write(rootDir, rootDir, gradleSpec, tokens());
+
+        Path launchJson = rootDir.toPath().resolve(".vscode/launch.json");
+        // VS Code skips GRADLE_TASK specs (no first-class Gradle launch in
+        // vanilla launch.json). The file shouldn't appear just from a
+        // skipped spec.
+        assertFalse(Files.exists(launchJson),
+                "no launch.json created for GRADLE_TASK-only specs: " + launchJson);
+    }
+
+    @Test
     void isApplicableRequiresVscodeDir() {
         File rootDir = tmp.toFile();
         VsCodeRunConfigWriter writer = new VsCodeRunConfigWriter();

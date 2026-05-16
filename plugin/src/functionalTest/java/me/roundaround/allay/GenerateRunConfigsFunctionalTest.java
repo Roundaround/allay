@@ -109,13 +109,11 @@ class GenerateRunConfigsFunctionalTest {
     }
 
     @Test
-    void doesNotEmitAuthenticatedSpecIntoIdeConfigs() throws IOException {
-        // runClientAuthenticated is registered as a JavaExec task but is
-        // intentionally NOT emitted as an IDE Application config — the
-        // IDE wrapper that invokes `:runClientAuthenticated` via Gradle
-        // (so token refresh runs at task time) lands in a follow-on
-        // (AL-033). For now, only the canonical placeholder client +
-        // server configs ship to the IDE.
+    void emitsAuthenticatedSpecAsGradleRunConfiguration() throws IOException {
+        // runClientAuthenticated emits as an IntelliJ
+        // GradleRunConfiguration (not Application) so the IDE invokes
+        // `./gradlew :runClientAuthenticated` — the token refresh runs
+        // at task time rather than at IDE launch time.
         new File(projectDir, ".idea").mkdirs();
         primeStubs("0.16.0", "fabric");
 
@@ -123,13 +121,62 @@ class GenerateRunConfigsFunctionalTest {
 
         File runConfigsDir = new File(projectDir, ".idea/runConfigurations");
         assertTrue(new File(runConfigsDir, "client.xml").exists(),
-                "canonical client.xml still emitted");
+                "canonical client.xml emitted");
         assertTrue(new File(runConfigsDir, "server.xml").exists(),
-                "canonical server.xml still emitted");
-        assertFalse(new File(runConfigsDir, "runClientAuthenticated.xml").exists(),
-                "runClientAuthenticated.xml not yet emitted (AL-033 pending)");
+                "canonical server.xml emitted");
         assertFalse(new File(runConfigsDir, "clientWithDevLogin.xml").exists(),
                 "DevLogin sibling retired in favor of :runClientAuthenticated (AL-032)");
+
+        // The authenticated sibling is sanitized "client (authenticated)"
+        // → "client__authenticated_".xml (sanitizeFileName replaces
+        // every non-[a-zA-Z0-9$_-] char with _).
+        File authXml = new File(runConfigsDir, "client__authenticated_.xml");
+        assertTrue(authXml.exists(),
+                "authenticated sibling emitted under .idea/runConfigurations/: "
+                        + runConfigsDir);
+        String contents = Files.readString(authXml.toPath(), StandardCharsets.UTF_8);
+        assertTrue(contents.contains("type=\"GradleRunConfiguration\""),
+                "auth sibling is a GradleRunConfiguration, not Application: " + contents);
+        assertTrue(contents.contains(":runClientAuthenticated"),
+                "wraps the :runClientAuthenticated Gradle task: " + contents);
+    }
+
+    @Test
+    void emitsAuthenticatedSpecAsEclipseBuildshipLaunch() throws IOException {
+        new File(projectDir, ".project").createNewFile();
+        primeStubs("0.16.0", "fabric");
+
+        run("generateRunConfigs");
+
+        File launchesDir = new File(projectDir, ".eclipse/launches");
+        File authLaunch = new File(launchesDir, "client__authenticated_.launch");
+        assertTrue(authLaunch.exists(),
+                "authenticated sibling emitted as .eclipse/launches/*.launch: " + launchesDir);
+        String contents = Files.readString(authLaunch.toPath(), StandardCharsets.UTF_8);
+        assertTrue(contents.contains("org.eclipse.buildship.core.launch.runconfiguration"),
+                "Buildship launch type: " + contents);
+        assertTrue(contents.contains("value=\":runClientAuthenticated\""),
+                "wraps the :runClientAuthenticated Gradle task: " + contents);
+    }
+
+    @Test
+    void vscodeLaunchJsonSkipsAuthenticatedSpec() throws IOException {
+        new File(projectDir, ".vscode").mkdirs();
+        primeStubs("0.16.0", "fabric");
+
+        run("generateRunConfigs");
+
+        File launchJson = new File(projectDir, ".vscode/launch.json");
+        assertTrue(launchJson.exists());
+        String contents = Files.readString(launchJson.toPath(), StandardCharsets.UTF_8);
+        // The Application-style entries land.
+        assertTrue(contents.contains("\"name\": \"client\""), "client entry: " + contents);
+        assertTrue(contents.contains("\"name\": \"server\""), "server entry: " + contents);
+        // The authenticated entry is intentionally skipped — VS Code
+        // doesn't have a first-class Gradle launch type in launch.json.
+        assertFalse(contents.contains("authenticated"),
+                "no authenticated entry in launch.json (vscode-gradle handles invocation): "
+                        + contents);
     }
 
     @Test
