@@ -226,8 +226,8 @@ class CompilationConfiguratorFunctionalTest {
         //      CompileJava fails with "package net.minecraftforge.event
         //      does not exist" on any consumer that touches a Forge-event API.
         //
-        //  Probe task pattern mirrors PublishingConfiguratorFunctionalTest
-        //  .variantArtifactsAttachedWithCorrectClassifiers.
+        //  Probe task inspects the implementation configuration's declared
+        //  dependencies + their attached artifacts to assert classifier wiring.
         writeBuild("""
                 tasks.register("printImplementationClassifiers") {
                     doLast {
