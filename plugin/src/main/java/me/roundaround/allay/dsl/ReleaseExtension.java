@@ -30,4 +30,20 @@ public abstract class ReleaseExtension {
     public abstract ListProperty<String> getLoaders();
 
     public abstract Property<Boolean> getSourcesJar();
+
+    /**
+     * AL-001 DSL hoist. Wires this extension's managed Properties to
+     * default to {@code parent}'s values via {@link Property#convention}.
+     * All six fields are managed, so every release knob set on the
+     * umbrella's {@code allay { release { … } }} block flows into each
+     * loader subproject automatically.
+     */
+    public void inheritFrom(ReleaseExtension parent) {
+        getDescriptionFile().convention(parent.getDescriptionFile());
+        getChangelogFile().convention(parent.getChangelogFile());
+        getVersionType().convention(parent.getVersionType());
+        getGameVersions().convention(parent.getGameVersions());
+        getLoaders().convention(parent.getLoaders());
+        getSourcesJar().convention(parent.getSourcesJar());
+    }
 }

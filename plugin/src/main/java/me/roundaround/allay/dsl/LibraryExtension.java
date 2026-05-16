@@ -90,4 +90,20 @@ public abstract class LibraryExtension {
         }
         return getVersion().get() + "+" + minecraftVersion;
     }
+
+    /**
+     * AL-001 DSL hoist. Wires this extension's managed Properties to
+     * default to {@code parent}'s values via {@link Property#convention}.
+     * Each call propagates the Provider, not the eagerly-resolved value —
+     * if the umbrella's {@code allay { library { … } }} block hasn't run
+     * yet when this method is invoked, the convention still resolves
+     * correctly later because Gradle evaluates Providers lazily.
+     */
+    public void inheritFrom(LibraryExtension parent) {
+        getVersion().convention(parent.getVersion());
+        // Replaces the constructor's own convention(false) — when parent
+        // hasn't set perLoader either, parent's own convention(false) is
+        // what gets propagated, so the documented default still holds.
+        getPerLoader().convention(parent.getPerLoader());
+    }
 }

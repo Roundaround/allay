@@ -22,4 +22,14 @@ public abstract class CurseForgeExtension {
     public void dependencies(Action<? super CurseForgeDependencies> action) {
         action.execute(dependencies);
     }
+
+    /**
+     * AL-001 DSL hoist. Wires this extension's managed Properties to
+     * default to {@code parent}'s values via {@link Property#convention}.
+     * Mirrors {@link ModrinthExtension#inheritFrom}; the non-managed
+     * {@link CurseForgeDependencies} sub-block is not propagated.
+     */
+    public void inheritFrom(CurseForgeExtension parent) {
+        getProjectId().convention(parent.getProjectId());
+    }
 }
