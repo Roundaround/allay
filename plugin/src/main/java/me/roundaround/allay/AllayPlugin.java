@@ -17,7 +17,6 @@ import me.roundaround.allay.config.PublishingConfigurator;
 import me.roundaround.allay.config.ResourcesConfigurator;
 import me.roundaround.allay.config.RunConfigConfigurator;
 import me.roundaround.allay.config.StandardTasksConfigurator;
-import me.roundaround.allay.config.VariantsConfigurator;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
@@ -81,13 +80,11 @@ public class AllayPlugin implements Plugin<Project> {
                 // populateModResources can reference the processAnnotations task by name
                 // when wiring its scanResultFile input.
                 new ResourcesConfigurator(properties, activeLoader),
-                new VariantsConfigurator(properties, activeLoader),
                 new DevWorldConfigurator(),
                 new InterfaceInjectionsConfigurator(activeLoader),
                 // PublishingConfigurator runs LAST among the maven-publish wirings
-                // so it sees the final state of jar/sourcesJar/shadowJar/variantJars
-                // task wiring when it wires the publication's primary + additional
-                // artifacts in afterEvaluate.
+                // so it sees the final state of jar/sourcesJar/shadowJar task wiring
+                // when it wires the publication's primary artifact in afterEvaluate.
                 new PublishingConfigurator(properties),
                 // Mod-hosting publishing (Modrinth + CurseForge) runs after
                 // PublishingConfigurator so it can also derive its primary artifact
