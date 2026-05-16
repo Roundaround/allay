@@ -112,10 +112,16 @@ rest of this spec:
   all of which Allay encodes in a single `LoaderProfile` catalog. One Allay-applied
   project still equals one loader; multi-loader mods are structured as multi-
   subproject Gradle builds with one Allay subproject per loader (`fabric/`,
-  `neoforge/`, `forge/`, plus an optional `common/` for shared code). Subprojects
-  can be temporarily quiesced via `allay_disabled=true` so that a loader lagging
-  behind on Minecraft updates doesn't block builds of the loader subprojects that
-  have caught up.
+  `neoforge/`, `forge/`, plus an optional `common/` for shared code). The
+  `common/` folder is conventional, not magical: each loader subproject opts in
+  by adding `sourceSets.main.{java,resources}.srcDir("../common/src/main/{java,resources}")`
+  to its own `build.gradle.kts`, and the code is compiled once per loader. Runtime
+  per-loader dispatch (e.g. "ask which loader I'm running on") is the stock Java
+  SPI pattern — `ServiceLoader` against an interface declared in `common/`, with
+  each loader subproject shipping its own `META-INF/services/<fqn>` entry — and
+  lives entirely outside Allay's surface. Subprojects can be temporarily quiesced
+  via `allay_disabled=true` so that a loader lagging behind on Minecraft updates
+  doesn't block builds of the loader subprojects that have caught up.
 
 ### 1.2. Non-Goals
 
