@@ -131,7 +131,7 @@ Both gaps are filled by reading the same userdev `config.json` Allay already res
 3. **Translate `runs.{type}.{args, jvmArgs, props, env}` into `JavaExec`.** For each entry, run `{token}` substitutions against the Allay build context:
    - `{asset_index}` → the asset index ID parsed from version metadata (already available at `FetchAssetIndexTask` output time).
    - `{assets_root}` → the assets-objects directory `FetchAssetsTask` populates.
-   - `{source_roots}` → the runtime source roots, joined per platform path separator. For a multi-source-set project this is `{outputDir}/classes/java/main + {outputDir}/resources/main` (and per-variant siblings when variants are configured).
+   - `{source_roots}` → the runtime source roots, joined per platform path separator. For a multi-source-set project this is `{outputDir}/classes/java/main + {outputDir}/resources/main`.
    - `{natives}` (Forge) → the natives dir from `ExtractNativesTask`.
    - `{minecraft_classpath_file}` (Forge) → a generated file containing the runtime classpath (Forge's userdev expects a `-DminecraftClasspath` system prop pointing at a file Gradle writes).
 4. **Drop the `--launchTarget` prefix for NeoForge 26.1+.** The new `fml.startup.Client` doesn't accept it. Either gate on userdev spec version (`spec >= 2` ≈ "no `--launchTarget`") or just skip it whenever a userdev `runs.*` block is present. Forge may need to keep the prefix until its userdev moves to the new shape.

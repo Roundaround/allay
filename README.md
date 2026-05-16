@@ -1,6 +1,6 @@
 # Allay
 
-A self-contained Gradle plugin for Minecraft mod development on **Minecraft 26.1+**. Allay owns the whole pipeline directly — game-artifact resolution from Mojang, asset and native-library provisioning, run-config generation, annotation-driven mod metadata, build-time constants, variant builds, library bundling, Maven publishing, and Modrinth + CurseForge publishing — without applying any upstream mod-toolchain plugin.
+A self-contained Gradle plugin for Minecraft mod development on **Minecraft 26.1+**. Allay owns the whole pipeline directly — game-artifact resolution from Mojang, asset and native-library provisioning, run-config generation, annotation-driven mod metadata, build-time constants, library bundling, Maven publishing, and Modrinth + CurseForge publishing — without applying any upstream mod-toolchain plugin.
 
 > **Status:** pre-1.0. The 19-phase implementation plan is feature-complete against [`SPEC.md`](SPEC.md); some end-to-end smoke paths live in [`scripts/maintainer-smoke.md`](scripts/maintainer-smoke.md) rather than CI because they depend on real Mojang downloads or per-user filesystem state. Phase-by-phase status lives in the consolidated workspace [`TASKS.md`](../claude-workdir/TASKS.md) (this repo's [`TASKS.md`](TASKS.md) is a short snapshot pointing there).
 
@@ -16,11 +16,10 @@ Modern Minecraft (26.1+) ships official mappings, so the obfuscation gap that hi
 
 - **Project bootstrapping.** A 5-line `gradle.properties` and a 3-line `build.gradle.kts` produce a working dev environment.
 - **Annotation-driven metadata.** `@Entrypoint`, `@Mixin` + `@MixinEnv`, and `@InjectedInterface` are scanned via ASM (not the JVM annotation processor API) and folded into the active loader's mod manifest at build time.
-- **Build-time constants.** Generates a `Constants` class (and an optional `Variant` enum) into the consumer source set so group ID, mod ID, version, and user-defined values are accessible from mod code as compile-time literals.
-- **Variant builds.** From a single source tree, produce one binary + one sources JAR per declared variant — distinguished by an embedded enum value, the mod's display name, and a description marker.
+- **Build-time constants.** Generates a `Constants` class into the consumer source set so group ID, mod ID, version, and user-defined values are accessible from mod code as compile-time literals.
 - **Library bundling.** When the consumer opts into a shared library, Allay folds the library's lang entries + mixin configs into the consumer mod, relocates the library's package into a consumer-private namespace at JAR-shading time, and never extracts the library's source into the consumer's source set.
 - **Library mode.** When the consumer project IS the shared library, `configureForLibrary()` flips off everything bundling-related so the project publishes a normal JAR.
-- **Maven publishing.** When credentials are configured, the `maven` publication is registered with `groupId={group_id}`, `artifactId={mod_id}`, `version={mod_version}+{minecraft_version}`. Variants get attached as additional artifacts with `{variant}` / `{variant}-sources` classifiers; `GenerateModuleMetadata` picks them up automatically.
+- **Maven publishing.** When credentials are configured, the `maven` publication is registered with `groupId={group_id}`, `artifactId={mod_id}`, `version={mod_version}+{minecraft_version}`.
 - **Modrinth + CurseForge publishing.** Three independent workflows: initial upload (`publishToModrinth` / `publishToCurseForge`), retroactive game-version compatibility update (`updateCompatibility`), and project-page description refresh from a markdown source (`updateDescription`). The combined `publishMod` chains workflows 1 + 3 in one invocation.
 - **Dev-loop ergonomics.** `prepareDevWorld` initializes a working directory with the right `options.txt` + `eula.txt`. `runClient` / `runServer` are always present as canonical `JavaExec` tasks; `runClientAuthenticated` joins them on every loader once the user has signed in via `allayLogin` (real Microsoft account, no runtime mod — works on Fabric, NeoForge, Forge, Quilt identically). `generateRunConfigs` emits matching IDE configs (IntelliJ XML, Eclipse `.launch`, VS Code `launch.json`) using a marker-based merge so user-edited files stay untouched on re-runs; the authenticated sibling emits as a Gradle-task wrapper so token refresh runs at task time. `cleanGameArtifacts`, `cleanAllayCache`, `deleteCachedPlugin`, `openMavenLocalRepo` round out the developer-convenience surface.
 - **Source-tree interface-injection updater.** `updateInterfaceInjections` scans source files (no compilation needed) for `@InjectedInterface` + `@Mixin` declarations and writes the resolved entries directly into the source mod manifest — solving the chicken-and-egg of compilation depending on a manifest that depends on compilation output.
@@ -124,7 +123,6 @@ Every block lives under `allay { … }`. All blocks are optional.
 | `library { coordinates, version, local, perLoader, modules, moduleDependencies }` | Opt into bundling a shared library. The library is resolved as a binary JAR and never extracted into the consumer source set; Allay relocates `{libGroup}.{libId}.*` → `{groupId}.{modId}.{libId}.*` at JAR-shading time. | §4.1, §5.4, §5.9 |
 | `configureForLibrary()` | Flag that flips this project into "this project IS the library" mode. Disables `populateModResources`, `generateConstants`, `generateBundleInfo`, and the relocating shadow JAR. | §4.5 |
 | `constants { put(K, V), putAll(map), setEnabled(b), clear() }` | User-defined fields appended to the generated `Constants` class. Supports primitives + Strings. | §4.2, §5.7 |
-| `variants { create(vararg), clear() }` | Declare non-BASE variant names. Each produces a binary + sources JAR alongside the BASE pair, and the `Variant` enum gets emitted with one constant per declared name. | §4.3, §5.10 |
 | `annotations { entrypoints { setEnabled }, mixins { setEnabled }, injectedInterfaces { setEnabled } }` | Per-feature toggles for the annotation scanner. Parent enable propagates to children; all-children-off propagates to parent-off. | §4.4, §5.6 |
 | `modrinth { projectId, dependencies { required/optional/incompatible/embedded } }` | Modrinth project identity + dependency relations. `projectId` accepts either a slug or a Base62 ID. | §4.6 |
 | `curseforge { projectId, dependencies { … } }` | Same shape as `modrinth`, but `projectId` is a numeric `Integer` (CurseForge's API doesn't accept slugs). | §4.7 |
@@ -160,11 +158,10 @@ Everything registered under the `Allay` group:
 | Task | Purpose |
 |---|---|
 | `prepareDevWorld` | Initialize `{projectDir}/run/` with `options.txt` + `eula.txt`. |
-| `generateConstants` | Emit `Constants.java` (+ `Variant.java` when variants are declared) into the main source set. |
+| `generateConstants` | Emit `Constants.java` into the main source set. |
 | `generateBundleInfo` | Emit `BundleInfo.java` under the bundled library's namespace. Active only when `library { … }` is opted in. |
 | `processAnnotations` | ASM scan of compiled bytecode for `@Entrypoint` / `@Mixin` / `@MixinEnv` / `@InjectedInterface`. Output → `build/allay/annotations/out.json`. |
 | `populateModResources` | Lang merge + mixin config generation + active-loader manifest patching. Folded into `processResources` with `INCLUDE` duplicates strategy. Disabled in library mode. |
-| `variantJars` | Produce one binary + one sources JAR per non-BASE variant under `build/variants/`. Wired into `assemble` and `GenerateModuleMetadata`. |
 | `updateInterfaceInjections` | Scan source files (no compilation needed) for `@InjectedInterface` + `@Mixin` and write resolved entries into the source mod manifest. Developer-invoked. |
 | `runClient` / `runServer` | Canonical `JavaExec` form for launching the dev environment. Per-loader main class + `--launchTarget` arg from `LoaderProfile`. Placeholder identity (`--username Player --accessToken 0`). |
 | `runClientAuthenticated` | Sibling client `JavaExec` that substitutes a real Microsoft / Mojang account identity at task-execution time. Loader-agnostic — registered on every loader. Fails loud with "run `:allayLogin` first" if no credentials are cached. IDE configs emit as Gradle-task wrappers (IntelliJ `GradleRunConfiguration`, Eclipse Buildship launch) so token refresh runs at task time. VS Code launch.json skips the wrapper (use the integrated terminal or vscode-gradle's task picker). |
@@ -180,7 +177,7 @@ Everything registered under the `Allay` group:
 | `cleanAllayCache` | Wipe the per-project Allay cache (`{projectDir}/.gradle/allay/`). |
 | `deleteCachedPlugin` | Wipe Allay's own artifacts AND the active library's group dir from Gradle's global module cache. |
 
-Standard tasks Allay reconfigures: `processResources` (folds in `populateModResources` output), `jar` (bundles `LICENSE` as `LICENSE_{modId}` + `Allay-Plugin-Version` manifest attribute; disabled when shaded JAR is active), `assemble` (depends on shaded JAR + `variantJars` when applicable), `compileJava` (lazy `srcDir` on the generated-sources tasks), `test` (JUnit Platform + working dir = `run/` when `init_loader_testing=true`).
+Standard tasks Allay reconfigures: `processResources` (folds in `populateModResources` output), `jar` (bundles `LICENSE` as `LICENSE_{modId}` + `Allay-Plugin-Version` manifest attribute; disabled when shaded JAR is active), `assemble` (depends on the shaded JAR when bundling is active), `compileJava` (lazy `srcDir` on the generated-sources tasks), `test` (JUnit Platform + working dir = `run/` when `init_loader_testing=true`).
 
 ## Property surface
 
@@ -206,13 +203,12 @@ Common optional knobs (defaults in parens):
 | `init_loader_testing` | `false` | Wires the loader's JUnit harness + flips `test` to JUnit Platform |
 | `selfHostedMavenUser` / `selfHostedMavenPass` | *(unset)* | When BOTH set, enables Maven publishing |
 | `modrinth_token` / `curseforge_token` | *(unset)* | Required for the corresponding mod-hosting workflows. Recommend storing in `~/.gradle/gradle.properties`. |
-| `activeVariant` | `""` | Which variant `Constants.ACTIVE_VARIANT` should pin to during single-variant runs |
 
 Full list in [`SPEC.md` §3.2](SPEC.md).
 
 ## Examples
 
-- [`examples/sample-consumer/`](examples/sample-consumer/) — exercises the broad DSL surface: variants, annotations system, modrinth/curseforge config, constants generation. Library bundling shown commented-out.
+- [`examples/sample-consumer/`](examples/sample-consumer/) — exercises the broad DSL surface: annotations system, modrinth/curseforge config, constants generation. Library bundling shown commented-out.
 - [`examples/sample-library/`](examples/sample-library/) — minimal library project demonstrating `configureForLibrary()` and the per-library `@InjectedInterface` source pattern.
 
 To run either:

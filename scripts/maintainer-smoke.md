@@ -38,7 +38,7 @@ gradle -p examples/sample-consumer publishToMavenLocal --warning-mode=fail
 ls ~/.m2/repository/com/example/sampleconsumer/0.1.0-beta+26.1/
 ```
 
-Expect: the JAR + sources JAR + POM + module metadata file. With variants declared, also expect `sampleconsumer-0.1.0-beta+26.1-ALPHA.jar` and `sampleconsumer-0.1.0-beta+26.1-BETA.jar` (plus their `-sources.jar` siblings).
+Expect: the JAR + sources JAR + POM + module metadata file.
 
 ## 4. Hash-mismatch test
 

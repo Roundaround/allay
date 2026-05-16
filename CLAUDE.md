@@ -19,7 +19,7 @@ A working predecessor lives at `../roundalib-gradle`. It implements much of what
 
 **Worth copying** (architecture, patterns, utilities):
 - DSL extension shapes and the configurator-chain layout.
-- Constants / Variants source-generation logic (`configuration/ConstantsConfigurator.java`).
+- Constants source-generation logic (`configuration/ConstantsConfigurator.java`). The predecessor's `Variant` enum emission is not copied — Allay retired the variants feature (AL-004).
 - Annotation-scanner architecture (`task/ProcessAnnotationsTask.java`).
 - Resource population — lang merge, FMJ patch, mixin config emission (`task/PopulateModResourcesTask.java`, `service/resources/*`).
 - Shadow-jar relocation including the `relocateJsonResources` `doLast` that opens the JAR as a zip filesystem to rewrite mixin/FMJ text content (`configuration/TaskConfigurator.java#configureShadowJarTask`).
@@ -42,7 +42,7 @@ When asked to "build", "test", or "run" anything, first verify the corresponding
 
 ## What Allay is
 
-Allay is a Gradle plugin (`me.roundaround.allay`, group `me.roundaround`) for Minecraft mod development, targeting **Minecraft 26.1+ only**. It bundles project bootstrapping, annotation-driven mod metadata, build-time constants, variant builds, library bundling, Maven + Modrinth + CurseForge publishing, and dev-loop ergonomics.
+Allay is a Gradle plugin (`me.roundaround.allay`, group `me.roundaround`) for Minecraft mod development, targeting **Minecraft 26.1+ only**. It bundles project bootstrapping, annotation-driven mod metadata, build-time constants, library bundling, Maven + Modrinth + CurseForge publishing, and dev-loop ergonomics.
 
 ## Two architectural rules that override almost everything else
 
@@ -110,14 +110,14 @@ Output is serialized to `build/allay/annotations/out.txt` so `populateModResourc
 
 ## Property surface
 
-Required properties live in `gradle.properties`: `group_id`, `mod_id`, `mod_version`, `minecraft_version`, `loader_version`. Missing required properties must fail with a clear message. Optional properties (full list in SPEC.md §3.2) include `java_version` (default 25), `fabric_version`, `mod_menu_version`, `dev_login_version`, `init_loader_testing`, `activeVariant`, plus credentials (`selfHostedMavenUser`/`Pass`, `modrinth_token`, `curseforge_token`).
+Required properties live in `gradle.properties`: `group_id`, `mod_id`, `mod_version`, `minecraft_version`, `loader_version`. Missing required properties must fail with a clear message. Optional properties (full list in SPEC.md §3.2) include `java_version` (default 25), `fabric_version`, `mod_menu_version`, `dev_login_version`, `init_loader_testing`, plus credentials (`selfHostedMavenUser`/`Pass`, `modrinth_token`, `curseforge_token`).
 
 Project version is always `{mod_version}+{minecraft_version}`.
 
 ## Filesystem conventions worth remembering
 
 - `{projectDir}/run/` — dev working directory (`prepareDevWorld`, `test`, `runClient`, `runServer`).
-- `{buildDir}/generated/sources/java/` — `Constants.java` / `Variant.java` / `BundleInfo.java`. Wired into the main source set via `srcDir(taskProvider)`, never written at config time.
+- `{buildDir}/generated/sources/java/` — `Constants.java` / `BundleInfo.java`. Wired into the main source set via `srcDir(taskProvider)`, never written at config time.
 - `{buildDir}/allay/annotations/out.txt` — `processAnnotations` output.
 - `{buildDir}/allay/resources/` — `populateModResources` output, folded into `processResources` with INCLUDE duplicate strategy.
 - `{gameCache}` — per-Gradle-user-home shared game artifact cache (`{gradleUserHome}/caches/allay/game/`).
@@ -126,4 +126,3 @@ Project version is always `{mod_version}+{minecraft_version}`.
 ## Manifest attributes the plugin owns
 
 - `Allay-Plugin-Version` on `jar` and `shadowJar`.
-- `Allay-Variant` set per-variant by `variantJars`.

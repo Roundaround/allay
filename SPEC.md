@@ -1,9 +1,9 @@
 # Allay — Specification
 
 **Allay** is a Gradle plugin for Minecraft mod development. It provides project
-bootstrapping, annotation-driven mod metadata, build-time constants, variant builds,
-library bundling, Maven and mod-hosting-platform publishing, and dev-loop ergonomics
-out of one cohesive package, with no upstream mod-toolchain plugin underneath.
+bootstrapping, annotation-driven mod metadata, build-time constants, library
+bundling, Maven and mod-hosting-platform publishing, and dev-loop ergonomics out
+of one cohesive package, with no upstream mod-toolchain plugin underneath.
 
 This document is the design contract for Allay: every responsibility, behavior,
 configuration-surface element, and custom task the plugin provides. It is written so
@@ -27,9 +27,9 @@ assumption and are baked into the rest of this specification:
   and what runs.
 - **No remap-jar task.** The published JAR is the compiled JAR; there is no separate
   remap step, no `remapJar`/`remapSourcesJar` pair, and no obfuscation classifier.
-- **No intermediary publication.** Variant and library artifacts are published with a
-  single set of named names. There is no `:mappings` classifier, `:intermediary`
-  classifier, or any other mappings-namespace artifact.
+- **No intermediary publication.** Published artifacts use a single set of named
+  names. There is no `:mappings` classifier, `:intermediary` classifier, or any
+  other mappings-namespace artifact.
 - **No mapping-aware caches to clean.** "Clean" tasks deal only with Allay's per-project
   cache and its game-artifact cache; there are no per-mappings-namespace caches to
   reason about.
@@ -80,13 +80,9 @@ rest of this spec:
   and injected interfaces by scanning compiled bytecode for plugin-defined annotations.
   Generate or augment loader metadata files (mod manifest, mixin config files)
   accordingly.
-- **Build-time constants.** Generate a `Constants` class (and optional `Variant` enum)
-  into the consumer mod's source set so that group ID, mod ID, version, target game
-  version, and user-defined values are accessible from mod code as compile-time
-  constants.
-- **Variant builds.** From a single source tree, produce multiple JAR artifacts — one
-  per declared "variant" — distinguished by an embedded enum value, the mod's display
-  name, and the mod's description in the manifest.
+- **Build-time constants.** Generate a `Constants` class into the consumer mod's
+  source set so that group ID, mod ID, version, target game version, and
+  user-defined values are accessible from mod code as compile-time constants.
 - **Library mode.** When the consumer project *is* the shared library this plugin
   would otherwise pull in, the plugin must reduce its own surface area (skip resource
   population, skip constants generation, etc.).
@@ -95,7 +91,7 @@ rest of this spec:
   consumer mod, and at JAR-time relocate the shared package into a consumer-private
   package to avoid conflicts between mods that bundle different versions.
 - **Publishing.** When credentials are configured, set up Maven publication
-  automatically, including artifacts for each variant and source jars.
+  automatically, including the primary JAR and sources jar.
 - **Mod hosting platform publishing.** When credentials are configured, upload built
   artifacts to public mod hosting platforms (Modrinth and CurseForge), update the
   game-version compatibility of already-published versions retroactively, and refresh
@@ -216,8 +212,7 @@ The configurators in the current implementation are:
 - **RunConfigConfigurator** — registers Allay's run-configuration generation tasks
   (§5.16).
 - **TaskConfigurator** — registers and wires every other custom task (§6).
-- **PublishingConfigurator** — wires the `maven` publication and adds variant
-  artifacts.
+- **PublishingConfigurator** — wires the `maven` publication.
 - **ConstantsConfigurator** — registers the `generateConstants` task (and, when the
   library is active, the `generateBundleInfo` task) and adds their output directories
   to the main source set via `srcDir(taskProvider)`. The tasks themselves run at
@@ -275,7 +270,6 @@ This split lets multi-subproject library layouts (e.g. one Allay subproject per 
 | `allay_plugin_maven_local` | `true` | When `true`, Maven Local is added to the repository chain for the plugin's own group, so locally-published plugin builds are used without a SNAPSHOT promotion. |
 | `allay_plugin_snapshot` | `false` | When `true` *and* `allay_plugin_maven_local` is `false`, the plugin's API jar is resolved at the SNAPSHOT version. |
 | `selfHostedMavenUser` / `selfHostedMavenPass` | *(unset)* | When **both** are set, publishing is enabled and credentials are wired to the public Maven repository. |
-| `activeVariant` | `""` (BASE) | Used during single-variant runs (e.g. IDE runs) to indicate which variant's `Constants.ACTIVE_VARIANT` should be baked in. |
 | `modrinth_token` | *(unset)* | Modrinth Personal Access Token. Required for any Modrinth workflow (§5.14). Recommended location: `~/.gradle/gradle.properties`. |
 | `curseforge_token` | *(unset)* | CurseForge API token. Required for any CurseForge workflow (§5.14). Recommended location: `~/.gradle/gradle.properties`. |
 
@@ -307,11 +301,6 @@ allay {
     setEnabled(false)                    // disable entirely
     put("KEY", value)                    // primitive or String
     putAll(map)
-    clear()
-  }
-
-  variants {
-    create("ALPHA", "BETA")
     clear()
   }
 
@@ -440,24 +429,18 @@ Controls the generated `Constants` class.
 
 - Always-included keys when constants generation is active:
   `GROUP_ID`, `MOD_ID`, `VERSION`, `MINECRAFT_VERSION`, `FULL_VERSION`,
-  `GRADLE_PLUGIN_VERSION`. If variants are configured, `ACTIVE_VARIANT` is also
-  included as a `Variant` enum.
+  `GRADLE_PLUGIN_VERSION`.
 - Adding any user-defined value implicitly enables generation. `setEnabled(false)`
   forcibly disables it.
 - Supported types: `String`, `int`, `long`, `float`, `double`, `boolean`, `byte`,
   `short`, `char`. Anything else throws.
 - Generated class name: `{groupId}.{modId-with-dashes-as-dots}.generated.Constants`.
 
-### 4.3. `variants`
+### 4.3. (Removed — `variants`)
 
-Declares additional build variants beyond `BASE`.
-
-- `create(vararg)` — adds one or more named variants (case-sensitive, but `BASE`/empty
-  are silently filtered out).
-- A `Variant` enum is generated alongside `Constants` whenever there is more than one
-  variant (i.e. at least one user-declared variant in addition to `BASE`).
-- The active variant for any given build is `activeVariant` (project property), or
-  `BASE` if not declared.
+The `variants { create(...) }` block was retired in favor of multi-subproject
+layouts. Section number preserved so cross-references in earlier published
+copies still resolve. See §5.10 for the retired runtime contract.
 
 ### 4.4. `annotations`
 
@@ -529,7 +512,7 @@ sensible defaults are derived from the build context.
 
 - Project group is set to `group_id`; project version is set to `{mod_version}+{minecraft_version}`.
 - The base archive name is set to `mod_id`. The full filename therefore follows the form
-  `{mod_id}-{mod_version}+{minecraft_version}[-variant][-sources].jar`.
+  `{mod_id}-{mod_version}+{minecraft_version}[-sources].jar`.
 - All `JavaCompile` tasks are configured with:
   - encoding `UTF-8`
   - `--release` set to `java_version`
@@ -889,11 +872,7 @@ up-to-date checks:
 - **`generateConstants`** — when generation is active, writes a Java source file at
   `{groupId}.{modId-as-dots}.generated.Constants` with one `public static final` field
   per registered key. Strings get `@NotNull`. The class is marked
-  `@SuppressWarnings("unused")` and has a private no-arg constructor. When variants are
-  configured, the same task additionally writes
-  `{groupId}.{modId-as-dots}.generated.Variant` — a `public enum` with one entry per
-  declared variant plus `BASE`. Each entry has a `String id` field. `BASE` carries id
-  `""`; others carry `Util.toUpperSnakeCase` of their name. `toString()` returns `id`.
+  `@SuppressWarnings("unused")` and has a private no-arg constructor.
 - **`generateBundleInfo`** — registered only when the library is active. Writes the
   library's build-time consumer-info contract class (see §5.4 step 2) at
   `{libPackagePrefix}.gen.BundleInfo` (e.g. `me.roundaround.roundalib.gen.BundleInfo`,
@@ -918,10 +897,6 @@ mainSourceSet.getJava().srcDir(generateBundleInfo);  // when library active
 generator. No file is written at configuration time; the tasks run before
 `compileJava` does, with proper up-to-date checks based on declared inputs.
 
-The `Constants.ACTIVE_VARIANT` field's initial value is `Variant.{name}` for whatever
-variant is currently active (per the `activeVariant` property). For variant-specific
-JAR builds this is rewritten in-place by the `variantJars` task — see §5.10.
-
 ### 5.8. Publishing
 
 When Maven credentials are configured:
@@ -932,16 +907,13 @@ When Maven credentials are configured:
 - After evaluation, the publication's primary artifact is wired:
   - For library mode or no-library projects: from the standard `java` software component.
   - For consumer projects bundling the library: from the relocated/shaded JAR task.
-- For each non-BASE variant, both the binary JAR and the sources JAR produced by
-  `variantJars` are added as additional publication artifacts. The artifact's classifier
-  is parsed from the file name: a base classifier of "`{variant}`" for binaries, or
-  "`{variant}-sources`" for sources.
 
-Because the plugin targets Minecraft 26.1+, the publication contains exactly one set of
-artifacts per variant — the JAR built directly from `compileJava`. There is no separate
-remapped/intermediary publication, no `:mappings`/`:intermediary` classifier, and no
-mappings-namespace metadata in the published Gradle module. Consumers depending on a
-published mod consume the artifact directly with no remap step.
+Because the plugin targets Minecraft 26.1+, the publication contains exactly one
+set of artifacts — the JAR built directly from `compileJava` (plus the standard
+sources JAR). There is no separate remapped/intermediary publication, no
+`:mappings`/`:intermediary` classifier, and no mappings-namespace metadata in
+the published Gradle module. Consumers depending on a published mod consume the
+artifact directly with no remap step.
 
 The plugin assumes a single fixed remote repository (the project's shared Maven). A
 re-implementation may want to make this configurable.
@@ -986,32 +958,12 @@ There is no source-extraction step and no copy-into-source-set step for the libr
 the library is consumed as published binary artifacts. A consumer's IDE can attach the
 sources JAR through standard Gradle dependency mechanics for navigation and debugging.
 
-### 5.10. Variant Builds
+### 5.10. (Removed — variant builds)
 
-When more than one variant is configured, after the base JAR and sources JAR are built,
-`variantJars` produces one binary + one sources JAR per non-BASE variant by:
-
-1. Copying the input JAR to `{buildDir}/variants/{name-with-variant-suffix}.jar`.
-   The naming rule: `{base-name-up-to-extension}-{variant}.jar` (sources JARs:
-   `{base-name}-{variant}-sources.jar`).
-2. Opening the copy as a zip filesystem and rewriting:
-   - **The mod manifest** (path determined by the active loader — `fabric.mod.json`
-     for Fabric, `META-INF/neoforge.mods.toml` for NeoForge, `META-INF/mods.toml`
-     for Forge, `quilt.mod.json` for Quilt): append `({variant})` to the name field
-     (`name` for Fabric/Quilt, `displayName` under `[[mods]]` for NeoForge/Forge),
-     and inject a `Mod variant: {variant}.` line near the end of the description
-     (before the auto-added "Built with…" footer, preserving line separators).
-   - **`META-INF/MANIFEST.MF`** — set `Allay-Variant: {variant}`.
-   - **`Constants.class`** — rewrite the `<clinit>` instruction that loads the
-     `ACTIVE_VARIANT` field so it loads the correct enum value (matching by GETSTATIC of
-     a field on a class whose internal name ends with `Variant` and whose descriptor
-     ends with `Variant;`). When the constants class isn't present (e.g. it was tree-
-     shaken out), warn but don't fail.
-   - **`Constants.java`** (sources JAR) — the same conceptual rewrite, but textual:
-     replace the right-hand side of `ACTIVE_VARIANT = Variant.X` with `Variant.{name}`.
-
-The base variant's JARs are emitted as the unmodified inputs (no copy needed). The
-variant JARs become inputs to `GenerateModuleMetadata` and to the publication.
+The variant-builds feature was retired in favor of multi-subproject layouts:
+build-axes that used to be variants graduate to "just another loader-style
+subproject" (see SPEC §1.1, end of paragraph 2). Section number preserved so
+cross-references in earlier published copies still resolve.
 
 ### 5.11. Dev World Preparation
 
@@ -1165,12 +1117,10 @@ For each configured-and-credentialed platform:
 1. **Resolve the artifact set:**
    - The primary JAR — the shaded JAR when bundling the library (§5.9), otherwise
      the standard `jar` output.
-   - One additional file per non-BASE variant declared via `allay { variants { … } }`,
-     using the variant JARs produced by `variantJars` (§5.10).
    - Optionally a sources JAR, gated by `release.sourcesJar` (default `false`).
 2. **Compose version metadata:**
-   - **Display name:** `{modName} {fullVersion}`. Variant-attached files append
-     ` ({variant})` to disambiguate.
+   - **Display name:** `{modName} {fullVersion}`. Additional attachments append
+     ` ({label})` to disambiguate (e.g. `(sources)` for the sources JAR).
    - **Version number:** `{fullVersion}`.
    - **Game versions:** from `release.gameVersions`, defaulting to `[minecraftVersion]`.
    - **Loaders:** from `release.loaders`, defaulting to the plugin's loader.
@@ -1261,14 +1211,6 @@ A `publishMod` task chains the upload (workflow 1) followed by the description r
 (workflow 3) for all configured platforms. It depends on `assemble` so the artifacts
 exist. Compatibility updates (workflow 2) are not part of `publishMod` because they
 target *prior* versions, not the current build.
-
-#### Variant interaction
-
-When variants are configured (§5.10), each non-BASE variant is uploaded as an additional
-file attached to the same version on platforms that support multi-file versions
-(Modrinth: yes; CurseForge: yes via the "additional files" relationship). The base
-variant's JAR is the version's primary file. File display names embed the variant
-suffix (`{modName} {fullVersion} ({variant})`).
 
 #### Platform parity caveats
 
@@ -1361,9 +1303,6 @@ For every consumer mod project, Allay generates by default:
   Microsoft / Mojang identity from the cache populated by `:allayLogin`
   (§5.12). Loader-agnostic. Emitted to IDEs as a Gradle-task wrapper rather
   than a direct JVM launch so token refresh happens at task-execution time.
-- **One sibling per non-BASE variant** (`client-{variant}`, etc.) — when variants are
-  configured. The variant config sets `activeVariant` so the right `Variant` enum
-  value is in `Constants.ACTIVE_VARIANT` at runtime.
 
 Each run config is composed of:
 
@@ -1451,10 +1390,10 @@ to take ownership" escape hatch.
 
 - **`generateRunConfigs`** — produces the IDE run-config files. Idempotent and
   cacheable; re-runs only when its declared inputs (loader info, game artifacts,
-  variant set, dev-world dir) change.
-- **`runClient`**, **`runServer`** (and per-variant siblings) — `JavaExec` tasks that
-  launch the configured client/server. Depend on `assemble`, `fetchAssets`,
-  `extractNatives`, and the standard run-config inputs.
+  dev-world dir) change.
+- **`runClient`**, **`runServer`** — `JavaExec` tasks that launch the configured
+  client/server. Depend on `assemble`, `fetchAssets`, `extractNatives`, and the
+  standard run-config inputs.
 
 A re-implementation may target additional IDEs by following the same shape: a single
 authoritative `generateRunConfigs` task, plus optional IDE-specific writers that
@@ -1677,7 +1616,7 @@ no-op.
 
 | Name | Group | Type | Description |
 |---|---|---|---|
-| `generateConstants` | Allay | DefaultTask | Writes the generated `Constants.java` (and, when variants are configured, `Variant.java`) into `{buildDir}/generated/sources/java/`. Wired into `compileJava` via `srcDir(taskProvider)`. Skipped when constants generation is disabled and no variants are configured. |
+| `generateConstants` | Allay | DefaultTask | Writes the generated `Constants.java` into `{buildDir}/generated/sources/java/`. Wired into `compileJava` via `srcDir(taskProvider)`. Skipped when constants generation is disabled. |
 | `generateBundleInfo` | Allay | DefaultTask | Writes the library's `me.roundaround.roundalib.gen.BundleInfo` into the same generated source directory as `generateConstants`. Registered only when the library is active. |
 | `fetchVersionManifest` | Allay | DefaultTask | Downloads Mojang's `version_manifest_v2.json` to `{cache}/game/`. ETag-cached. |
 | `fetchVersionMetadata` | Allay | DefaultTask | Downloads the per-version metadata JSON for `minecraft_version`. SHA-1 verified. |
@@ -1692,7 +1631,6 @@ no-op.
 | `processAnnotations` | Allay | DefaultTask | Scans compiled classes (project + targeted game classes + bundled library JARs) for plugin and loader annotations, writes structured findings to `build/allay/annotations/out.txt`. Depends on `compileJava`. Skipped if all annotation features disabled. |
 | `updateInterfaceInjections` | Allay | DefaultTask | Scans source files for `@InjectedInterface`/`@Mixin` and writes `loom:injected_interfaces` into the source `fabric.mod.json`. Invalidates the patched-game-JAR cache afterwards. Skipped if injected-interface feature disabled. |
 | `populateModResources` | Allay | DefaultTask | Reads `processAnnotations` output, merges lang files, regenerates the mod manifest and per-package mixin configs, writes everything under `build/allay/resources/`. Disabled in library mode. Depends on `processAnnotations` when annotations are enabled. |
-| `variantJars` | Allay | DefaultTask | Produces one binary + one sources JAR per non-BASE variant. Depends on `jar` and `sourcesJar`. Wired into `assemble` and into `GenerateModuleMetadata`. |
 | `prepareDevWorld` | Allay | DefaultTask | Initializes `options.txt` and `eula.txt` in the dev working directory. |
 | `cleanGameArtifacts` | Allay | Delete | Deletes Allay's per-Gradle-user-home game cache (manifests, version metadata, game JARs, libraries, asset objects, natives). |
 | `cleanAllayCache` | Allay | Delete | Deletes Allay's per-project cache directory. |
@@ -1700,7 +1638,7 @@ no-op.
 | `publishRelease` | Allay | DefaultTask | Convenience alias for `publishMavenPublicationToRoundaroundMavenRepositoryRepository`. |
 | `publishLocal` | Allay | DefaultTask | Convenience alias for `publishMavenPublicationToMavenLocalRepository`. |
 | `openMavenLocalRepo` | Allay | OpenLocalMavenRepoTask | Opens the consumer's Maven Local directory in the OS's file explorer. |
-| `publishToModrinth` | Allay | DefaultTask | Uploads the current build's primary JAR (and variant attachments, optional sources jar) to Modrinth as a new version (§5.14, workflow 1). Depends on `assemble`. Skipped when `modrinth.projectId` is unset; fails with a clear message when set but `modrinth_token` is missing. |
+| `publishToModrinth` | Allay | DefaultTask | Uploads the current build's primary JAR (and the optional sources jar) to Modrinth as a new version (§5.14, workflow 1). Depends on `assemble`. Skipped when `modrinth.projectId` is unset; fails with a clear message when set but `modrinth_token` is missing. |
 | `publishToCurseForge` | Allay | DefaultTask | Same as `publishToModrinth` but for CurseForge. Skipped/fails per the same rules. |
 | `publishMod` | Allay | DefaultTask | Convenience: runs `publishToModrinth`, `publishToCurseForge`, and `updateDescription` for every configured platform. Depends on `assemble`. |
 | `updateCompatibility` | Allay | DefaultTask | Updates an already-published version's game-version compatibility list on each in-scope platform (§5.14, workflow 2). Accepts `--add-version`, `--remove-version`, `--replace`, `--version`, and `--platform` command-line options. Does not depend on `assemble`. |
@@ -1713,7 +1651,7 @@ The plugin also **reconfigures** these standard tasks:
 | `processResources` | Adds `populateModResources`'s output as an input source, with `INCLUDE` duplicates strategy. |
 | `jar` | Includes the root `LICENSE` file as `LICENSE_{modId}`; sets `Allay-Plugin-Version` in the manifest. **Disabled** when the shaded JAR is active. |
 | `shadowJar` | Disabled in library mode or when no library is bundled. Otherwise: bundles the `roundalibBundle` configuration; relocates `me.roundaround.roundalib` → `{groupId}.{modId}.roundalib`; rewrites resource paths `assets/roundalib/` → `assets/{modId}/`; excludes library lang files, library mixin configs, library FMJ, and the library's stub `BundleInfo.class`; rewrites text content of remaining mixin/FMJ resources to use the relocated package; merges service files; sets classifier `""`; includes consumer LICENSE; sets the manifest plugin-version attribute. |
-| `assemble` | Depends on the shaded JAR (when active) and on `variantJars` (when variants are declared). |
+| `assemble` | Depends on the shaded JAR when bundling is active. |
 | `compileJava` | Depends on `generateConstants` and (when applicable) `generateBundleInfo` via lazy `srcDir` wiring. |
 | `test` | Configured for JUnit Platform with working dir `run/`, when loader testing is enabled. |
 
@@ -1755,10 +1693,9 @@ of the plugin so that mods compiled against an older plugin remain compatible.
 |---|---|
 | `{projectDir}/run/` | Default dev working directory (`prepareDevWorld`, `test`, `runClient`, `runServer`). |
 | `{projectDir}/LICENSE` | Bundled into the JAR as `LICENSE_{modId}`. |
-| `{buildDir}/generated/sources/java/` | Output of `generateConstants` (`Constants.java` / `Variant.java`) and, when the library is active, `generateBundleInfo` (`BundleInfo.java` in the library's namespace). Wired into the main source set via `srcDir(taskProvider)`. |
+| `{buildDir}/generated/sources/java/` | Output of `generateConstants` (`Constants.java`) and, when the library is active, `generateBundleInfo` (`BundleInfo.java` in the library's namespace). Wired into the main source set via `srcDir(taskProvider)`. |
 | `{buildDir}/allay/annotations/out.json` | Output of `processAnnotations`. JSON; the `.json` extension reflects the content (the spec previously suggested `out.txt`, but JSON-extension files are obviously parseable to humans opening them in editors). |
 | `{buildDir}/allay/resources/` | Output of `populateModResources` (merged lang, generated manifest and mixin configs). |
-| `{buildDir}/variants/` | Variant binary and sources JARs. |
 | `{gameCache}/version_manifest_v2.json` | Mojang's version index. ETag-cached. |
 | `{gameCache}/versions/{version}/` | Per-version metadata and game JARs (`version.json`, `client.jar`, `server.jar`). |
 | `{gameCache}/assets/indexes/{indexId}.json` | Asset index JSON. |
@@ -1781,7 +1718,6 @@ Custom main-class manifest attributes set on built JARs:
 | Attribute | Value |
 |---|---|
 | `Allay-Plugin-Version` | Allay's version. Set on `jar` and `shadowJar`. |
-| `Allay-Variant` | The variant name. Set per-variant by `variantJars`. |
 
 The loader may also expect attributes of its own (e.g. JAR-type metadata); the plugin
 does not interfere with those.
@@ -1796,8 +1732,8 @@ that must be preserved is roughly:
 - A consumer's `build.gradle.kts` with only `plugins { id("me.roundaround.allay") version "x" }`
   plus an `allay { … }` block (using only documented DSL).
 - A consumer's `gradle.properties` with the documented property keys.
-- Source code can `import` the plugin-defined annotations and the `generated.Constants` /
-  `generated.Variant` classes.
+- Source code can `import` the plugin-defined annotations and the
+  `generated.Constants` class.
 - The set of named tasks listed in §6.
 
 Every other internal, structural, or naming choice is implementation-detail and may be

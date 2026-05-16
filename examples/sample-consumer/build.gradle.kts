@@ -1,8 +1,8 @@
 // Sample consumer mod that exercises the broad Allay DSL surface (SPEC §4).
-// Demonstrates: variants, the annotations system, mod-hosting platform
-// configuration, constants, release metadata. Library-bundling is shown
-// in the commented `library { … }` block — uncomment once you've published
-// a real library to Maven Local under those coordinates.
+// Demonstrates: the annotations system, mod-hosting platform configuration,
+// constants, release metadata. Library-bundling is shown in the commented
+// `library { … }` block — uncomment once you've published a real library to
+// Maven Local under those coordinates.
 
 plugins {
     id("me.roundaround.allay")
@@ -28,18 +28,11 @@ allay {
     // }
 
     // Constants generation (SPEC §5.7) — emits {groupId}.{modId-as-dots}.generated.Constants.
-    // Always enabled when there are user-declared variants OR explicitly opted in.
+    // Enabled implicitly when any value is registered; setEnabled(false) suppresses it.
     constants {
         put("MAX_ENTITIES", 256)
         put("FEATURE_FLAG", true)
         put("DEBUG_NAMESPACE", "sampleconsumer")
-    }
-
-    // Variants (SPEC §5.10) — each declared variant produces a binary + sources
-    // JAR alongside the BASE pair. Constants.ACTIVE_VARIANT switches per-variant
-    // at JAR-rewrite time.
-    variants {
-        create("ALPHA", "BETA")
     }
 
     // Annotation processing (SPEC §5.6) — entrypoint discovery, mixin env

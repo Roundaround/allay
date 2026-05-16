@@ -26,7 +26,7 @@ gradle -p examples/sample-consumer help --configuration-cache --warning-mode=fai
 ## What it demonstrates
 
 - Required gradle.properties surface (SPEC §3.1).
-- The `allay { … }` DSL: `constants { put(…) }`, `variants { create(…) }`, `annotations { … }`, `modrinth { … }`, `curseforge { … }`, `release { … }`.
+- The `allay { … }` DSL: `constants { put(…) }`, `annotations { … }`, `modrinth { … }`, `curseforge { … }`, `release { … }`.
 - `@Entrypoint`-annotated classes for both `MAIN` and `CLIENT`.
 - A `@Mixin` + `implements Mountable` pair that drives `updateInterfaceInjections`.
 - A `@MixinEnv(CLIENT)` override.
