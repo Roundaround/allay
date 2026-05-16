@@ -1,13 +1,15 @@
 package me.roundaround.allay.config;
 
-import com.google.gson.Gson;
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.RuleEvaluator;
-import me.roundaround.allay.game.VersionMetadata;
 import me.roundaround.allay.properties.LoaderUserdevRunsValueSource;
+import me.roundaround.allay.runs.GenerateRunConfigsTask;
+import me.roundaround.allay.runs.IdeRunConfigWriter;
 import me.roundaround.allay.runs.LoaderProfile;
+import me.roundaround.allay.runs.RunConfigSpec;
+import me.roundaround.allay.runs.RunConfigTokens;
 import me.roundaround.allay.runs.UserdevRunConfig;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
@@ -23,28 +25,36 @@ import org.gradle.api.tasks.TaskProvider;
 import org.gradle.process.CommandLineArgumentProvider;
 
 import java.io.File;
-import java.io.IOException;
 import java.io.Serializable;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /**
- * Registers the canonical {@code runClient} / {@code runServer}
- * {@link JavaExec} tasks for the configured loader (SPEC §5.16).
+ * Registers the canonical {@code runClient} / {@code runServer} +
+ * (when {@code dev_login_version} is set on a Fabric/Quilt loader)
+ * {@code clientWithDevLogin} {@link JavaExec} tasks, plus the
+ * {@link GenerateRunConfigsTask generateRunConfigs} task that emits
+ * IntelliJ / Eclipse / VS Code run-config files for every registered
+ * run (SPEC §5.16, §5.12).
+ *
+ * <p>Both task families are driven from the same list of
+ * {@link RunConfigSpec} instances built once at apply time. The IDE
+ * writers materialize {@code {token}} placeholders at
+ * {@code generateRunConfigs}'s own task-execution time; the
+ * {@link JavaExec} tasks substitute at their task-execution time via
+ * {@link UserdevTokenArgsProvider} + {@link EnvVarCallable} so the
+ * configuration cache stores only unresolved templates either way.
  *
  * <p>For Fabric and Quilt, the layout is the simple "main class is the
  * launcher" form — {@link LoaderProfile#clientMainClass()} drives
  * {@code mainClass}, the legacy hand-rolled program-args set
  * ({@code --gameDir}, {@code --assetIndex}, {@code --version}, …) goes on
- * the JavaExec args list, and the dev marker flows through a JVM arg.
+ * the args list, and the dev marker flows through a JVM arg.
  *
  * <p>For NeoForge and Forge, the userdev artifact's {@code config.json}
  * carries a {@code runs.{client,server}} block with the loader's actual
@@ -61,21 +71,11 @@ import java.util.stream.Collectors;
  * just one that won't actually launch a real game without the userdev
  * args.
  *
- * <p>Token substitution ({@code {asset_index}}, {@code {assets_root}},
- * {@code {source_roots}}, {@code {natives}}, {@code {mc_version}}) runs
- * at task-execution time inside {@link UserdevTokenArgsProvider} and
- * {@link EnvVarCallable}, so the configuration cache stores the
- * unresolved templates and the resolved strings are recomputed on each
- * task invocation. Build-context inputs (assets dir, natives dir, source
- * set output) are captured as CC-safe {@link File} / {@link FileCollection}
- * references on the provider; the per-task ProviderFactory wiring is
- * deliberately avoided so the providers serialize as plain field state.
- *
- * <p>IDE-specific writers (IntelliJ XML, Eclipse {@code .launch}, VS Code
- * {@code launch.json}) and the per-variant + DevLogin sibling configs
- * are deferred to follow-ups; the {@link JavaExec} form is the canonical
- * one and is always present so {@code ./gradlew runClient} works in any
- * environment regardless of IDE detection.
+ * <p>Per-variant siblings (`client-{variant}`, `server-{variant}`) are
+ * intentionally not emitted: the variants feature is being retired in
+ * favor of a multi-subproject + build-services layout
+ * (MANUAL_ISSUES_AND_TASKS.md). Once that lands, per-variant runs are
+ * just the loader-subproject's own {@code runClient}.
  */
 public final class RunConfigConfigurator implements Configurator {
 
@@ -108,6 +108,8 @@ public final class RunConfigConfigurator implements Configurator {
         // works either way.
         TaskProvider<Task> fetchAssetsTask = project.getRootProject().getTasks().named("fetchAssets");
         TaskProvider<Task> extractNativesTask = project.getRootProject().getTasks().named("extractNatives");
+        TaskProvider<Task> fetchVersionMetadataTask =
+                project.getRootProject().getTasks().named("fetchVersionMetadata");
 
         SourceSet mainSourceSet = project.getExtensions()
                 .getByType(JavaPluginExtension.class)
@@ -121,35 +123,113 @@ public final class RunConfigConfigurator implements Configurator {
 
         // The userdev artifact lives in NeoForge's Maven, which Allay's
         // ResourcesConfigurator registers in afterEvaluate. We therefore
-        // can't resolve userdev at plugin-apply time (this method) — the
-        // detached configuration would silently fail and the run-config
-        // fallback path would kick in for every NeoForge / Forge consumer.
-        // Cache the lookup behind a Provider so it materializes lazily;
-        // each task's register-configure action calls runsProvider.get()
-        // and gets the resolved Map post-afterEvaluate.
+        // can't resolve userdev at plugin-apply time — the detached
+        // configuration would silently fail and the run-config fallback
+        // path would kick in for every NeoForge / Forge consumer. Cache
+        // the lookup behind a Provider so it materializes lazily; each
+        // task's register-configure action calls runsProvider.get() and
+        // gets the resolved Map post-afterEvaluate.
         Provider<Map<String, UserdevRunConfig>> runsProvider =
                 project.provider(() -> resolveUserdevRuns(project));
 
-        project.getTasks().register("runClient", JavaExec.class, task -> {
-            UserdevRunConfig clientRun = runsProvider.get()
-                    .getOrDefault("client", UserdevRunConfig.empty());
-            configureRunTask(task, RunKind.CLIENT, clientRun, runDir,
-                    nativesDir, assetsDir, versionMetadataFile, sourceRoots, version);
-            task.dependsOn(assembleTask, fetchAssetsTask, extractNativesTask);
-            task.classpath(
-                    mainOutput,
-                    project.getConfigurations().getByName("runtimeClasspath"));
-            augmentClasspathForLibraryMode(project, task);
+        // Build the spec list once — it's shared between the JavaExec
+        // tasks below and generateRunConfigs.
+        Provider<List<RunConfigSpec>> specsProvider = project.provider(() -> {
+            Map<String, UserdevRunConfig> userdev = runsProvider.get();
+            UserdevRunConfig client = userdev.getOrDefault("client", UserdevRunConfig.empty());
+            UserdevRunConfig server = userdev.getOrDefault("server", UserdevRunConfig.empty());
+
+            List<RunConfigSpec> specs = new ArrayList<>(3);
+            specs.add(buildSpec(project, RunConfigSpec.Kind.CLIENT, "runClient",
+                    "client", client, runDir, version, /*addDevLoginArg*/ false));
+            specs.add(buildSpec(project, RunConfigSpec.Kind.SERVER, "runServer",
+                    "server", server, runDir, version, false));
+            if (shouldRegisterDevLogin()) {
+                // Inherit the client config; --msa is the DevLogin flag that forces
+                // the Microsoft sign-in flow (matches roundalib-gradle's predecessor).
+                specs.add(buildSpec(project, RunConfigSpec.Kind.CLIENT, "clientWithDevLogin",
+                        "clientWithDevLogin", client, runDir, version, /*addDevLoginArg*/ true));
+            }
+            return specs;
         });
 
-        project.getTasks().register("runServer", JavaExec.class, task -> {
-            UserdevRunConfig serverRun = runsProvider.get()
-                    .getOrDefault("server", UserdevRunConfig.empty());
-            configureRunTask(task, RunKind.SERVER, serverRun, runDir,
-                    nativesDir, assetsDir, versionMetadataFile, sourceRoots, version);
+        registerJavaExecTask(project, "runClient", RunConfigSpec.Kind.CLIENT,
+                runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
+                sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
+                /*addDevLoginArg*/ false);
+
+        registerJavaExecTask(project, "runServer", RunConfigSpec.Kind.SERVER,
+                runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
+                sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
+                false);
+
+        if (shouldRegisterDevLogin()) {
+            registerJavaExecTask(project, "clientWithDevLogin", RunConfigSpec.Kind.CLIENT,
+                    runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
+                    sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
+                    /*addDevLoginArg*/ true);
+        }
+
+        project.getTasks().register("generateRunConfigs", GenerateRunConfigsTask.class, task -> {
+            task.setGroup("Allay");
+            task.setDescription(
+                    "Writes IDE run configurations (IntelliJ XML, Eclipse .launch, "
+                            + "VS Code launch.json) for every Allay-registered run config.");
+            task.getSpecs().set(specsProvider);
+            task.getRootProjectDir().set(project.getRootProject().getLayout().getProjectDirectory());
+            task.getProjectDir().set(project.getLayout().getProjectDirectory());
+            task.getProjectName().set(project.getName());
+            task.getIdeaModuleName().set(project.provider(() -> ideaModuleName(project)));
+            task.getVersionMetadataFile().set(project.getLayout().file(
+                    project.provider(() -> versionMetadataFile)));
+            task.getSourceRoots().from(sourceRoots);
+            task.getAssetsDirPath().set(assetsDir.getAbsolutePath());
+            task.getNativesDirPath().set(nativesDir.getAbsolutePath());
+            task.getMinecraftVersion().set(version);
+            // IDE marker files: declared as inputs so a fresh `.idea/` /
+            // `.project` / `.vscode/` triggers a re-run. Use file paths
+            // (the marker file itself) rather than the dir contents to
+            // keep fingerprinting cheap.
+            task.getIdeMarkerFiles().from(
+                    new File(project.getRootProject().getProjectDir(), ".idea"),
+                    new File(project.getProjectDir(), ".project"),
+                    new File(project.getRootProject().getProjectDir(), ".vscode"));
+            // Need the version metadata on disk before we can read the
+            // assetIndex.id token at task time.
+            task.dependsOn(fetchVersionMetadataTask);
+        });
+    }
+
+    private boolean shouldRegisterDevLogin() {
+        return properties.devLoginVersion.isPresent()
+                && activeLoader.fabricCompatibleAddons();
+    }
+
+    private void registerJavaExecTask(
+            Project project,
+            String taskName,
+            RunConfigSpec.Kind kind,
+            Provider<Map<String, UserdevRunConfig>> runsProvider,
+            File runDir,
+            File nativesDir,
+            File assetsDir,
+            File versionMetadataFile,
+            FileCollection sourceRoots,
+            String minecraftVersion,
+            TaskProvider<Task> assembleTask,
+            TaskProvider<Task> fetchAssetsTask,
+            TaskProvider<Task> extractNativesTask,
+            boolean addDevLoginArg) {
+        project.getTasks().register(taskName, JavaExec.class, task -> {
+            UserdevRunConfig userdev = runsProvider.get().getOrDefault(
+                    kind == RunConfigSpec.Kind.CLIENT ? "client" : "server",
+                    UserdevRunConfig.empty());
+            configureRunTask(task, kind, userdev, runDir, nativesDir, assetsDir,
+                    versionMetadataFile, sourceRoots, minecraftVersion, addDevLoginArg);
             task.dependsOn(assembleTask, fetchAssetsTask, extractNativesTask);
             task.classpath(
-                    mainOutput,
+                    project.getExtensions().getByType(JavaPluginExtension.class)
+                            .getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME).getOutput(),
                     project.getConfigurations().getByName("runtimeClasspath"));
             augmentClasspathForLibraryMode(project, task);
         });
@@ -183,32 +263,29 @@ public final class RunConfigConfigurator implements Configurator {
         }
     }
 
-    private enum RunKind {CLIENT, SERVER}
-
     private void configureRunTask(
             JavaExec task,
-            RunKind kind,
+            RunConfigSpec.Kind kind,
             UserdevRunConfig userdev,
             File runDir,
             File nativesDir,
             File assetsDir,
             File versionMetadataFile,
             FileCollection sourceRoots,
-            String minecraftVersion) {
+            String minecraftVersion,
+            boolean addDevLoginArg) {
         task.setGroup("Allay");
+        String descriptionSuffix = addDevLoginArg ? " using DevLogin (--msa)" : "";
         task.setDescription("Launches the Minecraft "
-                + (kind == RunKind.CLIENT ? "client" : "server")
-                + " (" + activeLoader.id() + " loader).");
+                + (kind == RunConfigSpec.Kind.CLIENT ? "client" : "server")
+                + " (" + activeLoader.id() + " loader)" + descriptionSuffix + ".");
         task.setWorkingDir(runDir);
 
-        // mainClass: userdev wins; otherwise LoaderProfile's per-loader fallback.
         String main = userdev.isPresent()
                 ? userdev.mainClass()
-                : (kind == RunKind.CLIENT ? activeLoader.clientMainClass() : activeLoader.serverMainClass());
+                : (kind == RunConfigSpec.Kind.CLIENT ? activeLoader.clientMainClass() : activeLoader.serverMainClass());
         task.getMainClass().set(main);
 
-        // JVM args: -Xmx + dev marker stay on every run config; userdev's
-        // jvmArgs append after.
         List<String> baseJvmArgs = new ArrayList<>();
         baseJvmArgs.add("-Xmx2G");
         baseJvmArgs.add(activeLoader.developmentJvmArg());
@@ -216,18 +293,13 @@ public final class RunConfigConfigurator implements Configurator {
         task.jvmArgs(baseJvmArgs);
         task.getJvmArgumentProviders().add(new NativesPathArgs(nativesDir.toPath()));
 
-        // System properties from userdev (no token substitution observed in
-        // practice — NeoForge ships literal values).
         for (Map.Entry<String, String> e : userdev.systemProperties().entrySet()) {
             task.systemProperty(e.getKey(), e.getValue());
         }
 
-        // Environment vars from userdev. Token substitution at task-execution
-        // time so {source_roots} resolves against the live source-set output
-        // and the configuration cache stores only the FileCollection.
         for (Map.Entry<String, String> e : userdev.environment().entrySet()) {
             String value = e.getValue();
-            if (containsToken(value)) {
+            if (RunConfigTokens.containsToken(value)) {
                 task.environment(e.getKey(), new EnvVarCallable(
                         value, sourceRoots, assetsDir, nativesDir, versionMetadataFile, minecraftVersion));
             } else {
@@ -235,34 +307,25 @@ public final class RunConfigConfigurator implements Configurator {
             }
         }
 
-        // Program args.
         if (userdev.isPresent()) {
-            // Userdev is the source of truth — every arg comes from the
-            // runs.{type}.args list, with {token} placeholders resolved at
-            // task time. The legacy hand-rolled args are intentionally NOT
-            // applied: fml.startup.Client doesn't accept --gameDir /
-            // --username / --accessToken / --versionType, and its --version
-            // slot holds the loader version (already in userdev's args list)
-            // rather than the MC version.
             List<String> argTemplates = new ArrayList<>(userdev.args());
-            if (kind == RunKind.SERVER) {
+            if (kind == RunConfigSpec.Kind.SERVER) {
                 argTemplates.add("--nogui");
+            }
+            if (addDevLoginArg) {
+                argTemplates.add("--msa");
             }
             task.getArgumentProviders().add(new UserdevTokenArgsProvider(
                     argTemplates, versionMetadataFile, assetsDir, nativesDir,
                     sourceRoots, minecraftVersion));
         } else {
-            // Fallback: legacy Mojang-vanilla-launcher arg shape, plus the
-            // FML launch-target prefix when the active loader still uses
-            // BootstrapLauncher (Forge today; NeoForge once was). Fabric and
-            // Quilt's main class IS the launcher so launchTarget is null.
-            String launchTarget = (kind == RunKind.CLIENT
+            String launchTarget = (kind == RunConfigSpec.Kind.CLIENT
                     ? activeLoader.clientLaunchTarget()
                     : activeLoader.serverLaunchTarget());
             if (launchTarget != null) {
                 task.args("--launchTarget", launchTarget);
             }
-            if (kind == RunKind.CLIENT) {
+            if (kind == RunConfigSpec.Kind.CLIENT) {
                 task.args(
                         "--gameDir", runDir.getAbsolutePath(),
                         "--assetIndex", minecraftVersion,
@@ -271,14 +334,126 @@ public final class RunConfigConfigurator implements Configurator {
                         "--versionType", "release",
                         "--version", minecraftVersion);
                 task.getArgumentProviders().add(new AssetsDirArg(assetsDir.toPath()));
+                if (addDevLoginArg) {
+                    task.args("--msa");
+                }
             } else {
                 task.args("--nogui");
             }
         }
 
-        // run/ doesn't exist on a fresh checkout; create it before launch so
-        // the working-dir and downstream args resolve.
         task.doFirst("createRunDir", t -> ensureExists(runDir));
+    }
+
+    /**
+     * Build the {@link RunConfigSpec} for one logical run. Mirrors the
+     * argument set that {@link #configureRunTask} builds for the
+     * {@code JavaExec} task — IDE configs and the JavaExec must launch
+     * the same JVM.
+     */
+    private RunConfigSpec buildSpec(
+            Project project,
+            RunConfigSpec.Kind kind,
+            String taskName,
+            String displayName,
+            UserdevRunConfig userdev,
+            File runDir,
+            String minecraftVersion,
+            boolean addDevLoginArg) {
+        String mainClass = userdev.isPresent()
+                ? userdev.mainClass()
+                : (kind == RunConfigSpec.Kind.CLIENT ? activeLoader.clientMainClass() : activeLoader.serverMainClass());
+
+        List<String> jvmArgs = new ArrayList<>();
+        jvmArgs.add("-Xmx2G");
+        jvmArgs.add(activeLoader.developmentJvmArg());
+        // The natives path is a literal under {@code gradleUserHome};
+        // bake it into the IDE config rather than a token.
+        jvmArgs.add("-Djava.library.path=" + new File(project.getGradle().getGradleUserHomeDir(),
+                "caches/allay/game/natives/" + minecraftVersion + "/"
+                        + RuleEvaluator.OsInfo.current().name()).getAbsolutePath());
+
+        // userdev jvmArgs may carry tokens (rare in practice — NeoForge
+        // ships literal --enable-native-access etc.); pass them through
+        // the template channel so generateRunConfigs substitutes
+        // consistently.
+        List<String> jvmArgTemplates = new ArrayList<>(userdev.jvmArgs());
+
+        Map<String, String> systemProperties = new LinkedHashMap<>(userdev.systemProperties());
+
+        Map<String, String> envTemplates = new LinkedHashMap<>(userdev.environment());
+
+        List<String> programArgTemplates = new ArrayList<>();
+        if (userdev.isPresent()) {
+            programArgTemplates.addAll(userdev.args());
+            if (kind == RunConfigSpec.Kind.SERVER) {
+                programArgTemplates.add("--nogui");
+            }
+            if (addDevLoginArg) {
+                programArgTemplates.add("--msa");
+            }
+        } else {
+            String launchTarget = (kind == RunConfigSpec.Kind.CLIENT
+                    ? activeLoader.clientLaunchTarget()
+                    : activeLoader.serverLaunchTarget());
+            if (launchTarget != null) {
+                programArgTemplates.add("--launchTarget");
+                programArgTemplates.add(launchTarget);
+            }
+            if (kind == RunConfigSpec.Kind.CLIENT) {
+                programArgTemplates.add("--gameDir");
+                programArgTemplates.add(runDir.getAbsolutePath());
+                programArgTemplates.add("--assetIndex");
+                programArgTemplates.add(minecraftVersion);
+                programArgTemplates.add("--username");
+                programArgTemplates.add("Player");
+                programArgTemplates.add("--accessToken");
+                programArgTemplates.add("0");
+                programArgTemplates.add("--versionType");
+                programArgTemplates.add("release");
+                programArgTemplates.add("--version");
+                programArgTemplates.add(minecraftVersion);
+                programArgTemplates.add("--assetsDir");
+                programArgTemplates.add("{assets_root}");
+                if (addDevLoginArg) {
+                    programArgTemplates.add("--msa");
+                }
+            } else {
+                programArgTemplates.add("--nogui");
+            }
+        }
+
+        return new RunConfigSpec(
+                taskName,
+                displayName,
+                "Launches the Minecraft " + (kind == RunConfigSpec.Kind.CLIENT ? "client" : "server")
+                        + " (" + activeLoader.id() + " loader)"
+                        + (addDevLoginArg ? " using DevLogin (--msa)" : "") + ".",
+                kind,
+                mainClass,
+                runDir,
+                jvmArgs,
+                jvmArgTemplates,
+                systemProperties,
+                envTemplates,
+                programArgTemplates,
+                "runtimeClasspath",
+                ideaModuleName(project),
+                project.getName());
+    }
+
+    private static String ideaModuleName(Project project) {
+        // IntelliJ derives module names from the Gradle project path.
+        // Single-project builds get the rootProject name's `.main`
+        // submodule; subprojects get `{root}.{path...}.main`. The
+        // generated XML's <module name="..."/> matches IntelliJ's
+        // imported module name precisely.
+        if (project == project.getRootProject()) {
+            return project.getRootProject().getName() + ".main";
+        }
+        // Replace ':' with '.' and strip the leading colon.
+        String path = project.getPath().substring(1).replace(':', '.');
+        return project.getRootProject().getName() + "." + path + ".main";
     }
 
     /**
@@ -317,70 +492,9 @@ public final class RunConfigConfigurator implements Configurator {
         return runs.get();
     }
 
-    private static boolean containsToken(String s) {
-        return s != null && s.indexOf('{') >= 0 && s.indexOf('}') > s.indexOf('{');
-    }
-
     private static void ensureExists(File dir) {
         if (!dir.exists() && !dir.mkdirs()) {
             throw new RuntimeException("Could not create run directory: " + dir);
-        }
-    }
-
-    private static final Pattern TOKEN_PATTERN = Pattern.compile("\\{([a-zA-Z_][a-zA-Z0-9_]*)\\}");
-
-    /**
-     * Substitutes {@code {asset_index}} / {@code {assets_root}} /
-     * {@code {source_roots}} / {@code {natives}} / {@code {mc_version}}
-     * tokens in the supplied templates against build-time-resolved values.
-     * Reads the version metadata file at task-execution time to recover
-     * the asset index id (the asset index id ≠ the MC version in general).
-     */
-    private static String substituteTokens(
-            String template,
-            FileCollection sourceRoots,
-            File assetsDir,
-            File nativesDir,
-            File versionMetadataFile,
-            String minecraftVersion) {
-        if (template == null || template.indexOf('{') < 0) {
-            return template;
-        }
-        Matcher m = TOKEN_PATTERN.matcher(template);
-        StringBuilder out = new StringBuilder();
-        while (m.find()) {
-            String token = m.group(1);
-            String replacement = switch (token) {
-                case "asset_index" -> readAssetIndexId(versionMetadataFile);
-                case "assets_root" -> assetsDir.getAbsolutePath();
-                case "source_roots" -> sourceRoots.getFiles().stream()
-                        .map(File::getAbsolutePath)
-                        .collect(Collectors.joining(File.pathSeparator));
-                case "natives" -> nativesDir.getAbsolutePath();
-                case "mc_version" -> minecraftVersion;
-                default -> m.group(); // leave unknown tokens intact
-            };
-            m.appendReplacement(out, Matcher.quoteReplacement(replacement));
-        }
-        m.appendTail(out);
-        return out.toString();
-    }
-
-    private static String readAssetIndexId(File versionMetadataFile) {
-        try {
-            String json = Files.readString(versionMetadataFile.toPath());
-            VersionMetadata meta = new Gson().fromJson(json, VersionMetadata.class);
-            if (meta == null || meta.assetIndex() == null || meta.assetIndex().id() == null) {
-                throw new IOException("assetIndex.id missing in " + versionMetadataFile);
-            }
-            return meta.assetIndex().id();
-        } catch (IOException e) {
-            throw new RuntimeException(
-                    "Could not read assetIndex.id from version metadata at " + versionMetadataFile
-                            + " — has fetchVersionMetadata run? "
-                            + "(:runClient depends on fetchAssets which depends on fetchAssetIndex"
-                            + " which depends on fetchVersionMetadata; the file should exist by now.)",
-                    e);
         }
     }
 
@@ -457,7 +571,7 @@ public final class RunConfigConfigurator implements Configurator {
         public Iterable<String> asArguments() {
             List<String> resolved = new ArrayList<>(templates.size());
             for (String template : templates) {
-                resolved.add(substituteTokens(
+                resolved.add(RunConfigTokens.substitute(
                         template, sourceRoots, assetsDir, nativesDir,
                         versionMetadataFile, minecraftVersion));
             }
@@ -492,7 +606,7 @@ public final class RunConfigConfigurator implements Configurator {
 
         @Override
         public String call() {
-            return substituteTokens(template, sourceRoots, assetsDir, nativesDir,
+            return RunConfigTokens.substitute(template, sourceRoots, assetsDir, nativesDir,
                     versionMetadataFile, minecraftVersion);
         }
     }
