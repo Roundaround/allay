@@ -204,7 +204,7 @@ The configurators in the current implementation are:
 - **CompilationConfigurator** — sets group/version/archive name, configures Java
   compile options, registers required Maven repositories, and adds base + optional
   dependencies (game, loader, plugin API, JetBrains annotations, optional Fabric API,
-  optional ModMenu, optional DevLogin).
+  optional ModMenu).
 - **GameArtifactConfigurator** — registers Allay's Mojang artifact-resolution task
   graph (§5.15) and wires its outputs onto the `minecraft` configuration.
 - **RunConfigConfigurator** — registers Allay's run-configuration generation tasks
@@ -262,7 +262,6 @@ This split lets multi-subproject library layouts (e.g. one Allay subproject per 
 | `fabric_version` | *(unset)* | When set AND `loader=fabric|quilt`, fabric-api (Fabric API) is added as an `implementation` dependency. Ignored for `loader=neoforge|forge` (those loaders bundle their API surface into the loader artifact itself). |
 | `mod_menu_version` | *(unset)* | When set AND `loader=fabric|quilt`, ModMenu is added as a dependency. Ignored for `loader=neoforge|forge`. |
 | `mod_menu_compile_only` | `false` | When `true`, ModMenu is added as `compileOnly` instead of `implementation`. Only consulted when ModMenu itself is added (see above). |
-| `dev_login_version` | *(unset)* | When set AND `loader=fabric|quilt`, DevLogin is added as an `implementation` dependency and a parallel `clientWithDevLogin` run config is added. Ignored for other loaders. |
 | `init_loader_testing` | `false` | When `true`, the loader's JUnit harness is added as a test dependency, the `test` task is configured for JUnit Platform, and the test working dir is set to `run/`. Loader-specific harness: `net.fabricmc:fabric-loader-junit` for `loader=fabric`; for other loaders the equivalent is TBD when those loaders are wired against real consumers. |
 | `qsl_version` | *(unset)* | (Stretch — only relevant when `loader=quilt`.) When set, the Quilt Standard Library is added as an `implementation` dependency. |
 | `library_id` | *(unset)* | When set (e.g. `"me.roundaround:trove"`), the plugin treats this project as a *consumer* of the named bundled library: it creates a `{libId}Bundle` Gradle configuration at plugin-apply time (so the consumer's `dependencies { … }` block can declare module deps directly on it), threads the parsed identity through every place the bundling pipeline emits a name (relocation source, `BundleInfo` FQN, asset namespace, BOM coord), and applies the §5.4 transformation steps to the resolved files. Identity is in `gradle.properties` (not the DSL) because the `{libId}Bundle` configuration must exist before the build script's `dependencies { … }` block evaluates. The DSL block `library { … }` carries Allay-side options (`version`, `local`, `perLoader`); see §4.1. Unset = no library bundling. |
@@ -620,8 +619,6 @@ analogous concept):
   `+`, it's used as-is; otherwise the game version is appended.
 - ModMenu (when `mod_menu_version` is set; `loader=fabric|quilt` only; configuration
   depends on `mod_menu_compile_only`).
-- DevLogin on `implementation` (when `dev_login_version` is set; `loader=fabric|quilt`
-  only).
 - Quilt Standard Library on `implementation` (when `qsl_version` is set; `loader=quilt`
   only).
 
@@ -644,7 +641,7 @@ is rerouted onto `compileOnly` + `testCompileOnly` + `testRuntimeOnly` instead. 
 with `compileClasspath` so the same `compileOnly` deps are resolvable at task
 execution. The launcher coord, the Fabric-installer-listed libraries, the
 NeoForge/Forge userdev libraries, Fabric API, ModMenu (regardless of
-`mod_menu_compile_only`), DevLogin, and QSL all flow through this override.
+`mod_menu_compile_only`), and QSL all flow through this override.
 
 The loader JUnit harness stays on `testImplementation` in either mode — test scopes
 never reach the published POM, so no override is needed there.
@@ -1024,15 +1021,83 @@ in-development play sessions:
 All behavior is gated by per-property toggles (`initializeOptionsTxt`, `overwriteOptionsTxt`,
 `initializeEulaTxt`, plus per-value overrides for the four `options.txt` defaults).
 
-### 5.12. Developer Login Run Configuration
+### 5.12. Authenticated Dev Launches
 
-When a developer-login dependency is in use, Allay's run-configuration generator
-(§5.16) emits a sibling client run config named `clientWithDevLogin` alongside the
-standard `client` config. The sibling inherits everything from the standard config
-and adds the program argument that forces the Microsoft sign-in flow.
+Allay supports launching the dev game with a real Microsoft / Mojang account
+identity, on every loader, via a build-time OAuth flow. The result is that
+`runClient` keeps its placeholder identity (`--username Player --accessToken 0`)
+for friction-free first launches, while `runClientAuthenticated` substitutes the
+real cached identity at task-execution time. Both tasks are always registered
+regardless of loader — the auth path is loader-agnostic by construction.
 
-A re-implementation should expose the same conceptual "alternate run config that signs
-you in for real" feature.
+#### Account-management tasks
+
+- **`allayLogin`** — runs the OAuth 2.0 Device Authorization Grant flow
+  interactively from `stdout`. Prints a verification URI and 8-character user
+  code, then polls Microsoft's token endpoint every ~5 s until the user
+  completes sign-in or the device code expires (~15 min). On success: exchanges
+  the resulting MS access token via Xbox Live → XSTS → Mojang to get a
+  Minecraft session, then persists the credentials to
+  `{gradleUserHome}/caches/allay/auth/credentials.json` with owner-only file
+  permissions (0600 on POSIX, ACL trimmed to current user on Windows). Marked
+  `notCompatibleWithConfigurationCache` because it prompts the user.
+- **`allayLogout`** — deletes the cached credentials file. Subsequent
+  `runClientAuthenticated` invocations then fail with an actionable "re-run
+  `:allayLogin`" message.
+- **`allayWhoami`** — prints the cached identity (gamertag + UUID) and the two
+  token-expiry windows. No network access.
+
+#### `runClientAuthenticated`
+
+A sibling to the canonical `runClient`. Differences:
+
+- Drops the placeholder `--username Player --accessToken 0` from the program
+  args.
+- Attaches an `AuthenticatedRunArgsProvider` to `getArgumentProviders()`.
+- At task-execution time, the provider reads `credentials.json`, refreshes
+  the Microsoft access token if it's past expiry (using the cached refresh
+  token), re-does the XBL → XSTS → Mojang chain if needed, persists the
+  updated tokens, and emits `--username {name} --uuid {uuid}
+  --accessToken {mcToken} --userType msa`.
+- Fails loud with "run `:allayLogin` once" if no credentials are cached.
+
+#### IDE launch configs (§5.16)
+
+`runClientAuthenticated` is emitted to IDEs as a **Gradle-task wrapper**, not
+a direct JVM launch, so token refresh runs at task time rather than
+baked-in-at-config-time:
+
+- IntelliJ: `<configuration type="GradleRunConfiguration" factoryName="Gradle">`
+  with `taskNames` set to `:runClientAuthenticated`. Debugger attach works via
+  Gradle's daemon connector (`ExternalSystemDebugServerProcess=true`).
+- Eclipse Buildship:
+  `<launchConfiguration type="org.eclipse.buildship.core.launch.runconfiguration">`
+  with `tasks` set to `:runClientAuthenticated`.
+- VS Code: skipped (no first-class Gradle launch type in vanilla `launch.json`;
+  users invoke `:runClientAuthenticated` via the integrated terminal or the
+  vscode-gradle extension's task picker).
+
+#### Security posture
+
+- The Microsoft refresh token is the load-bearing long-lived secret (~90-day
+  TTL). File-perm tightening (0600 / ACL) matches Prism Launcher and Mojang's
+  official launcher fallback when keychain integration is unavailable.
+- OS keychain integration (Windows Credential Manager / macOS Keychain /
+  Linux libsecret) is intentionally out of scope for v1.
+- The OAuth `client_id` shipped in `MicrosoftAuthClient.DEFAULT_CLIENT_ID` is
+  a public Azure-registered app identifier — same approach Prism Launcher uses
+  — and is not a secret to protect. An empty default means the maintainer
+  hasn't registered the Azure app yet; `:allayLogin` fails loud with that
+  message until the constant is filled in.
+
+#### Predecessor
+
+This replaces a Fabric/Quilt-only runtime-mod approach (`com.ptsmods:devlogin`
++ a `clientWithDevLogin` sibling that added `--msa`) that the previous Allay
+revision shipped. Build-time auth wins because the launcher process is no
+longer involved — every loader's main class accepts the Mojang-style auth
+args, so the same flow works on Fabric, NeoForge, Forge, and Quilt without
+shipping a runtime mod.
 
 ### 5.13. Updating Source-Tree Injected Interfaces
 
@@ -1283,9 +1348,13 @@ artifacts (file format, paths, JVM args) precisely.
 
 For every consumer mod project, Allay generates by default:
 
-- **`client`** — launches the loader's client entry point in the dev world directory.
+- **`client`** — launches the loader's client entry point in the dev world directory
+  with placeholder identity (`--username Player --accessToken 0`).
 - **`server`** — launches the loader's server entry point in the dev world directory.
-- **`clientWithDevLogin`** — when `dev_login_version` is set (§5.12).
+- **`runClientAuthenticated`** — sibling to `client` that substitutes a real
+  Microsoft / Mojang identity from the cache populated by `:allayLogin`
+  (§5.12). Loader-agnostic. Emitted to IDEs as a Gradle-task wrapper rather
+  than a direct JVM launch so token refresh happens at task-execution time.
 - **One sibling per non-BASE variant** (`client-{variant}`, etc.) — when variants are
   configured. The variant config sets `activeVariant` so the right `Variant` enum
   value is in `Constants.ACTIVE_VARIANT` at runtime.
