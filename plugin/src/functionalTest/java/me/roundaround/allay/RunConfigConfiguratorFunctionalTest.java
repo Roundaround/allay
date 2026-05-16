@@ -32,6 +32,40 @@ class RunConfigConfiguratorFunctionalTest {
         String out = result.getOutput();
         assertTrue(out.contains("runClient"), "runClient task registered: " + out);
         assertTrue(out.contains("runServer"), "runServer task registered: " + out);
+        assertTrue(out.contains("runClientAuthenticated"),
+                "runClientAuthenticated sibling registered on every loader (AL-032): " + out);
+        assertTrue(out.contains("allayLogin") && out.contains("allayLogout")
+                        && out.contains("allayWhoami"),
+                "account-management tasks registered (AL-032): " + out);
+    }
+
+    @Test
+    void runClientAuthenticatedSwapsPlaceholderForAuthArgProvider() throws IOException {
+        writeBuild("""
+                tasks.register("printRunClientAuth") {
+                    val rc = tasks.named<JavaExec>("runClientAuthenticated")
+                    doLast {
+                        val task = rc.get()
+                        println("MAIN_CLASS: " + task.mainClass.get())
+                        println("PROGRAM_ARGS: " + task.args)
+                        val providers = task.argumentProviders.map { it::class.simpleName }
+                        println("PROVIDERS: " + providers)
+                    }
+                }
+                """);
+
+        String out = run("printRunClientAuth").getOutput();
+        assertTrue(out.contains("MAIN_CLASS: net.fabricmc.loader.impl.launch.knot.KnotClient"),
+                "auth sibling still uses the loader's main class: " + out);
+        // Placeholder identity must NOT be on the args list — the
+        // AuthenticatedRunArgsProvider supplies the real identity at
+        // task-execution time.
+        assertFalse(out.contains("--username, Player"),
+                "auth sibling must NOT carry placeholder Player identity: " + out);
+        assertFalse(out.contains("--accessToken, 0"),
+                "auth sibling must NOT carry placeholder access token: " + out);
+        assertTrue(out.contains("AuthenticatedRunArgsProvider"),
+                "AuthenticatedRunArgsProvider attached to the auth sibling: " + out);
     }
 
     @Test

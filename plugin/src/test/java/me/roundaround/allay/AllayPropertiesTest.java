@@ -54,7 +54,6 @@ class AllayPropertiesTest {
 
         assertFalse(props.fabricVersion.isPresent());
         assertFalse(props.modMenuVersion.isPresent());
-        assertFalse(props.devLoginVersion.isPresent());
         assertFalse(props.qslVersion.isPresent());
         assertFalse(props.jetbrainsAnnotations.isPresent());
         assertFalse(props.modrinthToken.isPresent());

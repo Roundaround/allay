@@ -109,33 +109,27 @@ class GenerateRunConfigsFunctionalTest {
     }
 
     @Test
-    void emitsClientWithDevLoginSiblingWhenDevLoginVersionSet() throws IOException {
+    void doesNotEmitAuthenticatedSpecIntoIdeConfigs() throws IOException {
+        // runClientAuthenticated is registered as a JavaExec task but is
+        // intentionally NOT emitted as an IDE Application config — the
+        // IDE wrapper that invokes `:runClientAuthenticated` via Gradle
+        // (so token refresh runs at task time) lands in a follow-on
+        // (AL-033). For now, only the canonical placeholder client +
+        // server configs ship to the IDE.
         new File(projectDir, ".idea").mkdirs();
-        primeStubs("0.16.0", "fabric", /*extraProps*/ "dev_login_version=1.0.0\n");
+        primeStubs("0.16.0", "fabric");
 
         run("generateRunConfigs");
 
-        File devLoginXml = new File(projectDir, ".idea/runConfigurations/clientWithDevLogin.xml");
-        assertTrue(devLoginXml.exists(), "clientWithDevLogin.xml emitted");
-        String contents = Files.readString(devLoginXml.toPath(), StandardCharsets.UTF_8);
-        assertTrue(contents.contains("--msa"),
-                "DevLogin sibling carries the --msa program arg: " + contents);
-        assertTrue(contents.contains("KnotClient"));
-    }
-
-    @Test
-    void doesNotEmitDevLoginSiblingForNeoForge() throws IOException {
-        new File(projectDir, ".idea").mkdirs();
-        primeStubs("21.0.0", "neoforge", "dev_login_version=1.0.0\n");
-
-        run("generateRunConfigs");
-
-        File devLoginXml = new File(projectDir, ".idea/runConfigurations/clientWithDevLogin.xml");
-        assertFalse(devLoginXml.exists(),
-                "DevLogin sibling skipped on NeoForge (not fabric-compatible)");
-        // But the canonical client config IS emitted.
-        File clientXml = new File(projectDir, ".idea/runConfigurations/client.xml");
-        assertTrue(clientXml.exists());
+        File runConfigsDir = new File(projectDir, ".idea/runConfigurations");
+        assertTrue(new File(runConfigsDir, "client.xml").exists(),
+                "canonical client.xml still emitted");
+        assertTrue(new File(runConfigsDir, "server.xml").exists(),
+                "canonical server.xml still emitted");
+        assertFalse(new File(runConfigsDir, "runClientAuthenticated.xml").exists(),
+                "runClientAuthenticated.xml not yet emitted (AL-033 pending)");
+        assertFalse(new File(runConfigsDir, "clientWithDevLogin.xml").exists(),
+                "DevLogin sibling retired in favor of :runClientAuthenticated (AL-032)");
     }
 
     @Test

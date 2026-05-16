@@ -1,12 +1,17 @@
 package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
+import me.roundaround.allay.auth.AllayLoginTask;
+import me.roundaround.allay.auth.AllayLogoutTask;
+import me.roundaround.allay.auth.AllayWhoamiTask;
+import me.roundaround.allay.auth.AuthenticatedRunArgsProvider;
+import me.roundaround.allay.auth.CredentialsStore;
+import me.roundaround.allay.auth.MicrosoftAuthClient;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.RuleEvaluator;
 import me.roundaround.allay.properties.LoaderUserdevRunsValueSource;
 import me.roundaround.allay.runs.GenerateRunConfigsTask;
-import me.roundaround.allay.runs.IdeRunConfigWriter;
 import me.roundaround.allay.runs.LoaderProfile;
 import me.roundaround.allay.runs.RunConfigSpec;
 import me.roundaround.allay.runs.RunConfigTokens;
@@ -36,44 +41,42 @@ import java.util.concurrent.Callable;
 
 /**
  * Registers the canonical {@code runClient} / {@code runServer} +
- * (when {@code dev_login_version} is set on a Fabric/Quilt loader)
- * {@code clientWithDevLogin} {@link JavaExec} tasks, plus the
- * {@link GenerateRunConfigsTask generateRunConfigs} task that emits
- * IntelliJ / Eclipse / VS Code run-config files for every registered
- * run (SPEC §5.16, §5.12).
+ * authenticated {@code runClientAuthenticated} {@link JavaExec} tasks
+ * for the configured loader, plus the {@link GenerateRunConfigsTask
+ * generateRunConfigs} task that emits IDE run-config files and the
+ * three account-management tasks ({@code allayLogin} /
+ * {@code allayLogout} / {@code allayWhoami}) under SPEC §5.12 / §5.16.
  *
- * <p>Both task families are driven from the same list of
- * {@link RunConfigSpec} instances built once at apply time. The IDE
- * writers materialize {@code {token}} placeholders at
- * {@code generateRunConfigs}'s own task-execution time; the
- * {@link JavaExec} tasks substitute at their task-execution time via
- * {@link UserdevTokenArgsProvider} + {@link EnvVarCallable} so the
- * configuration cache stores only unresolved templates either way.
+ * <p>The placeholder {@code runClient} keeps the Mojang-style fallback
+ * args ({@code --username Player --accessToken 0}) so a fresh checkout
+ * launches without any auth ceremony. {@code runClientAuthenticated}
+ * is the loader-agnostic build-time-auth sibling: it consumes the
+ * cached credentials at
+ * {@code {gradleUserHome}/caches/allay/auth/credentials.json}, refreshes
+ * the Microsoft / Mojang token chain at task-execution time via
+ * {@link AuthenticatedRunArgsProvider}, and substitutes the real
+ * identity into the launch args. Sign in once per machine with
+ * {@code :allayLogin}; every Allay project on the box then shares the
+ * login. This replaces the retired DevLogin path which only worked on
+ * Fabric / Quilt because it relied on a runtime mod intercepting the
+ * launcher process.
  *
- * <p>For Fabric and Quilt, the layout is the simple "main class is the
- * launcher" form — {@link LoaderProfile#clientMainClass()} drives
- * {@code mainClass}, the legacy hand-rolled program-args set
- * ({@code --gameDir}, {@code --assetIndex}, {@code --version}, …) goes on
- * the args list, and the dev marker flows through a JVM arg.
+ * <p>For Fabric and Quilt, the launch layout is the simple "main class
+ * is the launcher" form — {@link LoaderProfile#clientMainClass()}
+ * drives {@code mainClass}, the legacy hand-rolled program-args set
+ * ({@code --gameDir}, {@code --assetIndex}, …) goes on the args list,
+ * and the dev marker flows through a JVM arg.
  *
  * <p>For NeoForge and Forge, the userdev artifact's {@code config.json}
  * carries a {@code runs.{client,server}} block with the loader's actual
- * startup contract: main class, JVM args (e.g.
- * {@code --enable-native-access=ALL-UNNAMED}, {@code --add-opens}…),
- * system properties ({@code java.net.preferIPv6Addresses}), templated
- * program args ({@code --assetIndex {asset_index}}), and an environment-
- * variable map ({@code MOD_CLASSES = {source_roots}}). The block is
- * surfaced via {@link LoaderUserdevRunsValueSource}; when it parses
- * cleanly, every one of those fields wins over the
- * {@link LoaderProfile} fallback. When it doesn't (functional tests
- * without a real userdev JAR, network-offline builds), the
- * {@link LoaderProfile} defaults still produce a valid task wiring —
- * just one that won't actually launch a real game without the userdev
- * args.
+ * startup contract: main class, JVM args, system properties, templated
+ * program args, env-var map. The block is surfaced via
+ * {@link LoaderUserdevRunsValueSource}; when it parses cleanly, every
+ * one of those fields wins over the {@link LoaderProfile} fallback.
  *
- * <p>Per-variant siblings (`client-{variant}`, `server-{variant}`) are
- * intentionally not emitted: the variants feature is being retired in
- * favor of a multi-subproject + build-services layout
+ * <p>Per-variant siblings (`client-{variant}`, etc.) are intentionally
+ * not emitted: the variants feature is being retired in favor of a
+ * multi-subproject + build-services layout
  * (MANUAL_ISSUES_AND_TASKS.md). Once that lands, per-variant runs are
  * just the loader-subproject's own {@code runClient}.
  */
@@ -99,6 +102,10 @@ public final class RunConfigConfigurator implements Configurator {
         File nativesDir = paths.nativesDir(version, currentOs).toFile();
         File assetsDir = cacheRoot.resolve("assets").toFile();
         File versionMetadataFile = paths.versionMetadata(version).toFile();
+
+        Path authDir = CredentialsStore.defaultAuthDir(
+                project.getGradle().getGradleUserHomeDir().toPath());
+        Path credentialsFile = new CredentialsStore(authDir).credentialsFile();
 
         TaskProvider<Task> assembleTask = project.getTasks().named("assemble");
         // fetchAssets / extractNatives are hoisted to the root project (see
@@ -132,43 +139,54 @@ public final class RunConfigConfigurator implements Configurator {
         Provider<Map<String, UserdevRunConfig>> runsProvider =
                 project.provider(() -> resolveUserdevRuns(project));
 
-        // Build the spec list once — it's shared between the JavaExec
-        // tasks below and generateRunConfigs.
+        // Build the spec list once — drives generateRunConfigs's IDE
+        // emission. The authenticated sibling is NOT in this list — its
+        // IDE config is a Gradle-task wrapper handled separately (see
+        // task #20 in the workspace TASKS.md / AL-033).
         Provider<List<RunConfigSpec>> specsProvider = project.provider(() -> {
             Map<String, UserdevRunConfig> userdev = runsProvider.get();
             UserdevRunConfig client = userdev.getOrDefault("client", UserdevRunConfig.empty());
             UserdevRunConfig server = userdev.getOrDefault("server", UserdevRunConfig.empty());
 
-            List<RunConfigSpec> specs = new ArrayList<>(3);
+            List<RunConfigSpec> specs = new ArrayList<>(2);
             specs.add(buildSpec(project, RunConfigSpec.Kind.CLIENT, "runClient",
-                    "client", client, runDir, version, /*addDevLoginArg*/ false));
+                    "client", client, runDir, version));
             specs.add(buildSpec(project, RunConfigSpec.Kind.SERVER, "runServer",
-                    "server", server, runDir, version, false));
-            if (shouldRegisterDevLogin()) {
-                // Inherit the client config; --msa is the DevLogin flag that forces
-                // the Microsoft sign-in flow (matches roundalib-gradle's predecessor).
-                specs.add(buildSpec(project, RunConfigSpec.Kind.CLIENT, "clientWithDevLogin",
-                        "clientWithDevLogin", client, runDir, version, /*addDevLoginArg*/ true));
-            }
+                    "server", server, runDir, version));
             return specs;
         });
 
         registerJavaExecTask(project, "runClient", RunConfigSpec.Kind.CLIENT,
                 runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
                 sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
-                /*addDevLoginArg*/ false);
+                /*authenticated*/ false, credentialsFile);
 
         registerJavaExecTask(project, "runServer", RunConfigSpec.Kind.SERVER,
                 runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
                 sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
-                false);
+                /*authenticated*/ false, credentialsFile);
 
-        if (shouldRegisterDevLogin()) {
-            registerJavaExecTask(project, "clientWithDevLogin", RunConfigSpec.Kind.CLIENT,
-                    runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
-                    sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
-                    /*addDevLoginArg*/ true);
-        }
+        // Loader-agnostic authenticated sibling. Always registered — no
+        // per-loader gate. Fails at task-execution time with an actionable
+        // "run :allayLogin" message if the user invokes it without
+        // credentials cached.
+        registerJavaExecTask(project, "runClientAuthenticated", RunConfigSpec.Kind.CLIENT,
+                runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
+                sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
+                /*authenticated*/ true, credentialsFile);
+
+        // Account-management tasks. Stateless w.r.t. the project; they
+        // operate on the global credentials cache. Registered on every
+        // Allay-applied project so any of them is invocable via
+        // `:allayLogin` regardless of which subproject is current.
+        project.getTasks().register("allayLogin", AllayLoginTask.class, task -> {
+            task.getAuthDir().set(authDir.toString());
+            task.getClientId().set(MicrosoftAuthClient.DEFAULT_CLIENT_ID);
+        });
+        project.getTasks().register("allayLogout", AllayLogoutTask.class, task ->
+                task.getAuthDir().set(authDir.toString()));
+        project.getTasks().register("allayWhoami", AllayWhoamiTask.class, task ->
+                task.getAuthDir().set(authDir.toString()));
 
         project.getTasks().register("generateRunConfigs", GenerateRunConfigsTask.class, task -> {
             task.setGroup("Allay");
@@ -200,11 +218,6 @@ public final class RunConfigConfigurator implements Configurator {
         });
     }
 
-    private boolean shouldRegisterDevLogin() {
-        return properties.devLoginVersion.isPresent()
-                && activeLoader.fabricCompatibleAddons();
-    }
-
     private void registerJavaExecTask(
             Project project,
             String taskName,
@@ -219,13 +232,15 @@ public final class RunConfigConfigurator implements Configurator {
             TaskProvider<Task> assembleTask,
             TaskProvider<Task> fetchAssetsTask,
             TaskProvider<Task> extractNativesTask,
-            boolean addDevLoginArg) {
+            boolean authenticated,
+            Path credentialsFile) {
         project.getTasks().register(taskName, JavaExec.class, task -> {
             UserdevRunConfig userdev = runsProvider.get().getOrDefault(
                     kind == RunConfigSpec.Kind.CLIENT ? "client" : "server",
                     UserdevRunConfig.empty());
             configureRunTask(task, kind, userdev, runDir, nativesDir, assetsDir,
-                    versionMetadataFile, sourceRoots, minecraftVersion, addDevLoginArg);
+                    versionMetadataFile, sourceRoots, minecraftVersion,
+                    authenticated, credentialsFile);
             task.dependsOn(assembleTask, fetchAssetsTask, extractNativesTask);
             task.classpath(
                     project.getExtensions().getByType(JavaPluginExtension.class)
@@ -273,9 +288,12 @@ public final class RunConfigConfigurator implements Configurator {
             File versionMetadataFile,
             FileCollection sourceRoots,
             String minecraftVersion,
-            boolean addDevLoginArg) {
+            boolean authenticated,
+            Path credentialsFile) {
         task.setGroup("Allay");
-        String descriptionSuffix = addDevLoginArg ? " using DevLogin (--msa)" : "";
+        String descriptionSuffix = authenticated
+                ? " using the cached Microsoft account (run :allayLogin once)"
+                : "";
         task.setDescription("Launches the Minecraft "
                 + (kind == RunConfigSpec.Kind.CLIENT ? "client" : "server")
                 + " (" + activeLoader.id() + " loader)" + descriptionSuffix + ".");
@@ -308,16 +326,21 @@ public final class RunConfigConfigurator implements Configurator {
         }
 
         if (userdev.isPresent()) {
+            // NeoForge / Forge: userdev's args list is the source of truth.
+            // The authenticated path APPENDS the four auth args at the end
+            // so they override whatever placeholder identity (if any) the
+            // userdev list set earlier; CLI parsing in MC's main classes
+            // takes the last-specified value for repeated flags.
             List<String> argTemplates = new ArrayList<>(userdev.args());
             if (kind == RunConfigSpec.Kind.SERVER) {
                 argTemplates.add("--nogui");
             }
-            if (addDevLoginArg) {
-                argTemplates.add("--msa");
-            }
             task.getArgumentProviders().add(new UserdevTokenArgsProvider(
                     argTemplates, versionMetadataFile, assetsDir, nativesDir,
                     sourceRoots, minecraftVersion));
+            if (authenticated && kind == RunConfigSpec.Kind.CLIENT) {
+                task.getArgumentProviders().add(new AuthenticatedRunArgsProvider(credentialsFile));
+            }
         } else {
             String launchTarget = (kind == RunConfigSpec.Kind.CLIENT
                     ? activeLoader.clientLaunchTarget()
@@ -329,13 +352,21 @@ public final class RunConfigConfigurator implements Configurator {
                 task.args(
                         "--gameDir", runDir.getAbsolutePath(),
                         "--assetIndex", minecraftVersion,
-                        "--username", "Player",
-                        "--accessToken", "0",
                         "--versionType", "release",
                         "--version", minecraftVersion);
                 task.getArgumentProviders().add(new AssetsDirArg(assetsDir.toPath()));
-                if (addDevLoginArg) {
-                    task.args("--msa");
+                if (authenticated) {
+                    // AuthenticatedRunArgsProvider emits --username + --uuid
+                    // + --accessToken + --userType msa, refreshing the token
+                    // chain at task-execution time.
+                    task.getArgumentProviders().add(new AuthenticatedRunArgsProvider(credentialsFile));
+                } else {
+                    // Placeholder identity for the no-credentials path —
+                    // game launches in "offline mode" (skins blank, realms
+                    // unavailable, etc.) but the menu screens load.
+                    task.args(
+                            "--username", "Player",
+                            "--accessToken", "0");
                 }
             } else {
                 task.args("--nogui");
@@ -348,8 +379,10 @@ public final class RunConfigConfigurator implements Configurator {
     /**
      * Build the {@link RunConfigSpec} for one logical run. Mirrors the
      * argument set that {@link #configureRunTask} builds for the
-     * {@code JavaExec} task — IDE configs and the JavaExec must launch
-     * the same JVM.
+     * non-authenticated JavaExec task — IDE configs and the JavaExec
+     * must launch the same JVM. Authenticated specs are NOT built here;
+     * they're emitted into the IDE as Gradle-task wrappers, not direct
+     * Application configs (a follow-up handles that surface).
      */
     private RunConfigSpec buildSpec(
             Project project,
@@ -358,8 +391,7 @@ public final class RunConfigConfigurator implements Configurator {
             String displayName,
             UserdevRunConfig userdev,
             File runDir,
-            String minecraftVersion,
-            boolean addDevLoginArg) {
+            String minecraftVersion) {
         String mainClass = userdev.isPresent()
                 ? userdev.mainClass()
                 : (kind == RunConfigSpec.Kind.CLIENT ? activeLoader.clientMainClass() : activeLoader.serverMainClass());
@@ -389,9 +421,6 @@ public final class RunConfigConfigurator implements Configurator {
             if (kind == RunConfigSpec.Kind.SERVER) {
                 programArgTemplates.add("--nogui");
             }
-            if (addDevLoginArg) {
-                programArgTemplates.add("--msa");
-            }
         } else {
             String launchTarget = (kind == RunConfigSpec.Kind.CLIENT
                     ? activeLoader.clientLaunchTarget()
@@ -415,9 +444,6 @@ public final class RunConfigConfigurator implements Configurator {
                 programArgTemplates.add(minecraftVersion);
                 programArgTemplates.add("--assetsDir");
                 programArgTemplates.add("{assets_root}");
-                if (addDevLoginArg) {
-                    programArgTemplates.add("--msa");
-                }
             } else {
                 programArgTemplates.add("--nogui");
             }
@@ -427,8 +453,7 @@ public final class RunConfigConfigurator implements Configurator {
                 taskName,
                 displayName,
                 "Launches the Minecraft " + (kind == RunConfigSpec.Kind.CLIENT ? "client" : "server")
-                        + " (" + activeLoader.id() + " loader)"
-                        + (addDevLoginArg ? " using DevLogin (--msa)" : "") + ".",
+                        + " (" + activeLoader.id() + " loader).",
                 kind,
                 mainClass,
                 runDir,

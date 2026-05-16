@@ -103,10 +103,6 @@ public final class Constants {
         return "com.terraformersmc:modmenu:" + version;
     }
 
-    public static String devLoginCoordinates(String version) {
-        return "com.ptsmods:devlogin:" + version;
-    }
-
     public static String fabricLoaderJUnitCoordinates(String version) {
         return "net.fabricmc:fabric-loader-junit:" + version;
     }

@@ -63,7 +63,6 @@ class CompilationConfiguratorFunctionalTest {
         writeGradleProperties("""
                 fabric_version=0.100.0
                 mod_menu_version=11.0.0
-                dev_login_version=1.0.0
                 init_loader_testing=true
                 """);
 
@@ -73,7 +72,11 @@ class CompilationConfiguratorFunctionalTest {
         assertTrue(implementation.contains("net.fabricmc.fabric-api:fabric-api:0.100.0+26.1"),
                 "fabric-api gets +mc-version appended when fabric_version doesn't already contain +: " + implementation);
         assertTrue(implementation.contains("com.terraformersmc:modmenu:11.0.0"));
-        assertTrue(implementation.contains("com.ptsmods:devlogin:1.0.0"));
+        // DevLogin retired in favor of build-time auth (AL-032 / SPEC §5.12);
+        // the on-classpath runtime mod is no longer wired.
+        assertFalse(implementation.contains("com.ptsmods:devlogin"),
+                "DevLogin runtime mod was retired in favor of :allayLogin + "
+                        + ":runClientAuthenticated; should NOT appear on any classpath.");
         assertTrue(testImplementation.contains("net.fabricmc:fabric-loader-junit:0.16.0"));
     }
 
@@ -158,7 +161,6 @@ class CompilationConfiguratorFunctionalTest {
                 loader=neoforge
                 fabric_version=0.100.0
                 mod_menu_version=11.0.0
-                dev_login_version=1.0.0
                 """);
 
         String implementation = depsOf("implementation");
@@ -170,8 +172,9 @@ class CompilationConfiguratorFunctionalTest {
                 "fabric-api ignored when loader=neoforge: " + implementation);
         assertFalse(implementation.contains("com.terraformersmc:modmenu"),
                 "modmenu ignored when loader=neoforge: " + implementation);
+        // DevLogin retired in AL-032 — no longer wired on any loader.
         assertFalse(implementation.contains("com.ptsmods:devlogin"),
-                "devlogin ignored when loader=neoforge: " + implementation);
+                "DevLogin runtime mod is gone (build-time auth replaces it): " + implementation);
     }
 
     @Test
@@ -416,7 +419,7 @@ class CompilationConfiguratorFunctionalTest {
     @Test
     void libraryModeRoutesAddonsToCompileOnlyAndTestScopes() throws IOException {
         // Same reroute applies to every loader-conditional main-scope dep:
-        // Fabric API, ModMenu, DevLogin. The test-framework dep stays on
+        // Fabric API + ModMenu. The test-framework dep stays on
         // testImplementation (test scopes never reach the published POM, so
         // no override is needed there).
         writeBuild("""
@@ -427,7 +430,6 @@ class CompilationConfiguratorFunctionalTest {
         writeGradleProperties("""
                 fabric_version=0.100.0
                 mod_menu_version=11.0.0
-                dev_login_version=1.0.0
                 init_loader_testing=true
                 """);
 
@@ -440,20 +442,14 @@ class CompilationConfiguratorFunctionalTest {
                 "Library mode: fabric-api on compileOnly: " + compileOnly);
         assertTrue(compileOnly.contains("com.terraformersmc:modmenu:11.0.0"),
                 "Library mode: modmenu on compileOnly: " + compileOnly);
-        assertTrue(compileOnly.contains("com.ptsmods:devlogin:1.0.0"),
-                "Library mode: devlogin on compileOnly: " + compileOnly);
         assertTrue(testRuntimeOnly.contains("net.fabricmc.fabric-api:fabric-api:0.100.0+26.1"),
                 "Library mode: fabric-api on testRuntimeOnly: " + testRuntimeOnly);
         assertTrue(testRuntimeOnly.contains("com.terraformersmc:modmenu:11.0.0"),
                 "Library mode: modmenu on testRuntimeOnly: " + testRuntimeOnly);
-        assertTrue(testRuntimeOnly.contains("com.ptsmods:devlogin:1.0.0"),
-                "Library mode: devlogin on testRuntimeOnly: " + testRuntimeOnly);
         assertFalse(implementation.contains("net.fabricmc.fabric-api"),
                 "Library mode: fabric-api NOT on implementation: " + implementation);
         assertFalse(implementation.contains("com.terraformersmc:modmenu"),
                 "Library mode: modmenu NOT on implementation: " + implementation);
-        assertFalse(implementation.contains("com.ptsmods:devlogin"),
-                "Library mode: devlogin NOT on implementation: " + implementation);
         assertTrue(testImplementation.contains("net.fabricmc:fabric-loader-junit:0.16.0"),
                 "Library mode: test framework stays on testImplementation: " + testImplementation);
     }
@@ -529,7 +525,6 @@ class CompilationConfiguratorFunctionalTest {
         writeGradleProperties("""
                 fabric_version=0.100.0
                 mod_menu_version=11.0.0
-                dev_login_version=1.0.0
                 init_loader_testing=true
                 selfHostedMavenUser=ci-stub
                 selfHostedMavenPass=ci-stub
@@ -548,7 +543,7 @@ class CompilationConfiguratorFunctionalTest {
         assertFalse(pom.contains("<artifactId>modmenu</artifactId>"),
                 "POM excludes ModMenu: " + pom);
         assertFalse(pom.contains("<artifactId>devlogin</artifactId>"),
-                "POM excludes DevLogin: " + pom);
+                "POM excludes DevLogin (which is no longer wired at all post-AL-032): " + pom);
         assertFalse(pom.contains("<artifactId>sponge-mixin</artifactId>"),
                 "POM excludes sponge-mixin: " + pom);
     }

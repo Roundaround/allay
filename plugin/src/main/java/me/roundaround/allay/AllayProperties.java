@@ -60,7 +60,6 @@ public final class AllayProperties {
     public final Provider<String> fabricVersion;
     public final Provider<String> modMenuVersion;
     public final Provider<Boolean> modMenuCompileOnly;
-    public final Provider<String> devLoginVersion;
     public final Provider<Boolean> initLoaderTesting;
     public final Provider<String> qslVersion;
     public final Provider<String> libraryId;
@@ -93,7 +92,6 @@ public final class AllayProperties {
         this.fabricVersion = property("fabric_version");
         this.modMenuVersion = property("mod_menu_version");
         this.modMenuCompileOnly = property("mod_menu_compile_only").map(Boolean::parseBoolean).orElse(false);
-        this.devLoginVersion = property("dev_login_version");
         this.initLoaderTesting = property("init_loader_testing").map(Boolean::parseBoolean).orElse(false);
         this.qslVersion = property("qsl_version");
         this.libraryId = property("library_id");

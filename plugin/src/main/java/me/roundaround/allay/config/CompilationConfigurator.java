@@ -466,11 +466,10 @@ public final class CompilationConfigurator implements Configurator {
             }
         }
 
-        // DevLogin — Fabric/Quilt only.
-        if (properties.devLoginVersion.isPresent() && activeLoader.fabricCompatibleAddons()) {
-            addLibraryAwareMainScopeDep(dependencies, extension,
-                    Constants.devLoginCoordinates(properties.devLoginVersion.get()));
-        }
+        // DevLogin was a Fabric/Quilt-only runtime mod that intercepted the
+        // launcher's auth handshake; superseded by Allay's build-time auth
+        // path (:allayLogin + :runClientAuthenticated, SPEC §5.12) which
+        // works on every loader without shipping a runtime mod.
 
         // QSL is a Quilt-only optional add-on. Stretch goal — the artifact coordinate
         // is a placeholder until verified against a real Quilt consumer.
