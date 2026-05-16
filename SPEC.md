@@ -408,12 +408,12 @@ allay {
 
 The following do NOT inherit and must still be re-declared on each loader subproject that needs them:
 
-- `constants { put(…) }` — `ConstantsExtension` uses a plain `LinkedHashMap`, not a managed `MapProperty`.
-- `annotations { entrypoints/mixins/injectedInterfaces { setEnabled(…) } }` — `AnnotationsExtension` uses plain `boolean` toggles.
-- `modrinth.dependencies` / `curseforge.dependencies` — the dependency sets are non-managed `LinkedHashSet`.
+- `constants { put(…) }` — `ConstantsExtension` uses a plain `LinkedHashMap`. The planned redesign (workspace `TASKS.md` **AL-035**) is not "make it managed and inherit" but a different shape: the umbrella declares constants once, `generateConstants` runs on the umbrella, and the output goes to a shared common source dir that every loader subproject's main source set picks up via the same `common/`-merge it already uses for hand-written shared code.
+- `annotations { entrypoints/mixins/injectedInterfaces { setEnabled(…) } }` — `AnnotationsExtension` uses plain `boolean` toggles. Refactor to managed `Property<Boolean>` + `inheritFrom` is tracked as workspace `TASKS.md` **AL-036**; once landed, the toggle propagates from umbrella to every loader the same way the four already-inheriting sub-extensions do.
+- `modrinth.dependencies` / `curseforge.dependencies` — the dependency sets are non-managed `LinkedHashSet`. Promotion path piggybacks on AL-036's managed-type refactor (additive convention semantics so umbrella + per-loader contributions merge naturally).
 - `configureForLibrary()` — intentionally per-project (this project IS the library), not a shared knob.
 
-Promoting `ConstantsExtension` + `AnnotationsExtension` + the platform dependency containers to managed types so they inherit too is the planned next phase.
+The `library { … }` block (`version`, `perLoader`) inherits via the standard managed-Property route, BUT its long-term existence is itself under review: workspace `TASKS.md` **AL-002** (the `troveBundle` → generic `libBundle` rename) carries an open sub-question on whether to retire the `library { … }` DSL block entirely in favor of expressing both knobs directly through vanilla Gradle `dependencies { libBundle(platform("…:lib-bom:…")) }` declarations. Decide during the AL-002 design pass.
 
 **Override semantics.** A loader subproject's local `someProperty.set(…)` always beats the inherited convention — standard Gradle `Property` semantics. The umbrella's value is a *default*, not a binding override.
 
