@@ -45,10 +45,6 @@ class AllayDslFunctionalTest {
                         put("BAR", "hello")
                     }
 
-                    variants {
-                        create("ALPHA", "BETA")
-                    }
-
                     annotations {
                         entrypoints { setEnabled(false) }
                         mixins { setEnabled(true) }

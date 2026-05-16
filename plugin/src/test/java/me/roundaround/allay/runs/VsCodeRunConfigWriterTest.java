@@ -32,7 +32,7 @@ class VsCodeRunConfigWriterTest {
                 new File("/some/run"),
                 List.of("-Xmx2G"),
                 List.of(),
-                Map.of("activeVariant", "BASE"),
+                Map.of("customProp", "BASE"),
                 Map.of(),
                 List.of("--gameDir", "/some/run"),
                 "runtimeClasspath",
@@ -80,11 +80,11 @@ class VsCodeRunConfigWriterTest {
                 entry.get(IdeRunConfigWriter.JSON_MARKER_FIELD).getAsString(),
                 "managed marker present");
 
-        // VM args carry both spec.jvmArgs (-Xmx2G) and the activeVariant
-        // system property serialized as -DactiveVariant=BASE.
+        // VM args carry both spec.jvmArgs (-Xmx2G) and the customProp
+        // system property serialized as -DcustomProp=BASE.
         String vmArgs = entry.get("vmArgs").getAsString();
         assertTrue(vmArgs.contains("-Xmx2G"));
-        assertTrue(vmArgs.contains("-DactiveVariant=BASE"));
+        assertTrue(vmArgs.contains("-DcustomProp=BASE"));
 
         JsonObject env = entry.getAsJsonObject("env");
         assertNotNull(env);

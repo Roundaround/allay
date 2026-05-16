@@ -17,7 +17,6 @@ public abstract class AllayExtension {
 
     private final LibraryExtension library;
     private final ConstantsExtension constants;
-    private final VariantsExtension variants;
     private final AnnotationsExtension annotations;
     private final ModrinthExtension modrinth;
     private final CurseForgeExtension curseforge;
@@ -29,7 +28,6 @@ public abstract class AllayExtension {
     public AllayExtension(ObjectFactory objects) {
         this.library = objects.newInstance(LibraryExtension.class);
         this.constants = objects.newInstance(ConstantsExtension.class);
-        this.variants = objects.newInstance(VariantsExtension.class);
         this.annotations = objects.newInstance(AnnotationsExtension.class);
         this.modrinth = objects.newInstance(ModrinthExtension.class);
         this.curseforge = objects.newInstance(CurseForgeExtension.class);
@@ -59,10 +57,6 @@ public abstract class AllayExtension {
         return constants;
     }
 
-    public VariantsExtension getVariants() {
-        return variants;
-    }
-
     public AnnotationsExtension getAnnotations() {
         return annotations;
     }
@@ -85,10 +79,6 @@ public abstract class AllayExtension {
 
     public void constants(Action<? super ConstantsExtension> action) {
         action.execute(constants);
-    }
-
-    public void variants(Action<? super VariantsExtension> action) {
-        action.execute(variants);
     }
 
     public void annotations(Action<? super AnnotationsExtension> action) {

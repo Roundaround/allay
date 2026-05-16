@@ -68,7 +68,6 @@ public final class AllayProperties {
     public final Provider<Boolean> allayPluginSnapshot;
     public final Provider<String> selfHostedMavenUser;
     public final Provider<String> selfHostedMavenPass;
-    public final Provider<String> activeVariant;
     public final Provider<String> modrinthToken;
     public final Provider<String> curseforgeToken;
 
@@ -100,7 +99,6 @@ public final class AllayProperties {
         this.allayPluginSnapshot = property("allay_plugin_snapshot").map(Boolean::parseBoolean).orElse(false);
         this.selfHostedMavenUser = property("selfHostedMavenUser");
         this.selfHostedMavenPass = property("selfHostedMavenPass");
-        this.activeVariant = property("activeVariant").orElse("");
         this.modrinthToken = property("modrinth_token");
         this.curseforgeToken = property("curseforge_token");
     }

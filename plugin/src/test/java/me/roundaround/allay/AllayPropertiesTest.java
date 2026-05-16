@@ -50,7 +50,6 @@ class AllayPropertiesTest {
         assertEquals(false, props.initLoaderTesting.get());
         assertEquals(true, props.allayPluginMavenLocal.get());
         assertEquals(false, props.allayPluginSnapshot.get());
-        assertEquals("", props.activeVariant.get());
 
         assertFalse(props.fabricVersion.isPresent());
         assertFalse(props.modMenuVersion.isPresent());
