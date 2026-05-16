@@ -353,6 +353,72 @@ dependencies {
 }
 ```
 
+### 4.0. Umbrella project inheritance (AL-001 DSL hoist)
+
+For multi-loader consumer mods, the umbrella project's `build.gradle.kts` can declare a single `allay { … }` block whose values flow into every loader subproject's extension via `Property.convention(parentProvider)`. Each loader subproject's plugin-apply walks `project.getParent()`, looks up the parent's `AllayExtension`, and invokes `child.inheritFrom(parent)` — wiring each managed `Property` to default to the parent's value. The umbrella becomes the single source of truth for keys that are identical across loaders; per-loader build files only carry genuine overrides.
+
+```kotlin
+// examplemod/build.gradle.kts  (the umbrella)
+plugins {
+  id("me.roundaround.allay")
+}
+
+allay {
+  library {
+    version = "5.0.0"            // inherited by fabric/, neoforge/, forge/
+    perLoader = true
+  }
+  modrinth {
+    projectId = "examplemod"     // inherited
+  }
+  release {
+    versionType = "beta"         // inherited
+    descriptionFile = file("README.md")
+    sourcesJar = true
+  }
+}
+
+// examplemod/fabric/build.gradle.kts  (a loader subproject)
+plugins {
+  id("me.roundaround.allay")
+}
+
+allay {
+  modrinth {
+    // projectId inherits "examplemod". Only the per-loader dependency
+    // set is declared here — Fabric needs fabric-api, NeoForge doesn't.
+    dependencies {
+      required("fabric-api")
+      optional("modmenu")
+    }
+  }
+}
+```
+
+**Umbrella-mode detection.** A project applies Allay in *umbrella mode* when (a) `loader_version` is unset AND (b) it has at least one Gradle subproject. In umbrella mode the plugin registers the `allay { … }` extension and the `bootstrapLoaderSubprojects` task, then short-circuits — it skips the compile/run/publish configurator chain and skips required-property validation (the umbrella legitimately has no loader, so `loader_version` is absent by design). Both halves of the detection are load-bearing: "no `loader_version`" alone would mismatch a single-project consumer with an empty `gradle.properties`; "has subprojects" alone would falsely trigger on a multi-project layout where the root is also a publishable loader build. Both halves together pin the umbrella shape.
+
+**What inherits, what doesn't.** Only managed-type fields (`Property<T>`, `ListProperty<T>`, `RegularFileProperty`) participate. The current set:
+
+| Sub-extension | Managed Properties (inherit) |
+|---|---|
+| `library` | `version`, `perLoader` |
+| `modrinth` | `projectId` |
+| `curseforge` | `projectId` |
+| `release` | `descriptionFile`, `changelogFile`, `versionType`, `gameVersions`, `loaders`, `sourcesJar` |
+
+The following do NOT inherit and must still be re-declared on each loader subproject that needs them:
+
+- `constants { put(…) }` — `ConstantsExtension` uses a plain `LinkedHashMap`, not a managed `MapProperty`.
+- `annotations { entrypoints/mixins/injectedInterfaces { setEnabled(…) } }` — `AnnotationsExtension` uses plain `boolean` toggles.
+- `modrinth.dependencies` / `curseforge.dependencies` — the dependency sets are non-managed `LinkedHashSet`.
+- `configureForLibrary()` — intentionally per-project (this project IS the library), not a shared knob.
+
+Promoting `ConstantsExtension` + `AnnotationsExtension` + the platform dependency containers to managed types so they inherit too is the planned next phase.
+
+**Override semantics.** A loader subproject's local `someProperty.set(…)` always beats the inherited convention — standard Gradle `Property` semantics. The umbrella's value is a *default*, not a binding override.
+
+**Lazy evaluation.** Convention inheritance captures the parent's `Provider`, not the eagerly-resolved value. If the umbrella's `allay { … }` block evaluates *after* a subproject's plugin applies (e.g. through `subprojects { … }`-driven ordering), the convention still resolves correctly because Gradle queries the `Provider` lazily at access time.
+
 ### 4.1. `library`
 
 Allay-side knobs for the bundled-library pipeline. Activation is gated on the
