@@ -30,10 +30,10 @@ import java.util.Map;
 
 /**
  * Workflow 1 (initial upload) for Modrinth (SPEC §5.14). Uploads the
- * primary JAR + per-variant JARs + optional sources JAR with version
- * metadata pulled from the {@code release} DSL block, then caches the
- * returned version ID at {@code {projectCache}/release/published-versions.json}
- * so the workflow 2 + 3 tasks can reference the published artifact.
+ * primary JAR + optional sources JAR with version metadata pulled from
+ * the {@code release} DSL block, then caches the returned version ID at
+ * {@code {projectCache}/release/published-versions.json} so the workflow
+ * 2 + 3 tasks can reference the published artifact.
  *
  * <p>Skip rules per SPEC: {@code projectId} unset → silent skip;
  * {@code projectId} set but {@code modrinth_token} unset → fail with a
@@ -97,11 +97,6 @@ public abstract class PublishToModrinthTask extends DefaultTask {
     @PathSensitive(PathSensitivity.NONE)
     public abstract RegularFileProperty getPrimaryJar();
 
-    /** Per-variant attachments (binary JARs) — in declaration order. */
-    @InputFiles
-    @PathSensitive(PathSensitivity.NONE)
-    public abstract ConfigurableFileCollection getVariantJars();
-
     /** Optional sources JAR (gated by {@code release.sourcesJar}). */
     @InputFiles
     @PathSensitive(PathSensitivity.NONE)
@@ -151,11 +146,6 @@ public abstract class PublishToModrinthTask extends DefaultTask {
         List<ReleaseMetadata.Attachment> attachments = new ArrayList<>();
         attachments.add(new ReleaseMetadata.Attachment(
                 getPrimaryJar().get().getAsFile().toPath(), "primary"));
-        for (java.io.File variantJar : getVariantJars()) {
-            attachments.add(new ReleaseMetadata.Attachment(
-                    variantJar.toPath(),
-                    deriveVariantLabel(variantJar.getName())));
-        }
         for (java.io.File sourcesFile : getSourcesJar()) {
             attachments.add(new ReleaseMetadata.Attachment(
                     sourcesFile.toPath(), "sources"));
@@ -186,18 +176,5 @@ public abstract class PublishToModrinthTask extends DefaultTask {
         for (String id : bucketed.getOrDefault(bucket, List.of())) {
             out.add(new ModrinthDependency(id, bucket));
         }
-    }
-
-    /**
-     * Heuristic: pull the variant suffix out of a filename like
-     * {@code testmod-0.1.0+26.1-ALPHA.jar} → {@code "ALPHA"}. The label is
-     * only used for log output; getting it wrong doesn't break the upload.
-     */
-    private static String deriveVariantLabel(String filename) {
-        String stripped = filename.endsWith(".jar")
-                ? filename.substring(0, filename.length() - 4)
-                : filename;
-        int lastDash = stripped.lastIndexOf('-');
-        return lastDash < 0 ? stripped : "variant=" + stripped.substring(lastDash + 1);
     }
 }

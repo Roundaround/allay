@@ -86,15 +86,15 @@ class CurseForgeClientTest {
         registerUploadFile(nextId);
 
         Path primary = tempDir.resolve("primary.jar");
-        Path variant = tempDir.resolve("variant-ALPHA.jar");
+        Path sources = tempDir.resolve("primary-sources.jar");
         Files.writeString(primary, "primary");
-        Files.writeString(variant, "variant");
+        Files.writeString(sources, "sources");
 
         ReleaseMetadata metadata = new ReleaseMetadata(
                 "Test", "0.1.0+26.1", List.of("26.1"), List.of("fabric"), "release", "",
                 List.of(
                         new ReleaseMetadata.Attachment(primary, "primary"),
-                        new ReleaseMetadata.Attachment(variant, "variant=ALPHA")));
+                        new ReleaseMetadata.Attachment(sources, "sources")));
 
         String fileId = client().uploadVersion(67890, metadata, List.of(9990), List.of());
         assertEquals("11111", fileId);
@@ -110,7 +110,7 @@ class CurseForgeClientTest {
                 "Child file omits gameVersions (CF rejects them on parented uploads): " + childReq.body);
         assertTrue(childReq.body.contains("\"parentFileID\":11111"),
                 "Child references the primary's ID via parentFileID: " + childReq.body);
-        assertTrue(childReq.body.contains("\"displayName\":\"Test (variant=ALPHA)\""),
+        assertTrue(childReq.body.contains("\"displayName\":\"Test (sources)\""),
                 "Child's displayName appends the attachment label per SPEC §5.14: " + childReq.body);
     }
 

@@ -8,14 +8,12 @@ import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.dsl.ModrinthExtension;
 import me.roundaround.allay.dsl.PlatformDependencies;
 import me.roundaround.allay.dsl.ReleaseExtension;
-import me.roundaround.allay.dsl.VariantsExtension;
 import me.roundaround.allay.publish.ReleaseMetadata;
 import me.roundaround.allay.publish.UpdateCompatibilityTask;
 import me.roundaround.allay.publish.UpdateDescriptionTask;
 import me.roundaround.allay.publish.curseforge.PublishToCurseForgeTask;
 import me.roundaround.allay.publish.modrinth.PublishToModrinthTask;
 import me.roundaround.allay.runs.LoaderProfile;
-import me.roundaround.allay.variants.VariantJarsTask;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.file.Directory;
@@ -27,10 +25,8 @@ import org.gradle.api.tasks.bundling.Jar;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Mod-hosting publishing wiring (SPEC §5.14). Owned by this configurator:
@@ -52,9 +48,8 @@ import java.util.Set;
  * but the credential is missing).
  *
  * <p>Primary-artifact selection mirrors {@link PublishingConfigurator}:
- * the shaded JAR when bundling, otherwise the standard {@code jar}.
- * Per-variant attachments come from {@code variantJars}; the optional
- * sources JAR is gated by {@code release.sourcesJar}.
+ * the shaded JAR when bundling, otherwise the standard {@code jar}. The
+ * optional sources JAR is gated by {@code release.sourcesJar}.
  */
 public final class ModHostingPublishingConfigurator implements Configurator {
 
@@ -178,7 +173,6 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         ModrinthExtension modrinth = extension.getModrinth();
         CurseForgeExtension curseforge = extension.getCurseforge();
         ReleaseExtension release = extension.getRelease();
-        VariantsExtension variants = extension.getVariants();
         LibraryExtension library = extension.getLibrary();
 
         boolean useShadow = !extension.isConfiguredForLibrary()
@@ -189,14 +183,8 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                 : project.getTasks().named("jar", Jar.class)
                         .flatMap(Jar::getArchiveFile);
 
-        // Variant + sources attachments — derived from VariantJarsTask outputs and the
-        // sourcesJar task. variantJars only emits non-BASE variants; the BASE attachment
-        // IS the primary jar above.
-        List<File> variantBinaries = new ArrayList<>();
+        // Optional sources attachment — gated by release.sourcesJar.
         List<File> sourcesJars = new ArrayList<>();
-        if (variants.hasUserVariants()) {
-            collectVariantBinaries(project, variants, variantBinaries);
-        }
         if (Boolean.TRUE.equals(release.getSourcesJar().getOrElse(false))) {
             File sjar = project.getTasks().named("sourcesJar", Jar.class)
                     .flatMap(Jar::getArchiveFile).get().getAsFile();
@@ -219,11 +207,10 @@ public final class ModHostingPublishingConfigurator implements Configurator {
             task.getVersionType().set(defaultVersionType);
             task.getChangelog().set(changelog);
             task.getPrimaryJar().set(primaryJar);
-            task.getVariantJars().setFrom(variantBinaries);
             task.getSourcesJar().setFrom(sourcesJars);
             task.getDependencies().set(toBucketMap(modrinth.getDependencies(), Object::toString));
-            if (variants.hasUserVariants() || !sourcesJars.isEmpty()) {
-                task.dependsOn("variantJars", "sourcesJar");
+            if (!sourcesJars.isEmpty()) {
+                task.dependsOn("sourcesJar");
             }
         });
 
@@ -234,14 +221,13 @@ public final class ModHostingPublishingConfigurator implements Configurator {
             task.getVersionType().set(defaultVersionType);
             task.getChangelog().set(changelog);
             task.getPrimaryJar().set(primaryJar);
-            task.getVariantJars().setFrom(variantBinaries);
             task.getSourcesJar().setFrom(sourcesJars);
             // CurseForgeDependencies stores Integer project IDs; the relations API takes
             // slugs. Stringify the IDs for now — consumers pass numeric slugs as strings
             // until a slug-aware DSL extension lands.
             task.getDependencies().set(toBucketMap(curseforge.getDependencies(), Object::toString));
-            if (variants.hasUserVariants() || !sourcesJars.isEmpty()) {
-                task.dependsOn("variantJars", "sourcesJar");
+            if (!sourcesJars.isEmpty()) {
+                task.dependsOn("sourcesJar");
             }
         });
 
@@ -267,22 +253,6 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                 }
             }
         });
-    }
-
-    private static void collectVariantBinaries(
-            Project project, VariantsExtension variants, List<File> outBinaries) {
-        TaskProvider<Jar> jarTask = project.getTasks().named("jar", Jar.class);
-        TaskProvider<VariantJarsTask> variantJarsTask =
-                project.getTasks().named("variantJars", VariantJarsTask.class);
-
-        File baseJar = jarTask.get().getArchiveFile().get().getAsFile();
-        String binaryBase = baseJar.getName().endsWith(".jar")
-                ? baseJar.getName().substring(0, baseJar.getName().length() - 4)
-                : baseJar.getName();
-        File outputDir = variantJarsTask.get().getOutputDirectory().get().getAsFile();
-        for (String variant : variants.getNames()) {
-            outBinaries.add(new File(outputDir, binaryBase + "-" + variant + ".jar"));
-        }
     }
 
     /**

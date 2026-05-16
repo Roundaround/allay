@@ -10,8 +10,8 @@ import java.util.List;
  * platform clients can serialize it however they need.
  *
  * @param displayName        Composed as {@code "{modName} {fullVersion}"} for the
- *                           primary file. Variant attachments append
- *                           {@code " ({variant})"}.
+ *                           primary file. Additional attachments append
+ *                           {@code " ({label})"}.
  * @param versionNumber      The {@code {fullVersion}} string.
  * @param gameVersions       From {@code release.gameVersions} (default
  *                           {@code [minecraftVersion]}).
@@ -22,7 +22,7 @@ import java.util.List;
  *                           Markdown preserved.
  * @param attachments        Files to upload. The first is the primary (becomes the
  *                           "main" version artifact); subsequent ones are additional
- *                           files (variant JARs, optional sources JAR).
+ *                           files (optional sources JAR).
  */
 public record ReleaseMetadata(
         String displayName,
@@ -37,7 +37,7 @@ public record ReleaseMetadata(
     /**
      * One file the upload task wants attached to the version. {@code label}
      * is just a human-readable tag for log output (e.g. {@code "primary"},
-     * {@code "variant=ALPHA"}, {@code "sources"}).
+     * {@code "sources"}).
      */
     public record Attachment(Path file, String label) {
     }

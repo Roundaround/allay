@@ -5,19 +5,12 @@ import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.Constants;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.LibraryExtension;
-import me.roundaround.allay.dsl.VariantsExtension;
 import me.roundaround.allay.publishing.OpenLocalMavenRepoTask;
-import me.roundaround.allay.tasks.GenerateModuleMetadataAdapter;
-import me.roundaround.allay.variants.VariantJarsTask;
 import org.gradle.api.Project;
-import org.gradle.api.artifacts.repositories.MavenArtifactRepository;
 import org.gradle.api.artifacts.repositories.PasswordCredentials;
 import org.gradle.api.publish.PublishingExtension;
 import org.gradle.api.publish.maven.MavenPublication;
 import org.gradle.api.tasks.TaskProvider;
-import org.gradle.api.tasks.bundling.Jar;
-
-import java.io.File;
 
 /**
  * Maven publishing wiring (SPEC §5.8 + §6's task table). Owned by this
@@ -36,20 +29,11 @@ import java.io.File;
  *       software component for non-bundling consumers and library-mode
  *       projects, the {@code shadowJar} task for consumers that bundle a
  *       library (per SPEC §5.8).</li>
- *   <li>Per-variant additional artifacts (binary + sources from
- *       {@link VariantJarsTask}) attached to the publication with
- *       classifiers {@code {variant}} / {@code {variant}-sources} (SPEC
- *       §5.8 + §5.10).</li>
  *   <li>{@code publishLocal} and {@code publishRelease} convenience
  *       aliases for the standard maven-publish task names that the
  *       publication generates (SPEC §6).</li>
  *   <li>{@link OpenLocalMavenRepoTask} ({@code openMavenLocalRepo}).</li>
  * </ul>
- *
- * <p>This configurator also wires the variant JARs into Gradle's
- * {@code GenerateModuleMetadata} task so the generated module-metadata
- * file picks up the variant artifacts (closes the only Phase 10 line
- * item that was previously deferred).
  */
 public final class PublishingConfigurator implements Configurator {
 
@@ -107,9 +91,8 @@ public final class PublishingConfigurator implements Configurator {
         // (./gradlew publishLocal vs ./gradlew publishMavenPublicationToMavenLocal).
         registerPublishAliases(project);
 
-        // Primary-artifact wiring + per-variant attachments + GenerateModuleMetadata
-        // wiring. All three depend on DSL state (library opt-in, variants list)
-        // that's only finalized in afterEvaluate.
+        // Primary-artifact wiring depends on DSL state (library opt-in) that's
+        // only finalized in afterEvaluate.
         project.afterEvaluate(p -> wireArtifacts(p, publishing));
     }
 
@@ -138,7 +121,6 @@ public final class PublishingConfigurator implements Configurator {
     private void wireArtifacts(Project project, PublishingExtension publishing) {
         AllayExtension extension = project.getExtensions().getByType(AllayExtension.class);
         LibraryExtension library = extension.getLibrary();
-        VariantsExtension variants = extension.getVariants();
 
         boolean useShadow = !extension.isConfiguredForLibrary()
                 && library.isActive(properties.libraryId.getOrNull());
@@ -158,56 +140,7 @@ public final class PublishingConfigurator implements Configurator {
                 // (carries the jar + sources jar + a POM with runtime deps).
                 publication.from(project.getComponents().getByName("java"));
             }
-
-            // Per-variant attachments (SPEC §5.10 / §5.8). variantJars produces
-            // {base}-{variant}.jar and {base}-{variant}-sources.jar under
-            // {buildDir}/variants/. The classifier on the published artifact is
-            // the variant name for binaries, {variant}-sources for sources.
-            if (variants.hasUserVariants()) {
-                attachVariantArtifacts(project, publication, variants);
-            }
         });
-    }
-
-    private static void attachVariantArtifacts(
-            Project project, MavenPublication publication, VariantsExtension variants) {
-        TaskProvider<Jar> jarTask = project.getTasks().named("jar", Jar.class);
-        TaskProvider<Jar> sourcesJarTask = project.getTasks().named("sourcesJar", Jar.class);
-        TaskProvider<VariantJarsTask> variantJarsTask =
-                project.getTasks().named("variantJars", VariantJarsTask.class);
-
-        // Compute the base file names from the jar/sourcesJar task outputs. These
-        // are the same names VariantJarsTask uses internally (it strips ".jar" and
-        // "-sources.jar" off the input filenames), so the file paths line up.
-        File baseJar = jarTask.get().getArchiveFile().get().getAsFile();
-        File baseSourcesJar = sourcesJarTask.get().getArchiveFile().get().getAsFile();
-        String binaryBase = stripSuffix(baseJar.getName(), ".jar");
-        String sourcesBase = stripSuffix(baseSourcesJar.getName(), "-sources.jar");
-        File outputDir = variantJarsTask.get().getOutputDirectory().get().getAsFile();
-
-        for (String variant : variants.getNames()) {
-            File binary = new File(outputDir, binaryBase + "-" + variant + ".jar");
-            File sources = new File(outputDir, sourcesBase + "-" + variant + "-sources.jar");
-            publication.artifact(binary, art -> {
-                art.setClassifier(variant);
-                art.builtBy(variantJarsTask);
-            });
-            publication.artifact(sources, art -> {
-                art.setClassifier(variant + "-sources");
-                art.builtBy(variantJarsTask);
-            });
-        }
-
-        // GenerateModuleMetadata is the Gradle task that writes the .module file
-        // recording every published artifact's coordinates. Without this dep,
-        // the module file can be generated before variantJars finishes and miss
-        // the variant artifacts entirely. Closes the only Phase 10 line item
-        // that was previously deferred.
-        GenerateModuleMetadataAdapter.dependsOnVariantJars(project, variantJarsTask);
-    }
-
-    private static String stripSuffix(String s, String suffix) {
-        return s.endsWith(suffix) ? s.substring(0, s.length() - suffix.length()) : s;
     }
 
     private static String capitalize(String s) {

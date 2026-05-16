@@ -42,8 +42,7 @@ import java.util.Set;
  *       slugs are warned and dropped — wrong slugs would still produce
  *       a valid upload, just with fewer attached versions.</li>
  *   <li><strong>{@code parentFileID}</strong> for additional files
- *       (variant JARs, sources) — the client handles the upload
- *       sequencing.</li>
+ *       (sources) — the client handles the upload sequencing.</li>
  *   <li><strong>Slug-based dependency relations</strong> (CF's one
  *       slug-accepting field). The DSL takes Integer project IDs, but
  *       the relations API needs slugs; the configurator passes
@@ -91,10 +90,6 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
     @InputFile
     @PathSensitive(PathSensitivity.NONE)
     public abstract RegularFileProperty getPrimaryJar();
-
-    @InputFiles
-    @PathSensitive(PathSensitivity.NONE)
-    public abstract ConfigurableFileCollection getVariantJars();
 
     @InputFiles
     @PathSensitive(PathSensitivity.NONE)
@@ -154,11 +149,6 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
         List<ReleaseMetadata.Attachment> attachments = new ArrayList<>();
         attachments.add(new ReleaseMetadata.Attachment(
                 getPrimaryJar().get().getAsFile().toPath(), "primary"));
-        for (java.io.File variantJar : getVariantJars()) {
-            attachments.add(new ReleaseMetadata.Attachment(
-                    variantJar.toPath(),
-                    deriveVariantLabel(variantJar.getName())));
-        }
         for (java.io.File sourcesFile : getSourcesJar()) {
             attachments.add(new ReleaseMetadata.Attachment(
                     sourcesFile.toPath(), "sources"));
@@ -194,13 +184,5 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
         for (String slug : bucketed.getOrDefault(bucket, List.of())) {
             out.add(new CurseForgeRelation(slug, cfRelationType));
         }
-    }
-
-    private static String deriveVariantLabel(String filename) {
-        String stripped = filename.endsWith(".jar")
-                ? filename.substring(0, filename.length() - 4)
-                : filename;
-        int lastDash = stripped.lastIndexOf('-');
-        return lastDash < 0 ? stripped : "variant=" + stripped.substring(lastDash + 1);
     }
 }

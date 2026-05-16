@@ -54,9 +54,9 @@ public final class CurseForgeClient {
     private final String baseUrl;
     private final String token;
     private final HttpClient http;
-    // disableHtmlEscaping so values like "Test (variant=ALPHA)" don't get
-    // their `=` escaped as `=` — CF's API doesn't need HTML escaping
-    // and the escaping makes log output and round-trip equality awkward.
+    // disableHtmlEscaping keeps user-facing strings (changelog markdown,
+    // mod name) intact in the JSON payload — CF's API doesn't need HTML
+    // escaping and the escaping makes log output / round-trip equality awkward.
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 
     public CurseForgeClient(String baseUrl, String token) {

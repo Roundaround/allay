@@ -89,17 +89,14 @@ class ModrinthClientTest {
         register("/version", 200, "{\"id\":\"v1\"}", req -> true);
 
         Path primary = tempDir.resolve("primary.jar");
-        Path variant = tempDir.resolve("variant-ALPHA.jar");
         Path sources = tempDir.resolve("primary-sources.jar");
         Files.writeString(primary, "primary");
-        Files.writeString(variant, "variant");
         Files.writeString(sources, "sources");
 
         ReleaseMetadata metadata = new ReleaseMetadata(
                 "Test", "1.0+26.1", List.of("26.1"), List.of("fabric"), "release", "",
                 List.of(
                         new ReleaseMetadata.Attachment(primary, "primary"),
-                        new ReleaseMetadata.Attachment(variant, "variant=ALPHA"),
                         new ReleaseMetadata.Attachment(sources, "sources")));
 
         client().createVersion("testmod", metadata, List.of());
@@ -107,7 +104,7 @@ class ModrinthClientTest {
         String body = lastRequest.get().body;
         assertTrue(body.contains("\"primary_file\":\"primary.jar\""),
                 "First attachment is primary: " + body);
-        assertTrue(body.contains("\"file_parts\":[\"primary.jar\",\"variant-ALPHA.jar\",\"primary-sources.jar\"]"),
+        assertTrue(body.contains("\"file_parts\":[\"primary.jar\",\"primary-sources.jar\"]"),
                 "All attachments listed in declaration order");
     }
 

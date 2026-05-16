@@ -62,8 +62,8 @@ public final class ModrinthClient {
      * are additional files. All attachments must have unique filenames —
      * Modrinth uses the filename as the multipart field name, and a
      * collision would silently lose one part. {@link ReleaseMetadata} is
-     * built so this invariant naturally holds (variant suffixes ensure
-     * uniqueness).
+     * built so this invariant naturally holds (the {@code -sources} suffix
+     * keeps the sources JAR distinct from the primary).
      *
      * @param projectIdOrSlug Modrinth project slug or Base62 ID.
      * @param dependencies    Entries to populate the {@code dependencies}
@@ -89,8 +89,7 @@ public final class ModrinthClient {
             if (!seen.add(name)) {
                 throw new IllegalArgumentException(
                         "Duplicate Modrinth attachment filename '" + name
-                                + "' — multipart parts must have unique names. "
-                                + "Variant naming should already prevent this.");
+                                + "' — multipart parts must have unique names.");
             }
             fileParts.add(name);
         }

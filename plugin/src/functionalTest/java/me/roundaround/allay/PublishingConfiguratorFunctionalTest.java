@@ -17,9 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * SPEC §5.8 — Maven publishing wiring. The actual publish workflow is
  * Gradle's, so we test the wiring contract: the publication is registered
  * with the right coordinates, the remote repo is registered with
- * password creds, the convenience aliases exist, the openMavenLocalRepo
- * task is always present (independent of creds), and per-variant
- * artifacts get attached when variants are declared.
+ * password creds, the convenience aliases exist, and the
+ * openMavenLocalRepo task is always present (independent of creds).
  *
  * <p>An end-to-end {@code publishToMavenLocal} smoke is left out of CI
  * because it would tie the test to the network-bound game-artifact
@@ -122,94 +121,6 @@ class PublishingConfiguratorFunctionalTest {
                 "Remote repo registered with name RoundaroundMaven: " + out);
         assertTrue(out.contains("https://maven.rnda.dev/releases/"),
                 "Remote URL points at the Roundaround Maven: " + out);
-    }
-
-    @Test
-    void variantArtifactsAttachedWithCorrectClassifiers() throws IOException {
-        // When variants are declared, the publication should carry one
-        // additional binary + sources artifact per non-BASE variant with the
-        // variant name as the classifier.
-        writeBuild("""
-                allay {
-                    variants {
-                        create("ALPHA", "BETA")
-                    }
-                }
-                tasks.register("printArtifacts") {
-                    val pub = publishing.publications.named<org.gradle.api.publish.maven.MavenPublication>("maven")
-                    doLast {
-                        val artifacts = pub.get().artifacts
-                        artifacts.forEach { a ->
-                            println("ARTIFACT: " + a.file.name + " classifier=" + a.classifier)
-                        }
-                    }
-                }
-                """);
-        writeGradleProperties("""
-                selfHostedMavenUser=testuser
-                selfHostedMavenPass=testpass
-                """);
-
-        String out = run("printArtifacts").getOutput();
-        // Two variants × 2 (binary + sources) = 4 extra artifacts. Plus
-        // whatever the java component contributes (jar + sources).
-        assertTrue(out.contains("classifier=ALPHA"),
-                "ALPHA binary artifact attached with variant classifier: " + out);
-        assertTrue(out.contains("classifier=ALPHA-sources"),
-                "ALPHA sources artifact attached with -sources suffix: " + out);
-        assertTrue(out.contains("classifier=BETA"),
-                "BETA binary artifact attached: " + out);
-        assertTrue(out.contains("classifier=BETA-sources"),
-                "BETA sources artifact attached: " + out);
-    }
-
-    @Test
-    void noVariantsDeclaredMeansNoExtraArtifacts() throws IOException {
-        writeBuild("""
-                tasks.register("printArtifacts") {
-                    val pub = publishing.publications.named<org.gradle.api.publish.maven.MavenPublication>("maven")
-                    doLast {
-                        val artifacts = pub.get().artifacts
-                        artifacts.forEach { a ->
-                            println("ARTIFACT: " + a.file.name + " classifier=" + (a.classifier ?: "<empty>"))
-                        }
-                    }
-                }
-                """);
-        writeGradleProperties("""
-                selfHostedMavenUser=testuser
-                selfHostedMavenPass=testpass
-                """);
-
-        String out = run("printArtifacts").getOutput();
-        // BASE-only consumer: no variant classifiers should appear.
-        assertFalse(out.contains("classifier=ALPHA"));
-        assertFalse(out.contains("classifier=BETA"));
-    }
-
-    @Test
-    void generateModuleMetadataDependsOnVariantJarsWhenVariantsDeclared() throws IOException {
-        writeBuild("""
-                allay {
-                    variants {
-                        create("ALPHA")
-                    }
-                }
-                tasks.register("printGmm") {
-                    val gmm = tasks.named("generateMetadataFileForMavenPublication")
-                    val deps = gmm.get().taskDependencies.getDependencies(gmm.get()).map { it.name }.sorted()
-                    doLast { println("GMM_DEPS: " + deps) }
-                }
-                """);
-        writeGradleProperties("""
-                selfHostedMavenUser=testuser
-                selfHostedMavenPass=testpass
-                """);
-
-        String out = run("printGmm").getOutput();
-        assertTrue(out.contains("variantJars"),
-                "GenerateModuleMetadata depends on variantJars so the .module file "
-                        + "lists variant artifacts: " + out);
     }
 
     private BuildResult run(String... args) {
