@@ -2,7 +2,6 @@ package me.roundaround.allay.config;
 
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar;
 import me.roundaround.allay.AllayProperties;
-import me.roundaround.allay.Constants;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.publishing.OpenLocalMavenRepoTask;
@@ -23,15 +22,20 @@ import org.gradle.api.tasks.TaskProvider;
  *       Maven credentials are present (gating already enforced in
  *       {@link CorePluginsConfigurator}, which only applies
  *       {@code maven-publish} in that case).</li>
- *   <li>The {@code RoundaroundMaven} remote repository with
- *       {@link PasswordCredentials} pulled from the same gradle.properties keys.</li>
+ *   <li>An optional self-hosted remote Maven repository, configured via the
+ *       {@code selfHostedMavenName} / {@code selfHostedMavenUrl} properties
+ *       (SPEC §3.2). Registered only when {@code selfHostedMavenUrl} is set —
+ *       the plugin does not ship with a single-tenant default URL. Carries
+ *       {@link PasswordCredentials} pulled from the
+ *       {@code selfHostedMavenUser} / {@code selfHostedMavenPass} properties.</li>
  *   <li>{@code afterEvaluate} primary-artifact wiring: {@code java}
  *       software component for non-bundling consumers and library-mode
  *       projects, the {@code shadowJar} task for consumers that bundle a
  *       library (per SPEC §5.8).</li>
- *   <li>{@code publishLocal} and {@code publishRelease} convenience
- *       aliases for the standard maven-publish task names that the
- *       publication generates (SPEC §6).</li>
+ *   <li>{@code publishLocal} (always when creds present) and
+ *       {@code publishRelease} (only when the self-hosted Maven is also
+ *       configured) convenience aliases for the standard maven-publish task
+ *       names that the publication generates (SPEC §6).</li>
  *   <li>{@link OpenLocalMavenRepoTask} ({@code openMavenLocalRepo}).</li>
  * </ul>
  */
@@ -76,19 +80,24 @@ public final class PublishingConfigurator implements Configurator {
                     publication.setVersion(properties.fullVersion().get());
                 });
 
-        publishing.getRepositories().maven(repo -> {
-            repo.setName(Constants.Repositories.ROUNDAROUND_NAME);
-            repo.setUrl(Constants.Repositories.ROUNDAROUND_URL);
-            repo.credentials(PasswordCredentials.class, creds -> {
-                creds.setUsername(properties.selfHostedMavenUser.get());
-                creds.setPassword(properties.selfHostedMavenPass.get());
+        if (properties.hasSelfHostedMaven()) {
+            String repoName = properties.selfHostedMavenName.get();
+            String repoUrl = properties.selfHostedMavenUrl.get();
+            publishing.getRepositories().maven(repo -> {
+                repo.setName(repoName);
+                repo.setUrl(repoUrl);
+                repo.credentials(PasswordCredentials.class, creds -> {
+                    creds.setUsername(properties.selfHostedMavenUser.get());
+                    creds.setPassword(properties.selfHostedMavenPass.get());
+                });
             });
-        });
+        }
 
         // publishLocal / publishRelease aliases. The maven-publish plugin generates
         // the underlying task names from the publication name and repo name —
         // expose simple aliases so consumer build commands stay readable
         // (./gradlew publishLocal vs ./gradlew publishMavenPublicationToMavenLocal).
+        // publishRelease is gated on the self-hosted Maven being configured.
         registerPublishAliases(project);
 
         // Primary-artifact wiring depends on DSL state (library opt-in) that's
@@ -96,26 +105,29 @@ public final class PublishingConfigurator implements Configurator {
         project.afterEvaluate(p -> wireArtifacts(p, publishing));
     }
 
-    private static void registerPublishAliases(Project project) {
+    private void registerPublishAliases(Project project) {
         // The generated task names follow the maven-publish convention:
         //   publish{PublicationName}PublicationTo{RepoName}Repository
         // Using project.tasks.named to pick them up lazily so we don't realize
         // them at config time.
         String localTaskName = "publish" + capitalize(PUBLICATION_NAME)
                 + "PublicationToMavenLocal";
-        String remoteTaskName = "publish" + capitalize(PUBLICATION_NAME)
-                + "PublicationTo" + Constants.Repositories.ROUNDAROUND_NAME + "Repository";
 
         project.getTasks().register("publishLocal", task -> {
             task.setGroup("Allay");
             task.setDescription("Convenience alias for " + localTaskName + ".");
             task.dependsOn(localTaskName);
         });
-        project.getTasks().register("publishRelease", task -> {
-            task.setGroup("Allay");
-            task.setDescription("Convenience alias for " + remoteTaskName + ".");
-            task.dependsOn(remoteTaskName);
-        });
+
+        if (properties.hasSelfHostedMaven()) {
+            String remoteTaskName = "publish" + capitalize(PUBLICATION_NAME)
+                    + "PublicationTo" + properties.selfHostedMavenName.get() + "Repository";
+            project.getTasks().register("publishRelease", task -> {
+                task.setGroup("Allay");
+                task.setDescription("Convenience alias for " + remoteTaskName + ".");
+                task.dependsOn(remoteTaskName);
+            });
+        }
     }
 
     private void wireArtifacts(Project project, PublishingExtension publishing) {

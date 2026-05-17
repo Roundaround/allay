@@ -171,7 +171,7 @@ Everything registered under the `Allay` group:
 | `updateCompatibility` | Workflow 2 — patch an already-published version's game-version list. CLI options: `--add-version`, `--remove-version`, `--replace`, `--version`, `--platform`. Does not depend on `assemble`. |
 | `updateDescription` | Workflow 3 — refresh project body from `release.descriptionFile`. Token expansion + `<!-- modpage:hide -->` / `<!-- modpage:only -->` markers. Does not depend on `assemble`. |
 | `publishMod` | Chains workflows 1 + 3 across all configured platforms. Depends on `assemble`. |
-| `publishLocal` / `publishRelease` | Aliases for `publishMavenPublicationToMavenLocal` and `publishMavenPublicationToRoundaroundMavenRepository`. |
+| `publishLocal` / `publishRelease` | Aliases for `publishMavenPublicationToMavenLocal` and `publishMavenPublicationTo{selfHostedMavenName}Repository`. `publishRelease` is only registered when `selfHostedMavenUrl` is set. |
 | `openMavenLocalRepo` | Open the consumer's Maven Local artifact directory in the OS file explorer. |
 | `cleanGameArtifacts` | Wipe the per-Gradle-user-home game cache (`{gradleHome}/caches/allay/game/`). |
 | `cleanAllayCache` | Wipe the per-project Allay cache (`{projectDir}/.gradle/allay/`). |
@@ -205,7 +205,8 @@ Common optional knobs (defaults in parens):
 | `fabric_version` | *(unset)* | Adds `net.fabricmc.fabric-api:fabric-api` (Fabric/Quilt only) |
 | `mod_menu_version` | *(unset)* | Adds ModMenu (Fabric/Quilt only) |
 | `init_loader_testing` | `false` | Wires the loader's JUnit harness + flips `test` to JUnit Platform |
-| `selfHostedMavenUser` / `selfHostedMavenPass` | *(unset)* | When BOTH set, enables Maven publishing |
+| `selfHostedMavenUser` / `selfHostedMavenPass` | *(unset)* | When BOTH set, registers the `maven` publication and the `publishLocal` task |
+| `selfHostedMavenName` / `selfHostedMavenUrl` | `"SelfHostedMaven"` / *(unset)* | When URL is set, registers a self-hosted remote Maven (resolution + publish) under the configured name. Without the URL, no self-hosted repo is added — the plugin no longer ships with a single-tenant default. |
 | `modrinth_token` / `curseforge_token` | *(unset)* | Required for the corresponding mod-hosting workflows. Recommend storing in `~/.gradle/gradle.properties`. |
 
 Full list in [`SPEC.md` §3.2](SPEC.md).

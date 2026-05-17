@@ -35,8 +35,13 @@ public final class Constants {
     public static final String DEFAULT_JETBRAINS_ANNOTATIONS = "26.0.2";
 
     public static final class Repositories {
-        public static final String ROUNDAROUND_NAME = "RoundaroundMaven";
-        public static final String ROUNDAROUND_URL = "https://maven.rnda.dev/releases/";
+        // The self-hosted Maven name + URL used to live here as
+        // ROUNDAROUND_NAME / ROUNDAROUND_URL defaults. They're now
+        // configured per-consumer via the selfHostedMavenName +
+        // selfHostedMavenUrl properties (SPEC §3.2 / §5.2 / §5.8) so the
+        // plugin doesn't ship with a single-tenant default. The Roundaround
+        // values can be opted into by setting selfHostedMavenUrl=
+        // https://maven.rnda.dev/releases/ in ~/.gradle/gradle.properties.
 
         public static final String MOD_MENU_NAME = "ModMenu";
         public static final String MOD_MENU_URL = "https://maven.terraformersmc.com/releases/";

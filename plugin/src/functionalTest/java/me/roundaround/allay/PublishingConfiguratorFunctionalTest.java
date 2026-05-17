@@ -52,7 +52,7 @@ class PublishingConfiguratorFunctionalTest {
     }
 
     @Test
-    void publishingTasksRegisteredWithCredentials() throws IOException {
+    void publishLocalRegisteredWithCredentialsButPublishReleaseRequiresSelfHostedUrl() throws IOException {
         writeBuild("");
         writeGradleProperties("""
                 selfHostedMavenUser=testuser
@@ -61,11 +61,28 @@ class PublishingConfiguratorFunctionalTest {
 
         String out = run("tasks", "--group", "Allay", "--all").getOutput();
         assertTrue(out.contains("publishLocal"),
-                "publishLocal registered when creds are set: " + out);
-        assertTrue(out.contains("publishRelease"),
-                "publishRelease registered when creds are set: " + out);
+                "publishLocal registered when creds are set (mavenLocal is always available): " + out);
+        assertFalse(out.contains("publishRelease "),
+                "publishRelease NOT registered without selfHostedMavenUrl — the plugin "
+                        + "no longer ships with a single-tenant default URL (AL-006): " + out);
         assertTrue(out.contains("openMavenLocalRepo"),
                 "openMavenLocalRepo still registered: " + out);
+    }
+
+    @Test
+    void publishReleaseRegisteredWhenSelfHostedMavenConfigured() throws IOException {
+        writeBuild("");
+        writeGradleProperties("""
+                selfHostedMavenUser=testuser
+                selfHostedMavenPass=testpass
+                selfHostedMavenUrl=https://example.invalid/releases/
+                """);
+
+        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        assertTrue(out.contains("publishLocal"),
+                "publishLocal registered: " + out);
+        assertTrue(out.contains("publishRelease"),
+                "publishRelease registered when URL is set: " + out);
     }
 
     @Test
@@ -96,7 +113,7 @@ class PublishingConfiguratorFunctionalTest {
     }
 
     @Test
-    void remoteRepoRegisteredWithRoundaroundUrlAndPasswordCreds() throws IOException {
+    void remoteRepoRegisteredWithSelfHostedUrlAndPasswordCreds() throws IOException {
         writeBuild("""
                 tasks.register("printRepos") {
                     val repoNames = publishing.repositories.map { repo ->
@@ -114,13 +131,60 @@ class PublishingConfiguratorFunctionalTest {
         writeGradleProperties("""
                 selfHostedMavenUser=testuser
                 selfHostedMavenPass=testpass
+                selfHostedMavenName=MyCompanyMaven
+                selfHostedMavenUrl=https://maven.example.invalid/releases/
                 """);
 
         String out = run("printRepos").getOutput();
-        assertTrue(out.contains("RoundaroundMaven"),
-                "Remote repo registered with name RoundaroundMaven: " + out);
-        assertTrue(out.contains("https://maven.rnda.dev/releases/"),
-                "Remote URL points at the Roundaround Maven: " + out);
+        assertTrue(out.contains("MyCompanyMaven"),
+                "Remote repo registered with the configured selfHostedMavenName: " + out);
+        assertTrue(out.contains("https://maven.example.invalid/releases/"),
+                "Remote URL points at the configured selfHostedMavenUrl: " + out);
+    }
+
+    @Test
+    void remoteRepoAbsentWhenSelfHostedUrlUnset() throws IOException {
+        writeBuild("""
+                tasks.register("printRepos") {
+                    val repoNames = publishing.repositories.map { it.name }
+                    doLast {
+                        if (repoNames.isEmpty()) {
+                            println("REPOS: (none)")
+                        } else {
+                            repoNames.forEach { println("REPO: " + it) }
+                        }
+                    }
+                }
+                """);
+        writeGradleProperties("""
+                selfHostedMavenUser=testuser
+                selfHostedMavenPass=testpass
+                """);
+
+        String out = run("printRepos").getOutput();
+        assertTrue(out.contains("REPOS: (none)"),
+                "No remote repo registered without selfHostedMavenUrl (AL-006): " + out);
+    }
+
+    @Test
+    void selfHostedMavenNameDefaultsWhenOnlyUrlSet() throws IOException {
+        writeBuild("""
+                tasks.register("printRepos") {
+                    val repoNames = publishing.repositories.map { it.name }
+                    doLast {
+                        repoNames.forEach { println("REPO: " + it) }
+                    }
+                }
+                """);
+        writeGradleProperties("""
+                selfHostedMavenUser=testuser
+                selfHostedMavenPass=testpass
+                selfHostedMavenUrl=https://maven.example.invalid/releases/
+                """);
+
+        String out = run("printRepos").getOutput();
+        assertTrue(out.contains("REPO: SelfHostedMaven"),
+                "selfHostedMavenName falls back to the SelfHostedMaven default: " + out);
     }
 
     private BuildResult run(String... args) {

@@ -274,7 +274,9 @@ A subproject without its own `gradle.properties` still sees every root-set value
 | `jetbrains_annotations` | (built-in default) | Override for the JetBrains annotations version on `compileOnly`/`testCompileOnly`. |
 | `allay_plugin_maven_local` | `true` | When `true`, Maven Local is added to the repository chain for the plugin's own group, so locally-published plugin builds are used without a SNAPSHOT promotion. |
 | `allay_plugin_snapshot` | `false` | When `true` *and* `allay_plugin_maven_local` is `false`, the plugin's API jar is resolved at the SNAPSHOT version. |
-| `selfHostedMavenUser` / `selfHostedMavenPass` | *(unset)* | When **both** are set, publishing is enabled and credentials are wired to the public Maven repository. |
+| `selfHostedMavenUser` / `selfHostedMavenPass` | *(unset)* | When **both** are set, the `maven-publish` plugin is applied, the `maven` publication is registered, and `publishLocal` becomes available. The remote-repo registration is gated separately on `selfHostedMavenUrl` (see below). |
+| `selfHostedMavenName` | `"SelfHostedMaven"` | Display name for the optional self-hosted remote Maven (drives the generated `publish*PublicationTo{name}Repository` task name). Default is generic; override with your org / project's name. |
+| `selfHostedMavenUrl` | *(unset)* | When set, registers a self-hosted Maven on both the resolution side (`CompilationConfigurator`) and the publishing side (`PublishingConfigurator`, alongside the user/pass creds). When unset, **no** self-hosted Maven is added — the plugin no longer ships with a single-tenant default URL. Set this in `~/.gradle/gradle.properties` if you want every project to opt into the same repo. |
 | `modrinth_token` | *(unset)* | Modrinth Personal Access Token. Required for any Modrinth workflow (§5.14). Recommended location: `~/.gradle/gradle.properties`. |
 | `curseforge_token` | *(unset)* | CurseForge API token. Required for any CurseForge workflow (§5.14). Recommended location: `~/.gradle/gradle.properties`. |
 
@@ -598,7 +600,7 @@ sensible defaults are derived from the build context.
 
 The following repositories are added in `afterEvaluate`:
 
-- The shared mod-author repository (always).
+- The configured self-hosted Maven (only when `selfHostedMavenUrl` is set — §3.2). The repository name is `selfHostedMavenName` (default `"SelfHostedMaven"`). When the property is unset, no self-hosted repo is registered; the plugin no longer ships with a single-tenant default URL.
 - The active loader's official Maven (always; URL determined by `loader`):
   - `loader=fabric` → FabricMC Maven (`https://maven.fabricmc.net/`).
   - `loader=neoforge` → NeoForged Maven (`https://maven.neoforged.net/releases/`).
@@ -999,14 +1001,23 @@ generator. No file is written at configuration time; the tasks run before
 
 ### 5.8. Publishing
 
-When Maven credentials are configured:
+When Maven credentials are configured (`selfHostedMavenUser` + `selfHostedMavenPass`):
 
 - A `maven` publication is registered with `groupId={group_id}`, `artifactId={mod_id}`,
   `version={full_version}`.
-- The remote Maven repo is registered with `PasswordCredentials`.
+- `publishLocal` is registered, aliasing `publishMavenPublicationToMavenLocal`.
 - After evaluation, the publication's primary artifact is wired:
   - For library mode or no-library projects: from the standard `java` software component.
   - For consumer projects bundling the library: from the relocated/shaded JAR task.
+
+When `selfHostedMavenUrl` is **also** set (§3.2), an additional self-hosted remote
+Maven repository is registered with `PasswordCredentials` pulled from the credential
+properties, using `selfHostedMavenName` as the Gradle-side repo name (default
+`"SelfHostedMaven"`). `publishRelease` is registered, aliasing
+`publishMavenPublicationTo{selfHostedMavenName}Repository`. When `selfHostedMavenUrl`
+is unset, no remote repo is registered and `publishRelease` is not available — the
+plugin does not ship with a single-tenant default URL, so `publishLocal` is the only
+publishing flow until the consumer opts into a remote.
 
 Because the plugin targets Minecraft 26.1+, the publication contains exactly one
 set of artifacts — the JAR built directly from `compileJava` (plus the standard
@@ -1014,9 +1025,6 @@ sources JAR). There is no separate remapped/intermediary publication, no
 `:mappings`/`:intermediary` classifier, and no mappings-namespace metadata in
 the published Gradle module. Consumers depending on a published mod consume the
 artifact directly with no remap step.
-
-The plugin assumes a single fixed remote repository (the project's shared Maven). A
-re-implementation may want to make this configurable.
 
 ### 5.9. Shaded JAR (Relocation)
 
@@ -1735,8 +1743,8 @@ no-op.
 | `cleanGameArtifacts` | Allay | Delete | Deletes Allay's per-Gradle-user-home game cache (manifests, version metadata, game JARs, libraries, asset objects, natives). |
 | `cleanAllayCache` | Allay | Delete | Deletes Allay's per-project cache directory. |
 | `deleteCachedPlugin` | Allay | Delete | Deletes Allay's own artifacts from Gradle's global module cache (`{gradle-home}/caches/modules-2/files-2.1/me.roundaround/allay` and the library group). |
-| `publishRelease` | Allay | DefaultTask | Convenience alias for `publishMavenPublicationToRoundaroundMavenRepositoryRepository`. |
-| `publishLocal` | Allay | DefaultTask | Convenience alias for `publishMavenPublicationToMavenLocalRepository`. |
+| `publishRelease` | Allay | DefaultTask | Convenience alias for `publishMavenPublicationTo{selfHostedMavenName}Repository`. Registered only when `selfHostedMavenUrl` is set. |
+| `publishLocal` | Allay | DefaultTask | Convenience alias for `publishMavenPublicationToMavenLocal`. |
 | `openMavenLocalRepo` | Allay | OpenLocalMavenRepoTask | Opens the consumer's Maven Local directory in the OS's file explorer. |
 | `publishToModrinth` | Allay | DefaultTask | Uploads the current build's primary JAR (and the optional sources jar) to Modrinth as a new version (§5.14, workflow 1). Depends on `assemble`. Skipped when `modrinth.projectId` is unset; fails with a clear message when set but `modrinth_token` is missing. |
 | `publishToCurseForge` | Allay | DefaultTask | Same as `publishToModrinth` but for CurseForge. Skipped/fails per the same rules. |

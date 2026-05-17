@@ -92,10 +92,16 @@ public final class CompilationConfigurator implements Configurator {
     private void addRepositories(Project project, AllayExtension extension) {
         RepositoryHandler repositories = project.getRepositories();
 
-        repositories.maven(repo -> {
-            repo.setName(Constants.Repositories.ROUNDAROUND_NAME);
-            repo.setUrl(Constants.Repositories.ROUNDAROUND_URL);
-        });
+        // Optional self-hosted Maven (SPEC §5.2 / §3.2). Registered only when
+        // `selfHostedMavenUrl` is set — the plugin no longer ships with a
+        // single-tenant default (was the hard-coded Roundaround Maven prior
+        // to AL-006).
+        if (properties.hasSelfHostedMaven()) {
+            repositories.maven(repo -> {
+                repo.setName(properties.selfHostedMavenName.get());
+                repo.setUrl(properties.selfHostedMavenUrl.get());
+            });
+        }
 
         // The active loader's official Maven (FabricMC for fabric, NeoForged for neoforge,
         // MinecraftForge for forge, QuiltMC for quilt) — required to resolve the launcher

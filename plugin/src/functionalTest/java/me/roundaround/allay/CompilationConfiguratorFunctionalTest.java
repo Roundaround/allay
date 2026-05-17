@@ -349,7 +349,7 @@ class CompilationConfiguratorFunctionalTest {
     }
 
     @Test
-    void roundaroundRepoAlwaysRegistered_loaderRepoSwapsPerLoader() throws IOException {
+    void selfHostedMavenOptIn_loaderRepoSwapsPerLoader() throws IOException {
         writeBuild("""
                 tasks.register("printRepos") {
                     val names = repositories.map { it.name }
@@ -358,15 +358,38 @@ class CompilationConfiguratorFunctionalTest {
                 """);
         writeGradleProperties("");
 
+        // No selfHostedMavenUrl set — the plugin no longer ships with a
+        // single-tenant default URL, so the self-hosted Maven is absent (AL-006).
         String repos = run("printRepos").getOutput();
-        assertTrue(repos.contains("REPO: RoundaroundMaven"), "Roundaround repo always present: " + repos);
+        assertFalse(repos.contains("REPO: SelfHostedMaven"),
+                "Self-hosted Maven absent without selfHostedMavenUrl: " + repos);
+        assertFalse(repos.contains("REPO: RoundaroundMaven"),
+                "No hardcoded Roundaround Maven registration anymore: " + repos);
         assertTrue(repos.contains("REPO: FabricMC"),
                 "FabricMC repo present when loader=fabric (default): " + repos);
         assertTrue(repos.contains("REPO: MojangLibraries"),
                 "Mojang library Maven (libraries.minecraft.net) is registered loader-agnostic: " + repos);
         assertFalse(repos.contains("REPO: ModMenu"), "ModMenu repo absent when mod_menu_version unset: " + repos);
 
-        // Switch to neoforge — repo dispatch swaps.
+        // Opt into the self-hosted Maven by setting URL only — name picks up its default.
+        writeGradleProperties("""
+                selfHostedMavenUrl=https://maven.example.invalid/releases/
+                """);
+        repos = run("printRepos").getOutput();
+        assertTrue(repos.contains("REPO: SelfHostedMaven"),
+                "Self-hosted Maven registered when selfHostedMavenUrl set, with default name: " + repos);
+
+        // Custom name overrides the default.
+        writeGradleProperties("""
+                selfHostedMavenName=MyOrgMaven
+                selfHostedMavenUrl=https://maven.example.invalid/releases/
+                """);
+        repos = run("printRepos").getOutput();
+        assertTrue(repos.contains("REPO: MyOrgMaven"),
+                "selfHostedMavenName overrides the default: " + repos);
+
+        // Switch to neoforge — loader repo dispatch swaps independently of the
+        // self-hosted Maven knob.
         writeGradleProperties("loader=neoforge\n");
         repos = run("printRepos").getOutput();
         assertTrue(repos.contains("REPO: NeoForged"),
