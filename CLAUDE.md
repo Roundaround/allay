@@ -69,14 +69,14 @@ The plugin is organized into independent **configurators**, each with a single `
 
 ## Library bundling has subtle non-obvious behavior
 
-The shared `me.roundaround:roundalib` library (when a consumer opts in) is **never extracted into the consumer's source set**. It's resolved as a binary JAR onto a `roundalibBundle` configuration, then transformed at JAR-assembly time:
+The shared library a consumer opts in to (identified by `library_id={libGroup}:{libId}`, e.g. `me.roundaround:trove`) is **never extracted into the consumer's source set**. It's resolved as a binary JAR onto a `{libId}Bundle` configuration (e.g. `troveBundle`), then transformed at JAR-assembly time:
 
-- Shadow relocates `me.roundaround.roundalib.*` → `{groupId}.{modId}.roundalib.*` (per-consumer privacy).
-- Resource paths `assets/roundalib/` → `assets/{modId}/`.
+- Shadow relocates `{libGroup}.{libId}.*` → `{groupId}.{modId}.{libId}.*` (per-consumer privacy).
+- Resource paths `assets/{libId}/` → `assets/{modId}/`.
 - Lang files merged into the consumer's lang at `populateModResources` time; library originals excluded from Shadow output.
 - Library mixin configs renamed with a `{modId}.` prefix and their `package` field rewritten.
 - Library `fabric.mod.json` excluded — the consumer's FMJ is canonical.
-- A generated `me.roundaround.roundalib.gen.BundleInfo` class injects consumer mod identity into the library namespace so the relocation rule rewrites both library code and the contract together.
+- A generated `{libGroup}.{libId}.gen.BundleInfo` class injects consumer mod identity into the library namespace so the relocation rule rewrites both library code and the contract together.
 
 `configureForLibrary()` flips the project into "this project *is* the library" mode, which disables `populateModResources`, constants generation, and the relocating shadow JAR.
 

@@ -34,8 +34,8 @@ class AllayPluginFunctionalTest {
         assertTrue(result.getOutput().contains("BUILD SUCCESSFUL"));
         assertTrue(result.getOutput().contains("Allay v"),
                 "Plugin should log its own version at apply time (SPEC §2.1)");
-        assertTrue(result.getOutput().contains("RoundaLib (None)"),
-                "Plugin should log RoundaLib (None) after evaluation when library is not in use");
+        assertTrue(result.getOutput().contains("Library (None)"),
+                "Plugin should log '<libId> (None)' (or 'Library (None)' when library_id is absent) after evaluation (SPEC §2.1)");
     }
 
     @Test

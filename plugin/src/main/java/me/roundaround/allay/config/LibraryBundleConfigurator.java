@@ -503,8 +503,8 @@ public final class LibraryBundleConfigurator implements Configurator {
         //     consumer's namespace and clobber the merged file
         //     populateModResources produced — exclude before rewrite.
         //   - Library mixin configs ship under their library-author-chosen
-        //     filename (RoundaLib's `core.mixins.json`, Trove's
-        //     `trove-fabric-core.mixins.json`, …); the consumer's renamed
+        //     filename (e.g. Trove's `trove-fabric-core.mixins.json`); the
+        //     consumer's renamed
         //     copies are produced by populateModResources with a `{modId}.`
         //     filename prefix. The Spec below excludes any *.mixins.json
         //     whose last segment doesn't start with `{modId}.` — which

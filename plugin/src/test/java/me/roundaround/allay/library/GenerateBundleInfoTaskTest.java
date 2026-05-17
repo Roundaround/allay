@@ -90,7 +90,7 @@ class GenerateBundleInfoTaskTest {
 
     @Test
     void supportsAlternativeLibraryCoordinates() throws IOException {
-        // Trove instead of RoundaLib — confirms the FQN parameter is honored.
+        // Different library coordinates — confirms the FQN parameter is honored.
         task.getBundleInfoFqn().set("me.roundaround.trove.gen.BundleInfo");
         task.getGroupId().set("com.example");
         task.getModId().set("testmod");

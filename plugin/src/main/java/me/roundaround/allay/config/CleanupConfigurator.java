@@ -81,9 +81,9 @@ public final class CleanupConfigurator implements Configurator {
                 .resolve(Constants.GROUP).resolve(Constants.ARTIFACT).toFile());
 
         // Plus the active library's full group dir, when one's configured.
-        // The library is parameterized via the library_id property — a
-        // consumer might bundle Trove instead of RoundaLib. Read the
-        // property at task time to avoid stashing a stale value.
+        // The library is parameterized via the library_id property — any
+        // group:id pair the consumer chooses. Read the property at task time
+        // to avoid stashing a stale value.
         Object libraryIdRaw = project.findProperty("library_id");
         AllayExtension extension = project.getExtensions().findByType(AllayExtension.class);
         if (libraryIdRaw instanceof String libraryId

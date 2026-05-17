@@ -161,8 +161,9 @@ rest of this spec:
 When applied, Allay:
 
 1. Logs its own version at lifecycle level. After project evaluation, also logs the
-   resolved RoundaLib library version (or `(None)` if the consumer is not pulling the
-   library in).
+   resolved bundled-library identity and version as `<libId> v<version>+<mc>` (e.g.
+   `trove v5.0.0+26.1`), or `<libId> (None)` if the consumer set `library_id` but
+   declared no version, or `Library (None)` if `library_id` is unset entirely.
 2. Applies the stock Gradle plugins it requires: `java-library`, the shading/relocation
    plugin, and (conditionally, when Maven credentials are set) `maven-publish`. **No
    upstream mod-toolchain plugin is applied** — Allay performs every responsibility
@@ -218,7 +219,7 @@ The configurators in the current implementation are:
   to the main source set via `srcDir(taskProvider)`. The tasks themselves run at
   execution time and write their output files then.
 - **LibraryBundleConfigurator** — when the shared library is requested, declares the
-  binary JAR dependencies on the `roundalibBundle` configuration that Shadow
+  binary JAR dependencies on the `{libId}Bundle` configuration that Shadow
   consumes, and registers task wiring so `processAnnotations` and
   `populateModResources` see the bundled JARs as inputs. No source or resource files
   are extracted into the consumer's source set, and no JAR is opened at configuration
@@ -458,8 +459,8 @@ DSL knobs:
   therefore write loader-portable coords like
   `troveBundle("me.roundaround:trove-config-gui")` in a multi-loader build and
   the active loader's variant is selected automatically. Default `false` — for
-  libraries that ship a single-axis layout (`{libId}-{module}`, e.g.
-  `roundalib-core`).
+  libraries that ship a single-axis layout (`{libId}-{module}`, e.g. a hypothetical
+  library publishing `mylib-core` with no per-loader artifact axis).
 
 Repository selection for the library is the consumer's responsibility — same
 as any other Gradle dependency. Allay no longer offers a `local` flag for
@@ -488,7 +489,7 @@ for every name the bundling pipeline emits:
 | Derived value | Rule |
 |---|---|
 | `libGroup` | Substring before the `:` in `library_id` (e.g. `me.roundaround`) |
-| `libId` | Substring after the `:` (e.g. `roundalib`, `trove`) |
+| `libId` | Substring after the `:` (e.g. `trove`) |
 | `libPackagePrefix` | `{libGroup}.{libId}` (e.g. `me.roundaround.trove`) |
 | `bundleConfigurationName` | `{libId}Bundle` (e.g. `troveBundle`) |
 | `bomCoordinate` | `{libGroup}:{libId}-bom:{version}+{minecraftVersion}` |
@@ -741,7 +742,7 @@ The boundary between Allay's responsibilities and the library's is sharp:
 When `library_id` is set for a *consumer* project:
 
 1. **Configuration registration.** At plugin-apply time the plugin creates the
-   `{libId}Bundle` Gradle configuration (e.g. `roundalibBundle`, `troveBundle`),
+   `{libId}Bundle` Gradle configuration (e.g. `troveBundle`),
    `transitive = true`, `canBeConsumed = false`, `canBeResolved = true`. The
    sources-classifier sibling `{libId}BundleSources` is registered alongside it for
    IDE source-attach but is **not** added to any source set. After-evaluate, Allay
@@ -922,7 +923,7 @@ ASM. The scan covers two corpora:
    mappings-namespace selection step here, and the class names recorded by the
    project-class scan can be matched against the game JAR's class names directly.
 3. **Bundled library classes.** When the library is active, every JAR on the
-   `roundalibBundle` configuration is also scanned with the same rules as project
+   `{libId}Bundle` configuration is also scanned with the same rules as project
    classes. Library mixin classes, environment overrides, and any plugin-annotation
    usages baked into the library are folded into the consumer's FMJ at build time. This
    replaces the prior approach of compiling library sources alongside the consumer's
@@ -951,8 +952,7 @@ up-to-date checks:
   `@SuppressWarnings("unused")` and has a private no-arg constructor.
 - **`generateBundleInfo`** — registered only when the library is active. Writes the
   library's build-time consumer-info contract class (see §5.4 step 2) at
-  `{libPackagePrefix}.gen.BundleInfo` (e.g. `me.roundaround.roundalib.gen.BundleInfo`,
-  `me.roundaround.trove.gen.BundleInfo`) into
+  `{libPackagePrefix}.gen.BundleInfo` (e.g. `me.roundaround.trove.gen.BundleInfo`) into
   `{buildDir}/generated/sources/java/{libGroup-as-path}/{libId}/gen/BundleInfo.java`.
   Its fields restate the consumer mod identity values (`MOD_ID`, `GROUP_ID`, `VERSION`,
   `MINECRAFT_VERSION`, `FULL_VERSION`) so that library code can read them at runtime.
@@ -1725,7 +1725,7 @@ no-op.
 | Name | Group | Type | Description |
 |---|---|---|---|
 | `generateConstants` | Allay | DefaultTask | Writes the generated `Constants.java` into `{buildDir}/generated/sources/java/`. Wired into `compileJava` via `srcDir(taskProvider)`. Skipped when constants generation is disabled. |
-| `generateBundleInfo` | Allay | DefaultTask | Writes the library's `me.roundaround.roundalib.gen.BundleInfo` into the same generated source directory as `generateConstants`. Registered only when the library is active. |
+| `generateBundleInfo` | Allay | DefaultTask | Writes the library's `{libPackagePrefix}.gen.BundleInfo` (e.g. `me.roundaround.trove.gen.BundleInfo`) into the same generated source directory as `generateConstants`. Registered only when the library is active. |
 | `fetchVersionManifest` | Allay | DefaultTask | Downloads Mojang's `version_manifest_v2.json` to `{cache}/game/`. ETag-cached. |
 | `fetchVersionMetadata` | Allay | DefaultTask | Downloads the per-version metadata JSON for `minecraft_version`. SHA-1 verified. |
 | `fetchGameJars` | Allay | DefaultTask | Downloads client and server JARs from Mojang's CDN. SHA-1 verified. Populates the `minecraft` configuration. |
@@ -1758,7 +1758,7 @@ The plugin also **reconfigures** these standard tasks:
 |---|---|
 | `processResources` | Adds `populateModResources`'s output as an input source, with `INCLUDE` duplicates strategy. |
 | `jar` | Includes the root `LICENSE` file as `LICENSE_{modId}`; sets `Allay-Plugin-Version` in the manifest. **Disabled** when the shaded JAR is active. |
-| `shadowJar` | Disabled in library mode or when no library is bundled. Otherwise: bundles the `roundalibBundle` configuration; relocates `me.roundaround.roundalib` → `{groupId}.{modId}.roundalib`; rewrites resource paths `assets/roundalib/` → `assets/{modId}/`; excludes library lang files, library mixin configs, library FMJ, and the library's stub `BundleInfo.class`; rewrites text content of remaining mixin/FMJ resources to use the relocated package; merges service files; sets classifier `""`; includes consumer LICENSE; sets the manifest plugin-version attribute. |
+| `shadowJar` | Disabled in library mode or when no library is bundled. Otherwise: bundles the `{libId}Bundle` configuration; relocates `{libGroup}.{libId}` → `{groupId}.{modId}.{libId}`; rewrites resource paths `assets/{libId}/` → `assets/{modId}/`; excludes library lang files, library mixin configs, library FMJ, and the library's stub `BundleInfo.class`; rewrites text content of remaining mixin/FMJ resources to use the relocated package; merges service files; sets classifier `""`; includes consumer LICENSE; sets the manifest plugin-version attribute. |
 | `assemble` | Depends on the shaded JAR when bundling is active. |
 | `compileJava` | Depends on `generateConstants` and (when applicable) `generateBundleInfo` via lazy `srcDir` wiring. |
 | `test` | Configured for JUnit Platform with working dir `run/`, when loader testing is enabled. |

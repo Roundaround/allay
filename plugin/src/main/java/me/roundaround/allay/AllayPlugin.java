@@ -17,6 +17,9 @@ import me.roundaround.allay.config.PublishingConfigurator;
 import me.roundaround.allay.config.ResourcesConfigurator;
 import me.roundaround.allay.config.RunConfigConfigurator;
 import me.roundaround.allay.config.StandardTasksConfigurator;
+import me.roundaround.allay.dsl.AllayExtension;
+import me.roundaround.allay.dsl.LibraryExtension;
+import me.roundaround.allay.dsl.LibraryIdentity;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
@@ -127,8 +130,20 @@ public class AllayPlugin implements Plugin<Project> {
             configurator.apply(project);
         }
 
-        project.afterEvaluate(p ->
-                p.getLogger().lifecycle("RoundaLib (None)"));
+        project.afterEvaluate(p -> {
+            AllayExtension ext = p.getExtensions().getByType(AllayExtension.class);
+            LibraryExtension library = ext.getLibrary();
+            String libIdProp = properties.libraryId.getOrNull();
+            String libIdForLog = (libIdProp != null && !libIdProp.isBlank())
+                    ? LibraryIdentity.parse(libIdProp).id()
+                    : "Library";
+            if (library.isActive(libIdProp)) {
+                p.getLogger().lifecycle("{} v{}", libIdForLog,
+                        library.fullVersion(properties.minecraftVersion.get()));
+            } else {
+                p.getLogger().lifecycle("{} (None)", libIdForLog);
+            }
+        });
     }
 
     /**
