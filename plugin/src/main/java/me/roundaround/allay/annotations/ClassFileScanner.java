@@ -15,11 +15,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
@@ -36,10 +39,14 @@ import java.util.stream.Stream;
  * scans into one result so the consumer's manifest can include library
  * mixins (Phase 11).
  *
- * <p>Game-class scanning for Fabric's {@code @Environment} (Phase 8b) will
- * extend this scanner by feeding the game JAR through after project +
- * library, then refining mixin envs from the recorded {@code @Environment}
- * findings on the target classes.
+ * <p>Game-class env refinement (AL-017) plugs in at {@link #build(Function)}:
+ * pass a target-FQN → env lookup and any mixin without an explicit
+ * {@code @MixinEnv} override has its env resolved from the consensus of its
+ * targets' game-class annotations ({@code @Environment} on Fabric,
+ * {@code @OnlyIn} on NeoForge / Forge — see
+ * {@link #scanGameClassesForEnv(Path, Set)}). Callers that don't have a
+ * game JAR available use the zero-arg {@link #build()} which defaults every
+ * non-overridden mixin to {@code "mixins"} (common).
  */
 public final class ClassFileScanner {
 
@@ -142,12 +149,47 @@ public final class ClassFileScanner {
     }
 
     /**
+     * Union of every target class FQN recorded by the scanner so far. Used by
+     * {@link ProcessAnnotationsTask} to drive the AL-017 game-class env scan
+     * (only the classes any project mixin actually targets get visited in the
+     * game JAR — full-jar walks would be wasted work given mixin maps are
+     * always a small fraction of the game's class count). Read-only; the
+     * snapshot is safe to consume before calling {@link #build(Function)}.
+     */
+    public Set<String> getMixinTargets() {
+        Set<String> all = new LinkedHashSet<>();
+        for (List<String> targets : mixinTargets.values()) {
+            all.addAll(targets);
+        }
+        return Collections.unmodifiableSet(all);
+    }
+
+    /**
+     * Snapshot the accumulated state into a {@link ScanResult} without any
+     * game-class env refinement — every mixin without an explicit
+     * {@code @MixinEnv} override defaults to {@code "mixins"} (common).
+     * Equivalent to {@link #build(Function)} with a lookup that returns
+     * {@code null} for every target.
+     */
+    public ScanResult build() {
+        return build(target -> null);
+    }
+
+    /**
      * Snapshot the accumulated state into a {@link ScanResult}, resolving
      * the cross-class relationships:
      * <ul>
-     *   <li>Each mixin's env defaults to {@code "mixins"} (common) when no
-     *       {@code @MixinEnv} override is recorded. Phase 8b will refine
-     *       this from game-class {@code @Environment} once that scan lands.</li>
+     *   <li>Each mixin's env comes from one of three sources, in priority order:
+     *     <ol>
+     *       <li>An explicit {@code @MixinEnv} override on the mixin class — used verbatim.</li>
+     *       <li>Consensus across the mixin's targets when {@code gameClassEnvLookup}
+     *           returns a non-null env for every target and they all agree
+     *           (AL-017). The lookup is typically populated by
+     *           {@link #scanGameClassesForEnv(Path, Set)} against the game JAR.</li>
+     *       <li>{@code "mixins"} (common) when targets disagree, any target's lookup
+     *           returns {@code null}, or the mixin has no targets.</li>
+     *     </ol>
+     *   </li>
      *   <li>Each {@code @InjectedInterface} interface gets the union of
      *       targets from every mixin class that implements it.</li>
      *   <li>Every recorded FML {@code @Mod} class is folded into the
@@ -160,11 +202,22 @@ public final class ClassFileScanner {
      * </ul>
      * Maps preserve insertion order so the rendered JSON is deterministic
      * across builds.
+     *
+     * @param gameClassEnvLookup target class FQN → resolved env ({@code "client"} /
+     *                           {@code "server"}) or {@code null} when the class
+     *                           carries no env-strip annotation (or isn't in the
+     *                           game JAR at all). Must be non-null; pass
+     *                           {@code target -> null} to opt out of refinement.
      */
-    public ScanResult build() {
+    public ScanResult build(Function<String, String> gameClassEnvLookup) {
         Map<String, ScanResult.MixinInfo> mixins = new LinkedHashMap<>();
         for (Map.Entry<String, List<String>> entry : mixinTargets.entrySet()) {
-            String env = mixinEnvOverrides.getOrDefault(entry.getKey(), "mixins");
+            String env;
+            if (mixinEnvOverrides.containsKey(entry.getKey())) {
+                env = mixinEnvOverrides.get(entry.getKey());
+            } else {
+                env = resolveEnvFromTargets(entry.getValue(), gameClassEnvLookup);
+            }
             mixins.put(entry.getKey(),
                     new ScanResult.MixinInfo(env, List.copyOf(entry.getValue())));
         }
@@ -209,6 +262,132 @@ public final class ClassFileScanner {
 
     private void recordEntrypoint(String type, String reference) {
         entrypoints.computeIfAbsent(type, k -> new ArrayList<>()).add(reference);
+    }
+
+    /**
+     * AL-017 consensus rule: a mixin's env is the value all its targets agree on,
+     * or {@code "mixins"} (common) if any target's lookup returns {@code null}
+     * (no annotation, class missing from the game JAR) or any pair of targets
+     * disagrees. A target-less mixin (shouldn't happen — every {@code @Mixin}
+     * the scanner records had at least one entry) falls through to common too.
+     */
+    private static String resolveEnvFromTargets(List<String> targets, Function<String, String> lookup) {
+        if (targets.isEmpty()) {
+            return "mixins";
+        }
+        String agreed = null;
+        for (String target : targets) {
+            String env = lookup.apply(target);
+            if (env == null) {
+                return "mixins";
+            }
+            if (agreed == null) {
+                agreed = env;
+            } else if (!agreed.equals(env)) {
+                return "mixins";
+            }
+        }
+        return agreed;
+    }
+
+    /**
+     * Scans the given game JAR (SPEC §5.6 corpus #2) for env-strip annotations
+     * on the named target classes. Visits only the entries whose internal name
+     * matches a target FQN; entries outside the target set are skipped without
+     * being parsed. The result map's keys are exactly the supplied target FQNs
+     * that (a) were found in the JAR AND (b) carried a recognized env-strip
+     * annotation. Targets missing from the JAR, or present but unannotated,
+     * are absent from the result (which the {@link #build(Function)} consensus
+     * rule treats the same way — null → common).
+     *
+     * <p>Recognized annotations:
+     * <ul>
+     *   <li>{@code @net.fabricmc.api.Environment(EnvType.CLIENT|SERVER)} —
+     *       Fabric's env-strip marker on a stripped Mojang JAR.</li>
+     *   <li>{@code @net.neoforged.api.distmarker.OnlyIn(Dist.CLIENT|DEDICATED_SERVER)} —
+     *       NeoForge's marker on the userdev JAR.</li>
+     *   <li>{@code @net.minecraftforge.api.distmarker.OnlyIn(Dist.CLIENT|DEDICATED_SERVER)} —
+     *       Forge's marker on the userdev JAR.</li>
+     * </ul>
+     * Mojang's raw client JAR (which Allay's {@code fetchGameJars} downloads
+     * straight from launcher.mojang.com today) carries none of these by
+     * construction — vanilla doesn't ship loader-side annotations. Calling
+     * this method against the raw JAR returns an empty map, which propagates
+     * through {@link #build(Function)} as "every mixin defaults to common" —
+     * the safe outcome. The substrate exists so that future game-JAR sources
+     * that DO carry env-strip annotations (e.g. a loader-stripped JAR, or a
+     * post-AL-015 interface-injection-patched JAR) refine envs automatically
+     * without re-touching the scanner.
+     */
+    public static Map<String, String> scanGameClassesForEnv(Path gameJar, Set<String> targetFqns)
+            throws IOException {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (targetFqns.isEmpty() || gameJar == null || !Files.isRegularFile(gameJar)) {
+            return result;
+        }
+        Map<String, String> internalToFqn = new HashMap<>();
+        Set<String> targetEntryNames = new HashSet<>();
+        for (String fqn : targetFqns) {
+            String internal = fqn.replace('.', '/');
+            internalToFqn.put(internal, fqn);
+            targetEntryNames.add(internal + ".class");
+        }
+        try (JarFile jf = new JarFile(gameJar.toFile())) {
+            for (JarEntry entry : (Iterable<JarEntry>) jf.stream()::iterator) {
+                if (entry.isDirectory() || !targetEntryNames.contains(entry.getName())) {
+                    continue;
+                }
+                String internal = entry.getName().substring(0, entry.getName().length() - 6);
+                String fqn = internalToFqn.get(internal);
+                try (InputStream is = jf.getInputStream(entry)) {
+                    String env = readEnvAnnotation(is.readAllBytes());
+                    if (env != null) {
+                        result.put(fqn, env);
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private static String readEnvAnnotation(byte[] classBytes) {
+        String[] resolved = new String[1];
+        ClassReader cr = new ClassReader(classBytes);
+        cr.accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+                String expectedEnum = switch (descriptor) {
+                    case AnnotationDescriptors.FABRIC_ENVIRONMENT ->
+                            AnnotationDescriptors.FABRIC_ENV_TYPE_ENUM_INTERNAL;
+                    case AnnotationDescriptors.NEOFORGE_ONLY_IN ->
+                            AnnotationDescriptors.NEOFORGE_DIST_ENUM_INTERNAL;
+                    case AnnotationDescriptors.FORGE_ONLY_IN ->
+                            AnnotationDescriptors.FORGE_DIST_ENUM_INTERNAL;
+                    default -> null;
+                };
+                if (expectedEnum == null) {
+                    return null;
+                }
+                final String enumDesc = "L" + expectedEnum + ";";
+                return new AnnotationVisitor(Opcodes.ASM9) {
+                    @Override
+                    public void visitEnum(String name, String enumDescriptor, String value) {
+                        if (!"value".equals(name) || !enumDesc.equals(enumDescriptor)) {
+                            return;
+                        }
+                        // Fabric: EnvType.{CLIENT,SERVER}. NeoForge / Forge: Dist.{CLIENT,DEDICATED_SERVER}.
+                        // Map both onto Allay's "client" / "server" canonical strings; anything else
+                        // (a future enum value) leaves env unresolved → consensus rule yields common.
+                        resolved[0] = switch (value) {
+                            case "CLIENT" -> "client";
+                            case "SERVER", "DEDICATED_SERVER" -> "server";
+                            default -> resolved[0];
+                        };
+                    }
+                };
+            }
+        }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return resolved[0];
     }
 
     /** ASM ClassVisitor that dispatches per-element annotation visitors. */

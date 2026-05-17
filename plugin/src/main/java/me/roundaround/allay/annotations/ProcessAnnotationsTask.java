@@ -4,7 +4,9 @@ import com.google.gson.GsonBuilder;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
+import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
@@ -17,6 +19,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Runs the {@link ClassFileScanner} over the project's compiled classes
@@ -25,10 +28,20 @@ import java.util.Map;
  *
  * <p>Output path: {@code {buildDir}/allay/annotations/out.json}.
  *
- * <p>Game-JAR scanning (for mixin env auto-detection from
- * {@code @Environment} — AL-017) is still deferred; that path needs a
- * refinement pass that overrides {@code mixinEnvOverrides} only when no
- * explicit {@code @MixinEnv} was set.
+ * <p>Game-JAR scanning (AL-017) refines mixin envs from the loader's
+ * env-strip annotations on the mixin's target classes. When
+ * {@link #getGameClientJar()} is set, the task scans only the classes any
+ * project mixin actually targets — full-JAR walks would be wasted work —
+ * and feeds the resolved map into
+ * {@link ClassFileScanner#build(java.util.function.Function)} so the
+ * consensus rule (all targets agree → use that env; any disagreement /
+ * unannotated target → common) drives every mixin that doesn't carry an
+ * explicit {@code @MixinEnv} override. The substrate accepts both Fabric's
+ * {@code @Environment} and NeoForge / Forge's {@code @OnlyIn}; today's raw
+ * Mojang JAR carries neither and refinement is a no-op, but the
+ * implementation is loader-agnostic so a later swap to a loader-annotated
+ * game-JAR source (e.g. AL-015's interface-injection-patched JAR) lights
+ * env detection up without touching the scanner.
  *
  * <p>Library JAR scanning (AL-018, landed) folds the bundled library's
  * {@code @InjectedInterface} declarations into the consumer's manifest
@@ -70,6 +83,19 @@ public abstract class ProcessAnnotationsTask extends DefaultTask {
     @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getLibraryBundleJars();
 
+    /**
+     * AL-017: the Minecraft client JAR resolved by {@code fetchGameJars}.
+     * Optional — when unset (e.g. unit tests, or a future config that
+     * doesn't wire game artifacts) the env-refinement pass is skipped and
+     * every non-overridden mixin defaults to common. The client JAR
+     * superset-contains every common class the server JAR carries, so a
+     * second {@code gameServerJar} input would be redundant.
+     */
+    @InputFile
+    @Optional
+    @PathSensitive(PathSensitivity.NONE)
+    public abstract RegularFileProperty getGameClientJar();
+
     @OutputFile
     public abstract RegularFileProperty getOutputFile();
 
@@ -82,7 +108,11 @@ public abstract class ProcessAnnotationsTask extends DefaultTask {
             }
         }
 
-        ScanResult projectResult = scanner.build();
+        // AL-017: refine non-overridden mixin envs from the game JAR's env-strip
+        // annotations. Done BEFORE build() so the consensus rule has data to work
+        // with on the first (and only) build call.
+        Map<String, String> gameClassEnv = scanGameClassesIfPresent(scanner.getMixinTargets());
+        ScanResult projectResult = scanner.build(gameClassEnv::get);
         ScanResult merged = projectResult;
 
         // AL-018: scan each library bundle JAR in its OWN scanner so the
@@ -131,5 +161,16 @@ public abstract class ProcessAnnotationsTask extends DefaultTask {
                 merged.entrypoints().values().stream().mapToInt(List::size).sum(),
                 merged.mixins().size(),
                 merged.injectedInterfaces().size());
+    }
+
+    private Map<String, String> scanGameClassesIfPresent(Set<String> targets) throws IOException {
+        if (targets.isEmpty() || !getGameClientJar().isPresent()) {
+            return Map.of();
+        }
+        File jar = getGameClientJar().getAsFile().get();
+        if (!jar.isFile()) {
+            return Map.of();
+        }
+        return ClassFileScanner.scanGameClassesForEnv(jar.toPath(), targets);
     }
 }

@@ -5,7 +5,9 @@ import me.roundaround.allay.annotations.ProcessAnnotationsTask;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
+import me.roundaround.allay.game.FetchGameJarsTask;
 import org.gradle.api.Project;
+import org.gradle.api.UnknownTaskException;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.plugins.JavaPluginExtension;
@@ -31,6 +33,15 @@ import org.gradle.api.tasks.TaskProvider;
  * Same afterEvaluate dance + configuration lookup pattern that
  * {@link ResourcesConfigurator#wireLibraryBundleJars} uses for lang-merge
  * + mixin-config extraction.
+ *
+ * <p>AL-017: the game client JAR resolved by {@code fetchGameJars} on the
+ * root project (see {@link GameArtifactConfigurator}) is wired onto the
+ * task as {@code gameClientJar} at apply time — {@code GameArtifactConfigurator}
+ * registers earlier in the configurator chain in {@code AllayPlugin}, so
+ * the task always exists by the time this runs. The cross-project
+ * task-provider wiring (per-loader {@code :fabric:processAnnotations}
+ * pulling the root project's {@code fetchGameJars} output) is a standard
+ * Gradle pattern and doesn't need an afterEvaluate fence.
  */
 public final class AnnotationsConfigurator implements Configurator {
 
@@ -53,6 +64,8 @@ public final class AnnotationsConfigurator implements Configurator {
                             project.getLayout().getBuildDirectory().file("allay/annotations/out.json"));
                     task.dependsOn(project.getTasks().named("compileJava"));
                 });
+
+        wireGameClientJar(project, processAnnotations);
 
         // AnnotationsExtension.isEnabled() applies the bidirectional propagation rules
         // (parent → children, all-children-off → parent), so this single check is enough.
@@ -112,5 +125,31 @@ public final class AnnotationsConfigurator implements Configurator {
             task.getLibraryBundleJars().from(bundleFiles);
             task.dependsOn(bundleFiles);
         });
+    }
+
+    /**
+     * AL-017: thread the root project's {@code fetchGameJars} output into the
+     * task's {@code gameClientJar} input so the env-refinement pass has the
+     * Minecraft client JAR to scan. {@code GameArtifactConfigurator} hoists
+     * the fetch task onto the root project (so multi-loader builds share one
+     * download); the cross-project wiring via {@code flatMap} is a standard
+     * Gradle pattern. {@code fetchGameJars} registers earlier in
+     * {@code AllayPlugin}'s configurator list, so {@code findByName} on the
+     * root's tasks should always hit; the {@link UnknownTaskException} guard
+     * is defensive (and matters for unit tests that apply Allay to a
+     * {@code ProjectBuilder} project without the artifact configurator).
+     */
+    private void wireGameClientJar(
+            Project project,
+            TaskProvider<ProcessAnnotationsTask> processAnnotations) {
+        TaskProvider<FetchGameJarsTask> fetchGameJars;
+        try {
+            fetchGameJars = project.getRootProject().getTasks()
+                    .named("fetchGameJars", FetchGameJarsTask.class);
+        } catch (UnknownTaskException ex) {
+            return;
+        }
+        processAnnotations.configure(task ->
+                task.getGameClientJar().set(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile)));
     }
 }

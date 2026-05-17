@@ -172,6 +172,46 @@ final class TestClassFactory {
         return cw.toByteArray();
     }
 
+    /**
+     * A class annotated with Fabric's {@code @Environment(EnvType.value)}. Used
+     * by the AL-017 game-class env scanner tests to synthesize a stripped
+     * Mojang class without needing a real Fabric-built JAR.
+     */
+    static byte[] classWithFabricEnvironment(String fqn, String envValue) {
+        return classWithEnvAnnotation(fqn,
+                AnnotationDescriptors.FABRIC_ENVIRONMENT,
+                AnnotationDescriptors.FABRIC_ENV_TYPE_ENUM_INTERNAL,
+                envValue);
+    }
+
+    /** A class annotated with NeoForge's {@code @OnlyIn(Dist.value)}. */
+    static byte[] classWithNeoForgeOnlyIn(String fqn, String distValue) {
+        return classWithEnvAnnotation(fqn,
+                AnnotationDescriptors.NEOFORGE_ONLY_IN,
+                AnnotationDescriptors.NEOFORGE_DIST_ENUM_INTERNAL,
+                distValue);
+    }
+
+    /** A class annotated with Forge's {@code @OnlyIn(Dist.value)}. */
+    static byte[] classWithForgeOnlyIn(String fqn, String distValue) {
+        return classWithEnvAnnotation(fqn,
+                AnnotationDescriptors.FORGE_ONLY_IN,
+                AnnotationDescriptors.FORGE_DIST_ENUM_INTERNAL,
+                distValue);
+    }
+
+    private static byte[] classWithEnvAnnotation(
+            String fqn, String descriptor, String enumInternal, String enumValue) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internal(fqn), null, "java/lang/Object", null);
+        AnnotationVisitor ann = cw.visitAnnotation(descriptor, true);
+        ann.visitEnum("value", "L" + enumInternal + ";", enumValue);
+        ann.visitEnd();
+        defaultCtor(cw);
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
     /** An interface annotated {@code @InjectedInterface}. */
     static byte[] injectedInterface(String interfaceFqn) {
         ClassWriter cw = new ClassWriter(0);

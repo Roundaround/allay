@@ -7,16 +7,21 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
 import static me.roundaround.allay.annotations.TestClassFactory.classWithBothMainEntrypointAndNeoForgeMod;
+import static me.roundaround.allay.annotations.TestClassFactory.classWithFabricEnvironment;
 import static me.roundaround.allay.annotations.TestClassFactory.classWithFieldEntrypoint;
 import static me.roundaround.allay.annotations.TestClassFactory.classWithForgeMod;
+import static me.roundaround.allay.annotations.TestClassFactory.classWithForgeOnlyIn;
 import static me.roundaround.allay.annotations.TestClassFactory.classWithMethodEntrypoint;
 import static me.roundaround.allay.annotations.TestClassFactory.classWithNeoForgeMod;
+import static me.roundaround.allay.annotations.TestClassFactory.classWithNeoForgeOnlyIn;
 import static me.roundaround.allay.annotations.TestClassFactory.classWithTypeEntrypoint;
 import static me.roundaround.allay.annotations.TestClassFactory.injectedInterface;
 import static me.roundaround.allay.annotations.TestClassFactory.internal;
@@ -242,6 +247,246 @@ class ClassFileScannerTest {
         assertEquals(List.of("com.example.Mod"), result.entrypoints().get("main"));
         assertTrue(result.mixins().containsKey("com.example.lib.SharedMixin"),
                 "library mixins fold into the same scan result");
+    }
+
+    // ----- AL-017: game-class env refinement -----
+
+    @Test
+    void buildWithGameLookupRefinesMixinEnvWhenAllTargetsAgree() throws IOException {
+        Path classes = writeClasses(
+                "com.example.ClientGuiMixin",
+                mixinClass("com.example.ClientGuiMixin",
+                        "net.minecraft.client.gui.Gui"));
+
+        ClassFileScanner scanner = new ClassFileScanner();
+        scanner.scan(classes);
+        ScanResult result = scanner.build(target ->
+                target.equals("net.minecraft.client.gui.Gui") ? "client" : null);
+
+        assertEquals("client", result.mixins().get("com.example.ClientGuiMixin").env(),
+                "all targets agree on client → mixin env = client");
+    }
+
+    @Test
+    void buildWithGameLookupFallsBackToCommonWhenTargetsDisagree() throws IOException {
+        Path classes = writeClasses(
+                "com.example.MixedMixin",
+                mixinClass("com.example.MixedMixin",
+                        "net.minecraft.client.gui.Gui",
+                        "net.minecraft.server.MinecraftServer"));
+
+        Map<String, String> lookup = Map.of(
+                "net.minecraft.client.gui.Gui", "client",
+                "net.minecraft.server.MinecraftServer", "server");
+
+        ClassFileScanner scanner = new ClassFileScanner();
+        scanner.scan(classes);
+        ScanResult result = scanner.build(lookup::get);
+
+        assertEquals("mixins", result.mixins().get("com.example.MixedMixin").env(),
+                "targets disagree → mixin env = common (the safe default)");
+    }
+
+    @Test
+    void buildWithGameLookupFallsBackToCommonWhenAnyTargetUnknown() throws IOException {
+        // One target has a recorded env, the other has none — consensus rule
+        // requires *every* target to be classified, so we fall back to common.
+        Path classes = writeClasses(
+                "com.example.PartialMixin",
+                mixinClass("com.example.PartialMixin",
+                        "net.minecraft.client.gui.Gui",
+                        "net.minecraft.world.level.Level"));
+
+        Map<String, String> lookup = Map.of("net.minecraft.client.gui.Gui", "client");
+
+        ClassFileScanner scanner = new ClassFileScanner();
+        scanner.scan(classes);
+        ScanResult result = scanner.build(lookup::get);
+
+        assertEquals("mixins", result.mixins().get("com.example.PartialMixin").env(),
+                "any unannotated target collapses to common");
+    }
+
+    @Test
+    void buildWithGameLookupRespectsExplicitMixinEnvOverride() throws IOException {
+        // The mixin says client; the (synthetic) game JAR says server. The
+        // explicit override must win — that's the documented priority order.
+        Path classes = writeClasses(
+                "com.example.ExplicitClientMixin",
+                mixinClass("com.example.ExplicitClientMixin",
+                        new String[0], true, "CLIENT",
+                        "net.minecraft.server.MinecraftServer"));
+
+        ClassFileScanner scanner = new ClassFileScanner();
+        scanner.scan(classes);
+        ScanResult result = scanner.build(t -> "server");
+
+        assertEquals("client", result.mixins().get("com.example.ExplicitClientMixin").env(),
+                "explicit @MixinEnv beats game-class consensus");
+    }
+
+    @Test
+    void scanGameClassesForEnvReadsFabricEnvironmentClient() throws IOException {
+        Path jar = writeJar(
+                "net.minecraft.client.gui.Gui",
+                classWithFabricEnvironment("net.minecraft.client.gui.Gui", "CLIENT"));
+
+        Map<String, String> env = ClassFileScanner.scanGameClassesForEnv(
+                jar, Set.of("net.minecraft.client.gui.Gui"));
+
+        assertEquals("client", env.get("net.minecraft.client.gui.Gui"));
+    }
+
+    @Test
+    void scanGameClassesForEnvReadsFabricEnvironmentServer() throws IOException {
+        Path jar = writeJar(
+                "net.minecraft.server.MinecraftServer",
+                classWithFabricEnvironment("net.minecraft.server.MinecraftServer", "SERVER"));
+
+        Map<String, String> env = ClassFileScanner.scanGameClassesForEnv(
+                jar, Set.of("net.minecraft.server.MinecraftServer"));
+
+        assertEquals("server", env.get("net.minecraft.server.MinecraftServer"));
+    }
+
+    @Test
+    void scanGameClassesForEnvReadsNeoForgeOnlyInClient() throws IOException {
+        Path jar = writeJar(
+                "net.minecraft.client.gui.Gui",
+                classWithNeoForgeOnlyIn("net.minecraft.client.gui.Gui", "CLIENT"));
+
+        Map<String, String> env = ClassFileScanner.scanGameClassesForEnv(
+                jar, Set.of("net.minecraft.client.gui.Gui"));
+
+        assertEquals("client", env.get("net.minecraft.client.gui.Gui"));
+    }
+
+    @Test
+    void scanGameClassesForEnvReadsNeoForgeOnlyInDedicatedServer() throws IOException {
+        // NeoForge / Forge use Dist.DEDICATED_SERVER where Fabric uses
+        // EnvType.SERVER — both map to Allay's "server" canonical string.
+        Path jar = writeJar(
+                "net.minecraft.server.MinecraftServer",
+                classWithNeoForgeOnlyIn("net.minecraft.server.MinecraftServer", "DEDICATED_SERVER"));
+
+        Map<String, String> env = ClassFileScanner.scanGameClassesForEnv(
+                jar, Set.of("net.minecraft.server.MinecraftServer"));
+
+        assertEquals("server", env.get("net.minecraft.server.MinecraftServer"),
+                "Dist.DEDICATED_SERVER normalizes to the same \"server\" string EnvType.SERVER produces");
+    }
+
+    @Test
+    void scanGameClassesForEnvReadsForgeOnlyIn() throws IOException {
+        // Forge's @OnlyIn lives at a different package than NeoForge's. Same
+        // shape; the scanner just dispatches on the descriptor.
+        Path jar = writeJar(
+                "net.minecraft.client.gui.Gui",
+                classWithForgeOnlyIn("net.minecraft.client.gui.Gui", "CLIENT"));
+
+        Map<String, String> env = ClassFileScanner.scanGameClassesForEnv(
+                jar, Set.of("net.minecraft.client.gui.Gui"));
+
+        assertEquals("client", env.get("net.minecraft.client.gui.Gui"));
+    }
+
+    @Test
+    void scanGameClassesForEnvOmitsTargetsWithNoAnnotation() throws IOException {
+        // The class is in the JAR but bears no @Environment / @OnlyIn —
+        // matches the raw Mojang JAR Allay's fetchGameJars downloads today.
+        // The result map intentionally omits it; consensus rule then collapses
+        // any consuming mixin to common.
+        Path jar = writeJar(
+                "net.minecraft.world.level.Level",
+                classWithTypeEntrypoint("net.minecraft.world.level.Level", "main"));
+
+        Map<String, String> env = ClassFileScanner.scanGameClassesForEnv(
+                jar, Set.of("net.minecraft.world.level.Level"));
+
+        assertTrue(env.isEmpty(),
+                "unannotated target absent from result, not mapped to a placeholder env: " + env);
+    }
+
+    @Test
+    void scanGameClassesForEnvOmitsClassesNotInJar() throws IOException {
+        // Target asked for, but not present in the JAR — same outcome: absent
+        // from result. Guards against silent false positives when a mixin
+        // targets a class the resolved JAR doesn't ship.
+        Path jar = writeJar(
+                "net.minecraft.client.gui.Gui",
+                classWithFabricEnvironment("net.minecraft.client.gui.Gui", "CLIENT"));
+
+        Map<String, String> env = ClassFileScanner.scanGameClassesForEnv(
+                jar, Set.of("net.minecraft.unknown.Missing"));
+
+        assertTrue(env.isEmpty());
+    }
+
+    @Test
+    void scanGameClassesForEnvSkipsEntriesOutsideTargetSet() throws IOException {
+        // The JAR contains two classes; only one is in the requested target
+        // set. The scanner visits only that one. The other is invisible to the
+        // result regardless of its annotations.
+        Path jar = tempDir.resolve("game-with-two.jar");
+        try (OutputStream os = Files.newOutputStream(jar);
+             JarOutputStream jos = new JarOutputStream(os)) {
+            writeJarEntry(jos, "net.minecraft.client.gui.Gui",
+                    classWithFabricEnvironment("net.minecraft.client.gui.Gui", "CLIENT"));
+            writeJarEntry(jos, "net.minecraft.server.MinecraftServer",
+                    classWithFabricEnvironment("net.minecraft.server.MinecraftServer", "SERVER"));
+        }
+
+        Map<String, String> env = ClassFileScanner.scanGameClassesForEnv(
+                jar, Set.of("net.minecraft.client.gui.Gui"));
+
+        assertEquals(Map.of("net.minecraft.client.gui.Gui", "client"), new HashMap<>(env),
+                "narrowing keeps the result set tight; non-target entries don't surface");
+    }
+
+    @Test
+    void scanGameClassesForEnvIsNoopForEmptyTargetSet() throws IOException {
+        Path jar = writeJar(
+                "net.minecraft.client.gui.Gui",
+                classWithFabricEnvironment("net.minecraft.client.gui.Gui", "CLIENT"));
+
+        Map<String, String> env = ClassFileScanner.scanGameClassesForEnv(jar, Set.of());
+
+        assertTrue(env.isEmpty(),
+                "no targets requested → no JAR walk happens, empty result");
+    }
+
+    @Test
+    void getMixinTargetsReturnsUnionAcrossMixins() throws IOException {
+        Path classes = writeClasses(
+                "com.example.PlayerMixin", mixinClass("com.example.PlayerMixin",
+                        "net.minecraft.world.entity.player.Player"),
+                "com.example.GuiMixin", mixinClass("com.example.GuiMixin",
+                        "net.minecraft.client.gui.Gui",
+                        "net.minecraft.client.gui.Font"));
+
+        ClassFileScanner scanner = new ClassFileScanner();
+        scanner.scan(classes);
+
+        Set<String> targets = scanner.getMixinTargets();
+        assertEquals(3, targets.size());
+        assertTrue(targets.contains("net.minecraft.world.entity.player.Player"));
+        assertTrue(targets.contains("net.minecraft.client.gui.Gui"));
+        assertTrue(targets.contains("net.minecraft.client.gui.Font"));
+    }
+
+    private Path writeJar(String fqn, byte[] bytes) throws IOException {
+        Path jar = tempDir.resolve("game-" + System.nanoTime() + ".jar");
+        try (OutputStream os = Files.newOutputStream(jar);
+             JarOutputStream jos = new JarOutputStream(os)) {
+            writeJarEntry(jos, fqn, bytes);
+        }
+        return jar;
+    }
+
+    private static void writeJarEntry(JarOutputStream jos, String fqn, byte[] bytes) throws IOException {
+        jos.putNextEntry(new JarEntry(internal(fqn) + ".class"));
+        jos.write(bytes);
+        jos.closeEntry();
     }
 
     @Test

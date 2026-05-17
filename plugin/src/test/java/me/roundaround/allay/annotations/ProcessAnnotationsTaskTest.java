@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
+import static me.roundaround.allay.annotations.TestClassFactory.classWithFabricEnvironment;
 import static me.roundaround.allay.annotations.TestClassFactory.classWithTypeEntrypoint;
 import static me.roundaround.allay.annotations.TestClassFactory.injectedInterface;
 import static me.roundaround.allay.annotations.TestClassFactory.internal;
@@ -139,6 +140,68 @@ class ProcessAnnotationsTaskTest {
     }
 
     @Test
+    void gameClientJarUnsetSkipsEnvRefinement() throws IOException {
+        // No game client JAR wired → the refinement pass is a no-op and every
+        // non-overridden mixin lands at "mixins" (common). Mirrors the unit-
+        // test path that today's ProcessAnnotationsTaskTest cases hit.
+        Path projectClasses = writeClasses(
+                "com.example.ClientGuiMixin",
+                mixinClass("com.example.ClientGuiMixin",
+                        "net.minecraft.client.gui.Gui"));
+
+        task.getProjectClasses().from(projectClasses.toFile());
+        task.process();
+
+        ScanResult result = readResult();
+        assertEquals("mixins", result.mixins().get("com.example.ClientGuiMixin").env(),
+                "no game JAR input → default to common, even for a client-namespaced target");
+    }
+
+    @Test
+    void gameClientJarWithAnnotatedTargetRefinesMixinEnv() throws IOException {
+        // End-to-end: the consumer's mixin targets a class the synthetic game
+        // JAR has marked @Environment(CLIENT). The task's refinement pass
+        // reads it and the resulting JSON carries env="client".
+        Path projectClasses = writeClasses(
+                "com.example.ClientGuiMixin",
+                mixinClass("com.example.ClientGuiMixin",
+                        "net.minecraft.client.gui.Gui"));
+        File gameJar = writeGameJar(
+                "net.minecraft.client.gui.Gui",
+                classWithFabricEnvironment("net.minecraft.client.gui.Gui", "CLIENT"));
+
+        task.getProjectClasses().from(projectClasses.toFile());
+        task.getGameClientJar().set(gameJar);
+        task.process();
+
+        ScanResult result = readResult();
+        assertEquals("client", result.mixins().get("com.example.ClientGuiMixin").env(),
+                "game-class @Environment(CLIENT) refines mixin env through the task");
+    }
+
+    @Test
+    void gameClientJarUnannotatedTargetLeavesMixinAtCommon() throws IOException {
+        // The mixin targets a class that's in the game JAR but bears no
+        // env annotation (matches today's raw Mojang client.jar). Result:
+        // mixin stays at common — the refinement pass found nothing to apply.
+        Path projectClasses = writeClasses(
+                "com.example.WorldMixin",
+                mixinClass("com.example.WorldMixin",
+                        "net.minecraft.world.level.Level"));
+        File gameJar = writeGameJar(
+                "net.minecraft.world.level.Level",
+                classWithTypeEntrypoint("net.minecraft.world.level.Level", "main"));
+
+        task.getProjectClasses().from(projectClasses.toFile());
+        task.getGameClientJar().set(gameJar);
+        task.process();
+
+        ScanResult result = readResult();
+        assertEquals("mixins", result.mixins().get("com.example.WorldMixin").env(),
+                "unannotated target in game JAR → mixin env stays common");
+    }
+
+    @Test
     void libraryAndConsumerInterfacesMergeOnSameKey() throws IOException {
         // Both consumer and library declare @InjectedInterface on
         // (different) interfaces with different target classes; both
@@ -197,6 +260,17 @@ class ProcessAnnotationsTaskTest {
                 jos.write(bytes);
                 jos.closeEntry();
             }
+        }
+        return jar;
+    }
+
+    private File writeGameJar(String fqn, byte[] bytes) throws IOException {
+        File jar = new File(tempDir, "game-" + System.nanoTime() + ".jar");
+        try (OutputStream os = Files.newOutputStream(jar.toPath());
+             JarOutputStream jos = new JarOutputStream(os)) {
+            jos.putNextEntry(new JarEntry(internal(fqn) + ".class"));
+            jos.write(bytes);
+            jos.closeEntry();
         }
         return jar;
     }

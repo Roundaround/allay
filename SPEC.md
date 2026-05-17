@@ -1006,9 +1006,23 @@ ASM. The scan covers two corpora:
 Auto-detection rules for a mixin's environment:
 
 - If `@MixinEnv` overrides exist on the mixin class, use that value.
-- Otherwise, look up the loader `@Environment` annotation on each target class:
+- Otherwise, look up the loader's env-strip annotation on each target class:
+  Fabric's `@net.fabricmc.api.Environment(EnvType.{CLIENT,SERVER})`, or
+  NeoForge / Forge's `@OnlyIn(Dist.{CLIENT,DEDICATED_SERVER})` from
+  `net.neoforged.api.distmarker` / `net.minecraftforge.api.distmarker`
+  respectively. The scanner accepts all three descriptors; `EnvType.SERVER`
+  and `Dist.DEDICATED_SERVER` normalize to the same canonical `"server"`.
   - All targets agree on the same environment → use it.
   - Targets disagree, or any target has no environment annotation → `mixins` (common).
+
+> The raw Mojang JAR downloaded by `fetchGameJars` today carries none of
+> these — Mojang ships pure source bytecode and the loader-side strippers
+> apply their annotations later. Refinement against the raw JAR is therefore
+> a no-op in practice, and every non-overridden mixin lands at common. The
+> substrate exists so that swapping in a loader-annotated JAR source later
+> (e.g. AL-015's interface-injection-patched JAR, or a future deobf path
+> that runs the loader's stripping pass first) lights env detection up
+> without touching `ProcessAnnotationsTask` or `ClassFileScanner`.
 
 The scan output is serialized to a single text file (`build/allay/annotations/out.txt`),
 which `populateModResources` later reads. This indirection keeps the heavy task properly
