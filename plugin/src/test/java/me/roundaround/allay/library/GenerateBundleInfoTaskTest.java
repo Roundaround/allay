@@ -35,7 +35,7 @@ class GenerateBundleInfoTaskTest {
 
     @Test
     void writesClassUnderLibraryNamespace() throws IOException {
-        task.getBundleInfoFqn().set("me.roundaround.roundalib.gen.BundleInfo");
+        task.getBundleInfoFqn().set("me.roundaround.samplelib.gen.BundleInfo");
         task.getGroupId().set("com.example");
         task.getModId().set("testmod");
         task.getModVersion().set("0.1.0");
@@ -46,7 +46,7 @@ class GenerateBundleInfoTaskTest {
         task.generate();
 
         Path expected = tempDir.toPath()
-                .resolve("me/roundaround/roundalib/gen/BundleInfo.java");
+                .resolve("me/roundaround/samplelib/gen/BundleInfo.java");
         assertTrue(Files.exists(expected),
                 "BundleInfo source written under the LIBRARY's namespace, not the consumer's. "
                         + "(The Shadow JAR step relocates it to the consumer namespace.)");
@@ -54,7 +54,7 @@ class GenerateBundleInfoTaskTest {
 
     @Test
     void emittedSourceContainsConsumerIdentityFields() throws IOException {
-        task.getBundleInfoFqn().set("me.roundaround.roundalib.gen.BundleInfo");
+        task.getBundleInfoFqn().set("me.roundaround.samplelib.gen.BundleInfo");
         task.getGroupId().set("com.example");
         task.getModId().set("testmod");
         task.getModVersion().set("0.1.0");
@@ -65,8 +65,8 @@ class GenerateBundleInfoTaskTest {
         task.generate();
 
         String source = Files.readString(tempDir.toPath()
-                .resolve("me/roundaround/roundalib/gen/BundleInfo.java"));
-        assertTrue(source.contains("package me.roundaround.roundalib.gen;"),
+                .resolve("me/roundaround/samplelib/gen/BundleInfo.java"));
+        assertTrue(source.contains("package me.roundaround.samplelib.gen;"),
                 "package declaration matches FQN: " + source);
         assertTrue(source.contains("public final class BundleInfo {"),
                 "class is final: " + source);
@@ -125,7 +125,7 @@ class GenerateBundleInfoTaskTest {
 
     @Test
     void escapesSpecialCharactersInStringLiterals() throws IOException {
-        task.getBundleInfoFqn().set("me.roundaround.roundalib.gen.BundleInfo");
+        task.getBundleInfoFqn().set("me.roundaround.samplelib.gen.BundleInfo");
         task.getGroupId().set("com.example");
         // Null character in identifiers isn't realistic but quoting must handle
         // backslash + quote characters cleanly. Use a fullVersion containing both.
@@ -138,14 +138,14 @@ class GenerateBundleInfoTaskTest {
         task.generate();
 
         String source = Files.readString(tempDir.toPath()
-                .resolve("me/roundaround/roundalib/gen/BundleInfo.java"));
+                .resolve("me/roundaround/samplelib/gen/BundleInfo.java"));
         assertTrue(source.contains("VERSION = \"0.1.0\\\"with\\\\escapes\";"),
                 "Quote and backslash escaped in string literal: " + source);
     }
 
     @Test
     void rerunOverwritesExistingFile() throws IOException {
-        task.getBundleInfoFqn().set("me.roundaround.roundalib.gen.BundleInfo");
+        task.getBundleInfoFqn().set("me.roundaround.samplelib.gen.BundleInfo");
         task.getGroupId().set("com.example");
         task.getModId().set("testmod");
         task.getModVersion().set("0.1.0");
@@ -159,7 +159,7 @@ class GenerateBundleInfoTaskTest {
         task.generate();
 
         String source = Files.readString(tempDir.toPath()
-                .resolve("me/roundaround/roundalib/gen/BundleInfo.java"));
+                .resolve("me/roundaround/samplelib/gen/BundleInfo.java"));
         assertTrue(source.contains("MOD_ID = \"renamed\""),
                 "Second run overwrote the file: " + source);
     }

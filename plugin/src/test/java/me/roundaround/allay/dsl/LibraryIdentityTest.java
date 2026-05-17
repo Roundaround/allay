@@ -9,9 +9,9 @@ class LibraryIdentityTest {
 
     @Test
     void parseExtractsGroupAndId() {
-        LibraryIdentity id = LibraryIdentity.parse("me.roundaround:roundalib");
+        LibraryIdentity id = LibraryIdentity.parse("me.roundaround:samplelib");
         assertEquals("me.roundaround", id.group());
-        assertEquals("roundalib", id.id());
+        assertEquals("samplelib", id.id());
     }
 
     @Test
@@ -50,9 +50,9 @@ class LibraryIdentityTest {
     }
 
     @Test
-    void bomCoordinateForRoundalib() {
-        LibraryIdentity id = LibraryIdentity.parse("me.roundaround:roundalib");
-        assertEquals("me.roundaround:roundalib-bom:1.2.3+26.1.4",
+    void bomCoordinateForSamplelib() {
+        LibraryIdentity id = LibraryIdentity.parse("me.roundaround:samplelib");
+        assertEquals("me.roundaround:samplelib-bom:1.2.3+26.1.4",
                 id.bomCoordinate("1.2.3", "26.1.4"));
     }
 

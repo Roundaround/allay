@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LibraryExtensionTest {
 
-    private static final String ROUNDALIB = "me.roundaround:roundalib";
+    private static final String SAMPLELIB = "me.roundaround:samplelib";
 
     private final Project project = ProjectBuilder.builder().build();
 
@@ -38,7 +38,7 @@ class LibraryExtensionTest {
     @Test
     void inactiveWithOnlyLibraryId() {
         LibraryExtension ext = newExtension();
-        assertFalse(ext.isActive(ROUNDALIB),
+        assertFalse(ext.isActive(SAMPLELIB),
                 "library_id alone isn't enough — version must also be set");
     }
 
@@ -46,7 +46,7 @@ class LibraryExtensionTest {
     void inactiveWithBlankVersion() {
         LibraryExtension ext = newExtension();
         ext.getVersion().set("   ");
-        assertFalse(ext.isActive(ROUNDALIB), "blank version doesn't activate");
+        assertFalse(ext.isActive(SAMPLELIB), "blank version doesn't activate");
     }
 
     @Test
@@ -56,7 +56,7 @@ class LibraryExtensionTest {
         // block; isActive predicates over the Allay-side knobs only.
         LibraryExtension ext = newExtension();
         ext.getVersion().set("1.0.0");
-        assertTrue(ext.isActive(ROUNDALIB));
+        assertTrue(ext.isActive(SAMPLELIB));
     }
 
     @Test

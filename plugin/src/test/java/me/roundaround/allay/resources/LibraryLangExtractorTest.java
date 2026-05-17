@@ -26,18 +26,18 @@ class LibraryLangExtractorTest {
 
     @Test
     void extractsLangFilesFromJarUnderNamespace() throws IOException {
-        File jar = tempDir.resolve("roundalib-core-1.0.0+26.1.jar").toFile();
+        File jar = tempDir.resolve("samplelib-core-1.0.0+26.1.jar").toFile();
         writeJar(jar, Map.of(
-                "assets/roundalib/lang/en_us.json", "{\"core.title\": \"Core\"}",
-                "assets/roundalib/lang/fr_fr.json", "{\"core.title\": \"Coeur\"}",
+                "assets/samplelib/lang/en_us.json", "{\"core.title\": \"Core\"}",
+                "assets/samplelib/lang/fr_fr.json", "{\"core.title\": \"Coeur\"}",
                 // Decoy: outside the namespace — must be ignored.
                 "assets/other/lang/en_us.json", "{\"other.title\": \"Skip\"}",
                 // Decoy: not a JSON — must be ignored.
-                "assets/roundalib/lang/notes.txt", "should not appear"
+                "assets/samplelib/lang/notes.txt", "should not appear"
         ));
 
         Path stagingDir = tempDir.resolve("staging");
-        List<Path> extracted = LibraryLangExtractor.extract(List.of(jar), "roundalib", stagingDir);
+        List<Path> extracted = LibraryLangExtractor.extract(List.of(jar), "samplelib", stagingDir);
 
         List<String> filenames = extracted.stream()
                 .map(p -> p.getFileName().toString())
@@ -47,25 +47,25 @@ class LibraryLangExtractorTest {
                 "Only .json files under the matching namespace are extracted");
 
         // Per-JAR subdirectory layout: stagingDir/{jarBaseName}/{filename}
-        Path enUs = stagingDir.resolve("roundalib-core-1.0.0+26.1").resolve("en_us.json");
+        Path enUs = stagingDir.resolve("samplelib-core-1.0.0+26.1").resolve("en_us.json");
         assertTrue(Files.exists(enUs), "Per-JAR subdir layout: " + enUs);
         assertEquals("{\"core.title\": \"Core\"}", Files.readString(enUs).trim());
     }
 
     @Test
     void multipleJarsWithSameFilenameStayedSeparateOnDisk() throws IOException {
-        File coreJar = tempDir.resolve("roundalib-core.jar").toFile();
-        File guiJar = tempDir.resolve("roundalib-gui.jar").toFile();
-        writeJar(coreJar, Map.of("assets/roundalib/lang/en_us.json", "{\"a\": \"1\"}"));
-        writeJar(guiJar, Map.of("assets/roundalib/lang/en_us.json", "{\"b\": \"2\"}"));
+        File coreJar = tempDir.resolve("samplelib-core.jar").toFile();
+        File guiJar = tempDir.resolve("samplelib-gui.jar").toFile();
+        writeJar(coreJar, Map.of("assets/samplelib/lang/en_us.json", "{\"a\": \"1\"}"));
+        writeJar(guiJar, Map.of("assets/samplelib/lang/en_us.json", "{\"b\": \"2\"}"));
 
         Path stagingDir = tempDir.resolve("staging");
-        List<Path> extracted = LibraryLangExtractor.extract(List.of(coreJar, guiJar), "roundalib", stagingDir);
+        List<Path> extracted = LibraryLangExtractor.extract(List.of(coreJar, guiJar), "samplelib", stagingDir);
 
         assertEquals(2, extracted.size(),
                 "Both en_us.json files extracted into per-JAR subdirs without colliding");
-        assertTrue(Files.exists(stagingDir.resolve("roundalib-core").resolve("en_us.json")));
-        assertTrue(Files.exists(stagingDir.resolve("roundalib-gui").resolve("en_us.json")));
+        assertTrue(Files.exists(stagingDir.resolve("samplelib-core").resolve("en_us.json")));
+        assertTrue(Files.exists(stagingDir.resolve("samplelib-gui").resolve("en_us.json")));
     }
 
     @Test
@@ -74,7 +74,7 @@ class LibraryLangExtractorTest {
         writeJar(jar, Map.of("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n\n"));
 
         Path stagingDir = tempDir.resolve("staging");
-        List<Path> extracted = LibraryLangExtractor.extract(List.of(jar), "roundalib", stagingDir);
+        List<Path> extracted = LibraryLangExtractor.extract(List.of(jar), "samplelib", stagingDir);
 
         assertTrue(extracted.isEmpty(),
                 "JAR without assets/{namespace}/lang/ contributes no entries");
@@ -84,11 +84,11 @@ class LibraryLangExtractorTest {
     void nonExistentJarsAreSkippedSilently() throws IOException {
         File realJar = tempDir.resolve("real.jar").toFile();
         File missing = tempDir.resolve("missing.jar").toFile();
-        writeJar(realJar, Map.of("assets/roundalib/lang/en_us.json", "{}"));
+        writeJar(realJar, Map.of("assets/samplelib/lang/en_us.json", "{}"));
 
         Path stagingDir = tempDir.resolve("staging");
         List<Path> extracted = LibraryLangExtractor.extract(
-                List.of(missing, realJar), "roundalib", stagingDir);
+                List.of(missing, realJar), "samplelib", stagingDir);
 
         assertEquals(1, extracted.size(),
                 "Missing JAR skipped; real one still extracted");

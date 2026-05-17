@@ -23,14 +23,14 @@ class LibraryClassTweakerExtractorTest {
 
     @Test
     void parsesClassTweakerFromBundleJar() throws IOException {
-        File jar = makeJar("roundalib-core.jar",
-                "roundalib.classtweaker",
+        File jar = makeJar("samplelib-core.jar",
+                "samplelib.classtweaker",
                 """
                         classTweaker v1 official
                         accessible class net/example/Foo
                         """);
         List<ClassTweaker> extracted = LibraryClassTweakerExtractor.extract(
-                List.of(jar), "roundalib");
+                List.of(jar), "samplelib");
         assertEquals(1, extracted.size());
         assertEquals(1, extracted.get(0).entries().size());
         ClassTweaker.ClassTarget t = (ClassTweaker.ClassTarget) extracted.get(0).entries().get(0).target();
@@ -42,12 +42,12 @@ class LibraryClassTweakerExtractorTest {
         // A real-world library has multiple module JARs all sharing the
         // same libNamespace. Each module may ship a class tweaker; the
         // extractor returns one ClassTweaker per JAR that has one.
-        File a = makeJar("roundalib-core.jar", "roundalib.classtweaker",
+        File a = makeJar("samplelib-core.jar", "samplelib.classtweaker",
                 "classTweaker v1 official\naccessible class net/example/A\n");
-        File b = makeJar("roundalib-gui.jar", "roundalib.classtweaker",
+        File b = makeJar("samplelib-gui.jar", "samplelib.classtweaker",
                 "classTweaker v1 official\naccessible class net/example/B\n");
         List<ClassTweaker> extracted = LibraryClassTweakerExtractor.extract(
-                List.of(a, b), "roundalib");
+                List.of(a, b), "samplelib");
         assertEquals(2, extracted.size());
     }
 
@@ -56,11 +56,11 @@ class LibraryClassTweakerExtractorTest {
         // A library module that doesn't widen anything ships no
         // .classtweaker file. The extractor silently moves on; consumers
         // of the result iterate over what's present.
-        File withCt = makeJar("a.jar", "roundalib.classtweaker",
+        File withCt = makeJar("a.jar", "samplelib.classtweaker",
                 "classTweaker v1 official\naccessible class net/example/Foo\n");
         File withoutCt = makeJar("b.jar", "some/other/path.json", "{}");
         List<ClassTweaker> extracted = LibraryClassTweakerExtractor.extract(
-                List.of(withCt, withoutCt), "roundalib");
+                List.of(withCt, withoutCt), "samplelib");
         assertEquals(1, extracted.size());
     }
 
@@ -72,7 +72,7 @@ class LibraryClassTweakerExtractorTest {
         File missing = new File(tempDir, "does-not-exist.jar");
         assertTrue(!missing.exists());
         List<ClassTweaker> extracted = LibraryClassTweakerExtractor.extract(
-                List.of(missing), "roundalib");
+                List.of(missing), "samplelib");
         assertEquals(0, extracted.size());
     }
 
@@ -81,10 +81,10 @@ class LibraryClassTweakerExtractorTest {
         // Library JAR ships a malformed class tweaker — the build-log
         // error should point at the JAR so the user knows which library
         // is wrong, not just what the syntax error was.
-        File jar = makeJar("broken-lib.jar", "roundalib.classtweaker",
+        File jar = makeJar("broken-lib.jar", "samplelib.classtweaker",
                 "classTweaker v1 named\n");  // wrong namespace
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> LibraryClassTweakerExtractor.extract(List.of(jar), "roundalib"));
+                () -> LibraryClassTweakerExtractor.extract(List.of(jar), "samplelib"));
         assertTrue(ex.getMessage().contains("broken-lib.jar"),
                 "Error names the offending JAR: " + ex.getMessage());
         assertTrue(ex.getMessage().contains("official"),
@@ -97,9 +97,9 @@ class LibraryClassTweakerExtractorTest {
         // file at a different namespace path is not picked up.
         File jar = makeJar("other-lib.jar", "other.classtweaker",
                 "classTweaker v1 official\naccessible class net/example/Foo\n");
-        // Looking for `roundalib.classtweaker` — won't find anything.
+        // Looking for `samplelib.classtweaker` — won't find anything.
         List<ClassTweaker> empty = LibraryClassTweakerExtractor.extract(
-                List.of(jar), "roundalib");
+                List.of(jar), "samplelib");
         assertEquals(0, empty.size());
         // But looking for `other.classtweaker` — finds it.
         List<ClassTweaker> found = LibraryClassTweakerExtractor.extract(

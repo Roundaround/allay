@@ -82,12 +82,12 @@ class ResourcesConfiguratorFunctionalTest {
 
     @Test
     void libraryLangFilesMergeIntoConsumerLangOutput() throws IOException {
-        // Build a fixture library JAR carrying assets/roundalib/lang/en_us.json.
-        File libJar = new File(projectDir, "fixtures/roundalib-core-1.0.0+26.1.jar");
+        // Build a fixture library JAR carrying assets/samplelib/lang/en_us.json.
+        File libJar = new File(projectDir, "fixtures/samplelib-core-1.0.0+26.1.jar");
         libJar.getParentFile().mkdirs();
         try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
              var jos = new java.util.jar.JarOutputStream(os)) {
-            jos.putNextEntry(new java.util.jar.JarEntry("assets/roundalib/lang/en_us.json"));
+            jos.putNextEntry(new java.util.jar.JarEntry("assets/samplelib/lang/en_us.json"));
             jos.write("""
                     {"core.title": "From Library", "library.only": "Only In Library"}
                     """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -127,8 +127,8 @@ class ResourcesConfiguratorFunctionalTest {
                 tasks.named<PopulateModResourcesTask>("populateModResources") {
                     setDependsOn(emptySet<Any>())
                     scanResultFile.set(file("stub-scan.json"))
-                    libraryBundleJars.setFrom(files("fixtures/roundalib-core-1.0.0+26.1.jar"))
-                    libraryAssetNamespace.set("roundalib")
+                    libraryBundleJars.setFrom(files("fixtures/samplelib-core-1.0.0+26.1.jar"))
+                    libraryAssetNamespace.set("samplelib")
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """
@@ -167,7 +167,7 @@ class ResourcesConfiguratorFunctionalTest {
         // Build a fixture library JAR with a fabric.mod.json that references
         // one mixin config, plus the mixin config itself with a package field
         // pointing at the library's namespace.
-        File libJar = new File(projectDir, "fixtures/roundalib-core-1.0.0+26.1.jar");
+        File libJar = new File(projectDir, "fixtures/samplelib-core-1.0.0+26.1.jar");
         libJar.getParentFile().mkdirs();
         try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
              var jos = new java.util.jar.JarOutputStream(os)) {
@@ -175,17 +175,17 @@ class ResourcesConfiguratorFunctionalTest {
             jos.write("""
                     {
                       "schemaVersion": 1,
-                      "id": "roundalib",
-                      "mixins": ["roundalib.core.mixins.json"]
+                      "id": "samplelib",
+                      "mixins": ["samplelib.core.mixins.json"]
                     }
                     """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             jos.closeEntry();
-            jos.putNextEntry(new java.util.jar.JarEntry("roundalib.core.mixins.json"));
+            jos.putNextEntry(new java.util.jar.JarEntry("samplelib.core.mixins.json"));
             jos.write("""
                     {
                       "required": true,
                       "minVersion": "0.8",
-                      "package": "me.roundaround.roundalib.core.mixin",
+                      "package": "me.roundaround.samplelib.core.mixin",
                       "mixins": ["FooMixin"]
                     }
                     """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -209,10 +209,10 @@ class ResourcesConfiguratorFunctionalTest {
                 tasks.named<PopulateModResourcesTask>("populateModResources") {
                     setDependsOn(emptySet<Any>())
                     scanResultFile.set(file("stub-scan.json"))
-                    libraryBundleJars.setFrom(files("fixtures/roundalib-core-1.0.0+26.1.jar"))
-                    libraryAssetNamespace.set("roundalib")
-                    libraryPackagePrefix.set("me.roundaround.roundalib")
-                    relocatedLibraryPackagePrefix.set("com.example.testmod.roundalib")
+                    libraryBundleJars.setFrom(files("fixtures/samplelib-core-1.0.0+26.1.jar"))
+                    libraryAssetNamespace.set("samplelib")
+                    libraryPackagePrefix.set("me.roundaround.samplelib")
+                    relocatedLibraryPackagePrefix.set("com.example.testmod.samplelib")
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """
@@ -228,12 +228,12 @@ class ResourcesConfiguratorFunctionalTest {
         // The rewritten library mixin config landed in the populate output dir
         // with the consumer's modId prefix.
         File rewritten = new File(projectDir,
-                "build/allay/resources/testmod.roundalib.core.mixins.json");
+                "build/allay/resources/testmod.samplelib.core.mixins.json");
         assertTrue(rewritten.exists(),
                 "Rewritten library mixin config emitted: " + rewritten);
 
         String configContent = java.nio.file.Files.readString(rewritten.toPath());
-        assertTrue(configContent.contains("\"package\": \"com.example.testmod.roundalib.core.mixin\""),
+        assertTrue(configContent.contains("\"package\": \"com.example.testmod.samplelib.core.mixin\""),
                 "Library mixin's package field rewritten to relocated namespace: " + configContent);
         assertTrue(configContent.contains("FooMixin"),
                 "Library mixin class names preserved: " + configContent);
@@ -243,7 +243,7 @@ class ResourcesConfiguratorFunctionalTest {
         File patchedManifest = new File(projectDir, "build/allay/resources/fabric.mod.json");
         assertTrue(patchedManifest.exists(), "fabric.mod.json patched at expected path");
         String manifestContent = java.nio.file.Files.readString(patchedManifest.toPath());
-        assertTrue(manifestContent.contains("testmod.roundalib.core.mixins.json"),
+        assertTrue(manifestContent.contains("testmod.samplelib.core.mixins.json"),
                 "Library mixin config referenced in patched manifest's mixins array: " + manifestContent);
     }
 
@@ -708,11 +708,11 @@ class ResourcesConfiguratorFunctionalTest {
         // class tweaker and writes the union back at the consumer's
         // path. Consumer entries win on collisions per SPEC §5.4
         // "consumer wins" direction.
-        File libJar = new File(projectDir, "fixtures/roundalib-core-1.0.0+26.1.jar");
+        File libJar = new File(projectDir, "fixtures/samplelib-core-1.0.0+26.1.jar");
         libJar.getParentFile().mkdirs();
         try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
              var jos = new java.util.jar.JarOutputStream(os)) {
-            jos.putNextEntry(new java.util.jar.JarEntry("roundalib.classtweaker"));
+            jos.putNextEntry(new java.util.jar.JarEntry("samplelib.classtweaker"));
             jos.write("""
                     classTweaker v1 official
                     accessible class net/minecraft/world/level/Level
@@ -743,8 +743,8 @@ class ResourcesConfiguratorFunctionalTest {
                 tasks.named<PopulateModResourcesTask>("populateModResources") {
                     setDependsOn(emptySet<Any>())
                     scanResultFile.set(file("stub-scan.json"))
-                    libraryBundleJars.setFrom(files("fixtures/roundalib-core-1.0.0+26.1.jar"))
-                    libraryAssetNamespace.set("roundalib")
+                    libraryBundleJars.setFrom(files("fixtures/samplelib-core-1.0.0+26.1.jar"))
+                    libraryAssetNamespace.set("samplelib")
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """
@@ -783,11 +783,11 @@ class ResourcesConfiguratorFunctionalTest {
         // Fabric-only directives are still parsed (and would round-trip
         // on Fabric) but get dropped from the AT-side output per
         // SPEC §5.17.7.
-        File libJar = new File(projectDir, "fixtures/roundalib-core-1.0.0+26.1.jar");
+        File libJar = new File(projectDir, "fixtures/samplelib-core-1.0.0+26.1.jar");
         libJar.getParentFile().mkdirs();
         try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
              var jos = new java.util.jar.JarOutputStream(os)) {
-            jos.putNextEntry(new java.util.jar.JarEntry("roundalib.classtweaker"));
+            jos.putNextEntry(new java.util.jar.JarEntry("samplelib.classtweaker"));
             jos.write("""
                     classTweaker v1 official
                     accessible class net/minecraft/world/level/Level
@@ -819,8 +819,8 @@ class ResourcesConfiguratorFunctionalTest {
                 tasks.named<PopulateModResourcesTask>("populateModResources") {
                     setDependsOn(emptySet<Any>())
                     scanResultFile.set(file("stub-scan.json"))
-                    libraryBundleJars.setFrom(files("fixtures/roundalib-core-1.0.0+26.1.jar"))
-                    libraryAssetNamespace.set("roundalib")
+                    libraryBundleJars.setFrom(files("fixtures/samplelib-core-1.0.0+26.1.jar"))
+                    libraryAssetNamespace.set("samplelib")
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """
@@ -864,11 +864,11 @@ class ResourcesConfiguratorFunctionalTest {
         // documented on ClassTweaker.union; it's worth asserting from
         // the populate-task end-to-end path so a regression here
         // surfaces in the integration layer too.)
-        File libJar = new File(projectDir, "fixtures/roundalib-core-1.0.0+26.1.jar");
+        File libJar = new File(projectDir, "fixtures/samplelib-core-1.0.0+26.1.jar");
         libJar.getParentFile().mkdirs();
         try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
              var jos = new java.util.jar.JarOutputStream(os)) {
-            jos.putNextEntry(new java.util.jar.JarEntry("roundalib.classtweaker"));
+            jos.putNextEntry(new java.util.jar.JarEntry("samplelib.classtweaker"));
             jos.write("""
                     classTweaker v1 official
                     transitive-accessible class net/minecraft/world/level/Level
@@ -898,8 +898,8 @@ class ResourcesConfiguratorFunctionalTest {
                 tasks.named<PopulateModResourcesTask>("populateModResources") {
                     setDependsOn(emptySet<Any>())
                     scanResultFile.set(file("stub-scan.json"))
-                    libraryBundleJars.setFrom(files("fixtures/roundalib-core-1.0.0+26.1.jar"))
-                    libraryAssetNamespace.set("roundalib")
+                    libraryBundleJars.setFrom(files("fixtures/samplelib-core-1.0.0+26.1.jar"))
+                    libraryAssetNamespace.set("samplelib")
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """

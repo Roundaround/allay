@@ -26,7 +26,7 @@ class AllayDslFunctionalTest {
     @Test
     void fullDslEvaluatesUnderConfigurationCache() throws IOException {
         writeSettings();
-        writeGradleProperties("library_id=me.roundaround:roundalib\n");
+        writeGradleProperties("library_id=me.roundaround:samplelib\n");
         write(new File(projectDir, "build.gradle.kts"), """
                 plugins {
                     id("me.roundaround.allay")

@@ -66,10 +66,10 @@ class LibraryBundleConfiguratorPerLoaderRewriteTest {
 
     @Test
     void noRewriteForSameGroupButDifferentLibId() {
-        // Trove and roundalib share the me.roundaround group; the rule
-        // must not rewrite a roundalib-* dep when the library_id is trove.
+        // Trove and samplelib share the me.roundaround group; the rule
+        // must not rewrite a samplelib-* dep when the library_id is trove.
         assertNull(computePerLoaderRewrite(
-                LIB_GROUP, "roundalib-core", LIB_GROUP, LIB_ID, "fabric"));
+                LIB_GROUP, "samplelib-core", LIB_GROUP, LIB_ID, "fabric"));
     }
 
     @Test
@@ -89,9 +89,9 @@ class LibraryBundleConfiguratorPerLoaderRewriteTest {
     }
 
     @Test
-    void worksForRoundalibIdToo() {
+    void worksForSamplelibIdToo() {
         // Verify the helper isn't accidentally trove-specific.
-        assertEquals("roundalib-fabric-core",
-                computePerLoaderRewrite("me.roundaround", "roundalib-core", "me.roundaround", "roundalib", "fabric"));
+        assertEquals("samplelib-fabric-core",
+                computePerLoaderRewrite("me.roundaround", "samplelib-core", "me.roundaround", "samplelib", "fabric"));
     }
 }

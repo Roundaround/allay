@@ -34,11 +34,11 @@ class LibraryBundleConfiguratorRelocateTest {
         writeJar(jar, Map.of(
                 // Consumer's fabric.mod.json — references the relocated package.
                 "fabric.mod.json", """
-                        {"id":"testmod","mixins":["testmod.roundalib.core.mixins.json"]}
+                        {"id":"testmod","mixins":["testmod.samplelib.core.mixins.json"]}
                         """,
                 // A bundled mixin config that still mentions the unrelocated namespace.
-                "testmod.roundalib.core.mixins.json", """
-                        {"package":"me.roundaround.roundalib.core.mixin","mixins":["FooMixin"]}
+                "testmod.samplelib.core.mixins.json", """
+                        {"package":"me.roundaround.samplelib.core.mixin","mixins":["FooMixin"]}
                         """,
                 // META-INF stays untouched (the doLast only walks JAR-root .mixins.json
                 // entries and the consumer manifest path; META-INF is out of scope).
@@ -48,19 +48,19 @@ class LibraryBundleConfiguratorRelocateTest {
         LibraryBundleConfigurator.relocateJsonResources(
                 jar,
                 "fabric.mod.json",
-                "me.roundaround.roundalib",
-                "com.example.testmod.roundalib");
+                "me.roundaround.samplelib",
+                "com.example.testmod.samplelib");
 
         try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
-            String mixinAfter = Files.readString(fs.getPath("/testmod.roundalib.core.mixins.json"));
-            assertTrue(mixinAfter.contains("\"package\":\"com.example.testmod.roundalib.core.mixin\""),
+            String mixinAfter = Files.readString(fs.getPath("/testmod.samplelib.core.mixins.json"));
+            assertTrue(mixinAfter.contains("\"package\":\"com.example.testmod.samplelib.core.mixin\""),
                     "mixin config package rewritten: " + mixinAfter);
 
             String manifestAfter = Files.readString(fs.getPath("/fabric.mod.json"));
             // Manifest only contained the renamed config filename (not the package
             // string itself), so the relocation pass leaves it byte-for-byte equal.
             assertEquals("""
-                    {"id":"testmod","mixins":["testmod.roundalib.core.mixins.json"]}
+                    {"id":"testmod","mixins":["testmod.samplelib.core.mixins.json"]}
                     """.trim(), manifestAfter.trim(),
                     "Consumer manifest preserved when no original-prefix occurrence: " + manifestAfter);
 
@@ -78,22 +78,22 @@ class LibraryBundleConfiguratorRelocateTest {
                         modLoader = "javafml"
                         # Reference to a module under the library's pre-relocation namespace.
                         [[mixins]]
-                        config = "me.roundaround.roundalib.core.mixin.config"
+                        config = "me.roundaround.samplelib.core.mixin.config"
                         """,
-                "testmod.roundalib.core.mixins.json", """
-                        {"package":"me.roundaround.roundalib.core.mixin"}
+                "testmod.samplelib.core.mixins.json", """
+                        {"package":"me.roundaround.samplelib.core.mixin"}
                         """
         ));
 
         LibraryBundleConfigurator.relocateJsonResources(
                 jar,
                 "META-INF/neoforge.mods.toml",
-                "me.roundaround.roundalib",
-                "com.example.testmod.roundalib");
+                "me.roundaround.samplelib",
+                "com.example.testmod.samplelib");
 
         try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
             String tomlAfter = Files.readString(fs.getPath("/META-INF/neoforge.mods.toml"));
-            assertTrue(tomlAfter.contains("com.example.testmod.roundalib.core.mixin.config"),
+            assertTrue(tomlAfter.contains("com.example.testmod.samplelib.core.mixin.config"),
                     "TOML manifest path correctly rewritten: " + tomlAfter);
         }
     }
@@ -103,20 +103,20 @@ class LibraryBundleConfiguratorRelocateTest {
         // Sources JAR analog: no consumer manifest, just a couple of .mixins.json.
         File jar = new File(tempDir, "shaded-sources.jar");
         writeJar(jar, Map.of(
-                "testmod.roundalib.core.mixins.json", """
-                        {"package":"me.roundaround.roundalib.core.mixin"}
+                "testmod.samplelib.core.mixins.json", """
+                        {"package":"me.roundaround.samplelib.core.mixin"}
                         """
         ));
 
         LibraryBundleConfigurator.relocateJsonResources(
                 jar,
                 "fabric.mod.json",
-                "me.roundaround.roundalib",
-                "com.example.testmod.roundalib");
+                "me.roundaround.samplelib",
+                "com.example.testmod.samplelib");
 
         try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
-            String mixinAfter = Files.readString(fs.getPath("/testmod.roundalib.core.mixins.json"));
-            assertTrue(mixinAfter.contains("com.example.testmod.roundalib.core.mixin"),
+            String mixinAfter = Files.readString(fs.getPath("/testmod.samplelib.core.mixins.json"));
+            assertTrue(mixinAfter.contains("com.example.testmod.samplelib.core.mixin"),
                     "Mixin config still rewritten when manifest absent: " + mixinAfter);
         }
     }
@@ -134,7 +134,7 @@ class LibraryBundleConfiguratorRelocateTest {
                           "custom": {
                             "loom:injected_interfaces": {
                               "net/minecraft/client/gui/components/AbstractWidget": [
-                                "me/roundaround/roundalib/client/gui/widget/LayoutElementExt"
+                                "me/roundaround/samplelib/client/gui/widget/LayoutElementExt"
                               ]
                             }
                           }
@@ -145,16 +145,16 @@ class LibraryBundleConfiguratorRelocateTest {
         LibraryBundleConfigurator.relocateJsonResources(
                 jar,
                 "fabric.mod.json",
-                "me.roundaround.roundalib",
-                "com.example.testmod.roundalib");
+                "me.roundaround.samplelib",
+                "com.example.testmod.samplelib");
 
         try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
             String manifestAfter = Files.readString(fs.getPath("/fabric.mod.json"));
             assertTrue(manifestAfter.contains(
-                            "com/example/testmod/roundalib/client/gui/widget/LayoutElementExt"),
+                            "com/example/testmod/samplelib/client/gui/widget/LayoutElementExt"),
                     "library interface FQN rewritten to post-relocation slashed form: "
                             + manifestAfter);
-            assertTrue(!manifestAfter.contains("me/roundaround/roundalib/"),
+            assertTrue(!manifestAfter.contains("me/roundaround/samplelib/"),
                     "no occurrence of pre-relocation slashed prefix remains: "
                             + manifestAfter);
         }
@@ -177,7 +177,7 @@ class LibraryBundleConfiguratorRelocateTest {
                 "META-INF/interface_injections.json", """
                         {
                           "net/minecraft/client/gui/components/AbstractWidget": [
-                            "me/roundaround/roundalib/client/gui/widget/LayoutElementExt"
+                            "me/roundaround/samplelib/client/gui/widget/LayoutElementExt"
                           ]
                         }
                         """
@@ -186,16 +186,16 @@ class LibraryBundleConfiguratorRelocateTest {
         LibraryBundleConfigurator.relocateJsonResources(
                 jar,
                 "META-INF/neoforge.mods.toml",
-                "me.roundaround.roundalib",
-                "com.example.testmod.roundalib");
+                "me.roundaround.samplelib",
+                "com.example.testmod.samplelib");
 
         try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
             String sidecarAfter = Files.readString(
                     fs.getPath("/META-INF/interface_injections.json"));
             assertTrue(sidecarAfter.contains(
-                            "com/example/testmod/roundalib/client/gui/widget/LayoutElementExt"),
+                            "com/example/testmod/samplelib/client/gui/widget/LayoutElementExt"),
                     "library interface FQN in TOML sidecar rewritten: " + sidecarAfter);
-            assertTrue(!sidecarAfter.contains("me/roundaround/roundalib/"),
+            assertTrue(!sidecarAfter.contains("me/roundaround/samplelib/"),
                     "no occurrence of pre-relocation slashed prefix remains in sidecar: "
                             + sidecarAfter);
         }
@@ -216,8 +216,8 @@ class LibraryBundleConfiguratorRelocateTest {
         LibraryBundleConfigurator.relocateJsonResources(
                 jar,
                 "fabric.mod.json",
-                "me.roundaround.roundalib",
-                "com.example.testmod.roundalib");
+                "me.roundaround.samplelib",
+                "com.example.testmod.samplelib");
 
         try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
             String mixinAfter = Files.readString(fs.getPath("/testmod.app.mixins.json"));

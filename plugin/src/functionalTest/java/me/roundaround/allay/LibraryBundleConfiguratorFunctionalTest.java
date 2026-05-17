@@ -32,7 +32,7 @@ class LibraryBundleConfiguratorFunctionalTest {
     void noBundleConfigWhenLibraryIdNotSet() throws IOException {
         writeBuild("""
                 tasks.register("printBundle") {
-                    val byName = configurations.findByName("roundalibBundle")
+                    val byName = configurations.findByName("samplelibBundle")
                     doLast { println("BUNDLE: " + (byName?.name ?: "<missing>")) }
                 }
                 """);
@@ -51,20 +51,20 @@ class LibraryBundleConfiguratorFunctionalTest {
         // block resolves against an existing configuration.
         writeBuild("""
                 tasks.register("printBundle") {
-                    val byName = configurations.findByName("roundalibBundle")
-                    val sources = configurations.findByName("roundalibBundleSources")
+                    val byName = configurations.findByName("samplelibBundle")
+                    val sources = configurations.findByName("samplelibBundleSources")
                     doLast {
                         println("BUNDLE: " + (byName?.name ?: "<missing>"))
                         println("SOURCES: " + (sources?.name ?: "<missing>"))
                     }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:roundalib\n");
+        writeGradleProperties("library_id=me.roundaround:samplelib\n");
 
         String out = run("printBundle").getOutput();
-        assertTrue(out.contains("BUNDLE: roundalibBundle"),
+        assertTrue(out.contains("BUNDLE: samplelibBundle"),
                 "{libId}Bundle eagerly created when library_id is set: " + out);
-        assertTrue(out.contains("SOURCES: roundalibBundleSources"),
+        assertTrue(out.contains("SOURCES: samplelibBundleSources"),
                 "Sources sibling also created eagerly: " + out);
     }
 
@@ -76,14 +76,14 @@ class LibraryBundleConfiguratorFunctionalTest {
         // configuration exists.
         writeBuild("""
                 tasks.register("printBundle") {
-                    val bundle = configurations.findByName("roundalibBundle")!!
+                    val bundle = configurations.findByName("samplelibBundle")!!
                     doLast {
                         println("BUNDLE_PRESENT: " + (bundle != null))
                         println("BUNDLE_DEPS: " + bundle.dependencies.size)
                     }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:roundalib\n");
+        writeGradleProperties("library_id=me.roundaround:samplelib\n");
 
         String out = run("printBundle").getOutput();
         assertTrue(out.contains("BUNDLE_PRESENT: true"));
@@ -105,7 +105,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 tasks.register("printBundle") {
-                    val byName = configurations.findByName("roundalibBundle")
+                    val byName = configurations.findByName("samplelibBundle")
                     val deps = byName?.dependencies?.size ?: -1
                     doLast {
                         println("BUNDLE_PRESENT: " + (byName != null))
@@ -113,7 +113,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:roundalib\n");
+        writeGradleProperties("library_id=me.roundaround:samplelib\n");
 
         String out = run("printBundle").getOutput();
         assertTrue(out.contains("BUNDLE_PRESENT: true"),
@@ -419,7 +419,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     doLast { println("ENABLED: " + task.get().enabled) }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:roundalib\n");
+        writeGradleProperties("library_id=me.roundaround:samplelib\n");
 
         String out = run("printState").getOutput();
         assertTrue(out.contains("ENABLED: false"),
@@ -435,18 +435,18 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:roundalib\n");
+        writeGradleProperties("library_id=me.roundaround:samplelib\n");
 
         run("generateBundleInfo");
 
         File generated = new File(projectDir,
-                "build/generated/sources/java/bundle-info/me/roundaround/roundalib/gen/BundleInfo.java");
+                "build/generated/sources/java/bundle-info/me/roundaround/samplelib/gen/BundleInfo.java");
         assertTrue(generated.exists(),
                 "BundleInfo.java written under the LIBRARY namespace, not the consumer's. "
                         + "Path = " + generated);
 
         String content = java.nio.file.Files.readString(generated.toPath());
-        assertTrue(content.contains("package me.roundaround.roundalib.gen;"),
+        assertTrue(content.contains("package me.roundaround.samplelib.gen;"),
                 "package matches library namespace: " + content);
         assertTrue(content.contains("MOD_ID = \"testmod\""),
                 "consumer's mod_id injected into the library namespace: " + content);
@@ -523,7 +523,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:roundalib\n");
+        writeGradleProperties("library_id=me.roundaround:samplelib\n");
 
         String out = run("printAllStates").getOutput();
         assertTrue(out.contains("JAR: true"),
@@ -552,7 +552,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     doLast { println("SHADOW_ENABLED: " + shadow.get().enabled) }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:roundalib\n");
+        writeGradleProperties("library_id=me.roundaround:samplelib\n");
 
         String out = run("printState").getOutput();
         assertTrue(out.contains("SHADOW_ENABLED: false"),
@@ -580,7 +580,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:roundalib\n");
+        writeGradleProperties("library_id=me.roundaround:samplelib\n");
 
         String out = run("printState").getOutput();
         assertTrue(out.contains("SHADOW_ENABLED: true"),
@@ -601,39 +601,39 @@ class LibraryBundleConfiguratorFunctionalTest {
     void shadowJarRelocatesLibraryClassesAndExcludesLangPlusManifest() throws IOException {
         // Build a fixture library JAR carrying:
         //   - A trivial library .class under the library namespace
-        //   - assets/roundalib/lang/en_us.json (must be excluded — already merged)
+        //   - assets/samplelib/lang/en_us.json (must be excluded — already merged)
         //   - core.mixins.json (must be excluded — already extracted by 11d)
         //   - fabric.mod.json (must be excluded — consumer's is canonical)
-        //   - me/roundaround/roundalib/gen/BundleInfo.class (must be excluded — replaced)
+        //   - me/roundaround/samplelib/gen/BundleInfo.class (must be excluded — replaced)
         //
         // Maven layout (rather than flatDir) so a stub BOM POM can be served
         // alongside the JAR — Allay adds the BOM as a platform() dep on the
         // bundle config, and platform() resolution requires a real POM.
-        File libDir = new File(projectDir, "fixture-repo/me/roundaround/roundalib-core/1.0.0+26.1");
+        File libDir = new File(projectDir, "fixture-repo/me/roundaround/samplelib-core/1.0.0+26.1");
         libDir.mkdirs();
-        File libJar = new File(libDir, "roundalib-core-1.0.0+26.1.jar");
+        File libJar = new File(libDir, "samplelib-core-1.0.0+26.1.jar");
         try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
              var jos = new java.util.jar.JarOutputStream(os)) {
             // Real .class file synthesis with ASM — Shadow rejects fake CAFEBABE
             // magic at parse time when applying relocations.
-            putEntry(jos, "me/roundaround/roundalib/core/Foo.class",
-                    synthesizeEmptyClass("me/roundaround/roundalib/core/Foo"));
-            putEntry(jos, "me/roundaround/roundalib/gen/BundleInfo.class",
-                    synthesizeEmptyClass("me/roundaround/roundalib/gen/BundleInfo"));
-            putEntry(jos, "assets/roundalib/lang/en_us.json", "{\"library.entry\": \"v\"}");
-            putEntry(jos, "assets/roundalib/textures/icon.png", new byte[]{1, 2, 3});
+            putEntry(jos, "me/roundaround/samplelib/core/Foo.class",
+                    synthesizeEmptyClass("me/roundaround/samplelib/core/Foo"));
+            putEntry(jos, "me/roundaround/samplelib/gen/BundleInfo.class",
+                    synthesizeEmptyClass("me/roundaround/samplelib/gen/BundleInfo"));
+            putEntry(jos, "assets/samplelib/lang/en_us.json", "{\"library.entry\": \"v\"}");
+            putEntry(jos, "assets/samplelib/textures/icon.png", new byte[]{1, 2, 3});
             putEntry(jos, "core.mixins.json",
-                    "{\"package\": \"me.roundaround.roundalib.core.mixin\"}");
-            putEntry(jos, "fabric.mod.json", "{\"id\": \"roundalib\"}");
+                    "{\"package\": \"me.roundaround.samplelib.core.mixin\"}");
+            putEntry(jos, "fabric.mod.json", "{\"id\": \"samplelib\"}");
             putEntry(jos, "META-INF/services/com.example.Service",
-                    "me.roundaround.roundalib.core.FooImpl");
+                    "me.roundaround.samplelib.core.FooImpl");
         }
-        write(new File(libDir, "roundalib-core-1.0.0+26.1.pom"), stubPom("roundalib-core", "1.0.0+26.1", "jar"));
+        write(new File(libDir, "samplelib-core-1.0.0+26.1.pom"), stubPom("samplelib-core", "1.0.0+26.1", "jar"));
 
         // Stub BOM POM — pom-only artifact pinning the module version.
-        File bomDir = new File(projectDir, "fixture-repo/me/roundaround/roundalib-bom/1.0.0+26.1");
+        File bomDir = new File(projectDir, "fixture-repo/me/roundaround/samplelib-bom/1.0.0+26.1");
         bomDir.mkdirs();
-        write(new File(bomDir, "roundalib-bom-1.0.0+26.1.pom"), stubBomPom("roundalib", "1.0.0+26.1"));
+        write(new File(bomDir, "samplelib-bom-1.0.0+26.1.pom"), stubBomPom("samplelib", "1.0.0+26.1"));
 
         write(new File(projectDir, "settings.gradle.kts"),
                 "rootProject.name = \"allay-shadow-test\"\n");
@@ -669,7 +669,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     // Consumer-declared module dep — the bundle config's
                     // file list (which shadowJar reads) is populated entirely
                     // by these declarations post-A5.
-                    "roundalibBundle"("me.roundaround:roundalib-core:1.0.0+26.1")
+                    "samplelibBundle"("me.roundaround:samplelib-core:1.0.0+26.1")
                 }
 
                 // Disable upstream tasks that need real game artifacts or
@@ -694,7 +694,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                 mod_version=0.1.0
                 minecraft_version=26.1
                 loader_version=0.16.0
-                library_id=me.roundaround:roundalib
+                library_id=me.roundaround:samplelib
                 """);
 
         run("shadowJar");
@@ -709,13 +709,13 @@ class LibraryBundleConfiguratorFunctionalTest {
             jar.stream().forEach(e -> allEntries.append("  ").append(e.getName()).append("\n"));
 
             // RELOCATED: library .class file moved to the consumer's namespace.
-            assertTrue(jar.getEntry("com/example/testmod/roundalib/core/Foo.class") != null,
+            assertTrue(jar.getEntry("com/example/testmod/samplelib/core/Foo.class") != null,
                     "Library .class relocated to {groupId}.{modId}.{libId} namespace.\nEntries:\n" + allEntries);
-            assertTrue(jar.getEntry("me/roundaround/roundalib/core/Foo.class") == null,
+            assertTrue(jar.getEntry("me/roundaround/samplelib/core/Foo.class") == null,
                     "Original library .class no longer present at the unrelocated path");
 
             // EXCLUDED: library lang file (already merged via populateModResources).
-            assertTrue(jar.getEntry("assets/roundalib/lang/en_us.json") == null,
+            assertTrue(jar.getEntry("assets/samplelib/lang/en_us.json") == null,
                     "Library lang file excluded from shadowJar output");
             // EXCLUDED: library mixin config.
             assertTrue(jar.getEntry("core.mixins.json") == null,
@@ -725,25 +725,25 @@ class LibraryBundleConfiguratorFunctionalTest {
                     .readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
             assertTrue(fmj.contains("\"id\": \"testmod\""),
                     "Consumer fabric.mod.json wins on duplicate path: " + fmj);
-            assertFalse(fmj.contains("\"id\": \"roundalib\""),
+            assertFalse(fmj.contains("\"id\": \"samplelib\""),
                     "Library fabric.mod.json was duplicate and got excluded: " + fmj);
             // KEPT: relocated BundleInfo.
-            assertTrue(jar.getEntry("me/roundaround/roundalib/gen/BundleInfo.class") == null,
+            assertTrue(jar.getEntry("me/roundaround/samplelib/gen/BundleInfo.class") == null,
                     "Library BundleInfo at unrelocated path no longer present");
-            assertTrue(jar.getEntry("com/example/testmod/roundalib/gen/BundleInfo.class") != null,
+            assertTrue(jar.getEntry("com/example/testmod/samplelib/gen/BundleInfo.class") != null,
                     "Library BundleInfo (only copy in this fixture) survives at the relocated FQN");
 
-            // RESOURCE PATH REWRITE: assets/roundalib/textures/* → assets/testmod/textures/*
+            // RESOURCE PATH REWRITE: assets/samplelib/textures/* → assets/testmod/textures/*
             assertTrue(jar.getEntry("assets/testmod/textures/icon.png") != null,
                     "Library asset path rewritten to consumer's namespace.\nEntries:\n" + allEntries);
-            assertTrue(jar.getEntry("assets/roundalib/textures/icon.png") == null,
+            assertTrue(jar.getEntry("assets/samplelib/textures/icon.png") == null,
                     "Original library asset path no longer present");
 
             // mergeServiceFiles preserved + relocated content.
             String svc = new String(jar.getInputStream(jar.getEntry(
                     "META-INF/services/com.example.Service")).readAllBytes(),
                     java.nio.charset.StandardCharsets.UTF_8).trim();
-            assertTrue(svc.contains("com.example.testmod.roundalib.core.FooImpl"),
+            assertTrue(svc.contains("com.example.testmod.samplelib.core.FooImpl"),
                     "META-INF/services entry rewritten to relocated FQN: " + svc);
 
             // Allay-Plugin-Version manifest attribute set.
@@ -769,23 +769,23 @@ class LibraryBundleConfiguratorFunctionalTest {
         // shadowJar in isolation. The exclude operates on the bundle's
         // file stream regardless of whether populate or processResources
         // produced the consumer side.
-        File libDir = new File(projectDir, "fixture-repo/me/roundaround/roundalib-core/1.0.0+26.1");
+        File libDir = new File(projectDir, "fixture-repo/me/roundaround/samplelib-core/1.0.0+26.1");
         libDir.mkdirs();
-        File libJar = new File(libDir, "roundalib-core-1.0.0+26.1.jar");
+        File libJar = new File(libDir, "samplelib-core-1.0.0+26.1.jar");
         try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
              var jos = new java.util.jar.JarOutputStream(os)) {
-            putEntry(jos, "me/roundaround/roundalib/core/Foo.class",
-                    synthesizeEmptyClass("me/roundaround/roundalib/core/Foo"));
-            putEntry(jos, "roundalib.classtweaker",
+            putEntry(jos, "me/roundaround/samplelib/core/Foo.class",
+                    synthesizeEmptyClass("me/roundaround/samplelib/core/Foo"));
+            putEntry(jos, "samplelib.classtweaker",
                     "classTweaker v1 official\naccessible class net/example/Lib\n");
         }
-        write(new File(libDir, "roundalib-core-1.0.0+26.1.pom"),
-                stubPom("roundalib-core", "1.0.0+26.1", "jar"));
+        write(new File(libDir, "samplelib-core-1.0.0+26.1.pom"),
+                stubPom("samplelib-core", "1.0.0+26.1", "jar"));
 
-        File bomDir = new File(projectDir, "fixture-repo/me/roundaround/roundalib-bom/1.0.0+26.1");
+        File bomDir = new File(projectDir, "fixture-repo/me/roundaround/samplelib-bom/1.0.0+26.1");
         bomDir.mkdirs();
-        write(new File(bomDir, "roundalib-bom-1.0.0+26.1.pom"),
-                stubBomPom("roundalib", "1.0.0+26.1"));
+        write(new File(bomDir, "samplelib-bom-1.0.0+26.1.pom"),
+                stubBomPom("samplelib", "1.0.0+26.1"));
 
         write(new File(projectDir, "settings.gradle.kts"),
                 "rootProject.name = \"allay-shadow-ct-exclude-test\"\n");
@@ -818,7 +818,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                 }
 
                 dependencies {
-                    "roundalibBundle"("me.roundaround:roundalib-core:1.0.0+26.1")
+                    "samplelibBundle"("me.roundaround:samplelib-core:1.0.0+26.1")
                 }
 
                 listOf("compileJava", "compileApiJava",
@@ -840,7 +840,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                 mod_version=0.1.0
                 minecraft_version=26.1
                 loader_version=0.16.0
-                library_id=me.roundaround:roundalib
+                library_id=me.roundaround:samplelib
                 """);
 
         run("shadowJar");
@@ -853,7 +853,7 @@ class LibraryBundleConfiguratorFunctionalTest {
             jar.stream().forEach(e -> allEntries.append("  ").append(e.getName()).append("\n"));
 
             // The library's class tweaker (libNamespace-prefixed) is stripped.
-            assertTrue(jar.getEntry("roundalib.classtweaker") == null,
+            assertTrue(jar.getEntry("samplelib.classtweaker") == null,
                     "Library classtweaker excluded from shadowJar output.\nEntries:\n" + allEntries);
             // The consumer's class tweaker ({modId}.-prefixed) survives.
             assertTrue(jar.getEntry("testmod.classtweaker") != null,
