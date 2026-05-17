@@ -6,10 +6,9 @@ import java.util.Map;
 
 /**
  * One {@code runs.{type}} entry parsed from a NeoForge or Forge userdev
- * {@code config.json}. Field names mirror the JSON shape (see
- * {@code BUG_NEOFORGE_RUNCLIENT_WRONG_MAIN_AND_IGNORED_RUNS_CONFIG.md} for
- * a worked example) — {@code mainClass} ↔ {@code main}, plus the four
- * arg/env/sysprop carriers.
+ * {@code config.json}. Field names mirror the JSON shape —
+ * {@code mainClass} ↔ {@code main}, plus the four arg/env/sysprop
+ * carriers.
  *
  * <p>Strings inside {@link #args()}, {@link #environment()}, and (rarely)
  * {@link #systemProperties()} may contain {@code {token}} placeholders
