@@ -574,8 +574,9 @@ public final class RunConfigConfigurator implements Configurator {
             return Map.of();
         }
         DependencyHandler dependencies = project.getDependencies();
+        // AL-010 sentinel resolution; see AllayProperties#resolvedLoaderVersion.
         String coord = activeLoader.launcherCoordinate(
-                properties.loaderVersion.get(), properties.minecraftVersion.get()) + ":userdev@jar";
+                properties.resolvedLoaderVersion().get(), properties.minecraftVersion.get()) + ":userdev@jar";
 
         Configuration userdevResolver = project.getConfigurations()
                 .detachedConfiguration(dependencies.create(coord));

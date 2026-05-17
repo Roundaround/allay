@@ -1,6 +1,7 @@
 package me.roundaround.allay;
 
 import me.roundaround.allay.properties.SubprojectPropertyValueSource;
+import me.roundaround.allay.versions.VersionDefaults;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.provider.Provider;
@@ -182,5 +183,66 @@ public final class AllayProperties {
      */
     public Provider<String> fullVersion() {
         return modVersion.zip(minecraftVersion, (mv, mc) -> mv + "+" + mc);
+    }
+
+    /**
+     * AL-010: resolved variant of {@link #loaderVersion} — when the raw
+     * value is the {@link VersionDefaults#SENTINEL "latest"} sentinel,
+     * the curated table is consulted using the current
+     * {@link #minecraftVersion} + {@link #loader}; any other value is
+     * passed through verbatim.
+     *
+     * <p>Callers that need the actual loader version string (launcher
+     * coords, test framework coords, manifest patcher inputs) consume
+     * this Provider; callers that only need to check whether the
+     * property is set ({@code .isPresent()}, e.g.
+     * {@link #validateRequired()} or umbrella-mode detection) stay on
+     * the raw {@link #loaderVersion} field so a {@code =latest} value
+     * doesn't force the resolver before the user has fixed every other
+     * missing required property.
+     *
+     * <p>Per Gradle's {@link Provider#map} semantics, the transformer
+     * fires on {@code .isPresent()} as well as {@code .get()} — so this
+     * Provider must only be queried where a thrown
+     * {@link GradleException} from a bad sentinel resolution is the
+     * desired surface (i.e. real consumer sites, where the user is
+     * trying to USE the value and an actionable error is appropriate).
+     */
+    public Provider<String> resolvedLoaderVersion() {
+        return loaderVersion.map(raw -> {
+            if (!VersionDefaults.isSentinel(raw)) {
+                return raw;
+            }
+            return VersionDefaults.resolveLoaderVersion(
+                    minecraftVersion.getOrNull(), loader.getOrNull());
+        });
+    }
+
+    /**
+     * Resolved variant of {@link #fabricVersion}. Same sentinel
+     * semantics as {@link #resolvedLoaderVersion()}; see that method's
+     * javadoc for the .isPresent()-fires-the-resolver caveat.
+     */
+    public Provider<String> resolvedFabricVersion() {
+        return fabricVersion.map(raw -> {
+            if (!VersionDefaults.isSentinel(raw)) {
+                return raw;
+            }
+            return VersionDefaults.resolveFabricApi(minecraftVersion.getOrNull());
+        });
+    }
+
+    /**
+     * Resolved variant of {@link #modMenuVersion}. Same sentinel
+     * semantics as {@link #resolvedLoaderVersion()}; see that method's
+     * javadoc for the .isPresent()-fires-the-resolver caveat.
+     */
+    public Provider<String> resolvedModMenuVersion() {
+        return modMenuVersion.map(raw -> {
+            if (!VersionDefaults.isSentinel(raw)) {
+                return raw;
+            }
+            return VersionDefaults.resolveModMenu(minecraftVersion.getOrNull());
+        });
     }
 }

@@ -257,7 +257,7 @@ A subproject without its own `gradle.properties` still sees every root-set value
 | `mod_id` | The mod's ID. Used as the archive base name, the publication's artifactId, the asset namespace, and the package suffix for generated `Constants`. |
 | `mod_version` | The mod's version (without game-version suffix). |
 | `minecraft_version` | The targeted game version, used to compose the full artifact version (`{mod_version}+{minecraft_version}`) and to fill in mod metadata dependency ranges. |
-| `loader_version` | The version of the mod loader the project targets (Fabric Loader for `loader=fabric`, NeoForge for `loader=neoforge`, Forge for `loader=forge`, Quilt Loader for `loader=quilt`). |
+| `loader_version` | The version of the mod loader the project targets (Fabric Loader for `loader=fabric`, NeoForge for `loader=neoforge`, Forge for `loader=forge`, Quilt Loader for `loader=quilt`). Also accepts the literal `latest` (AL-010 — see §3.3). |
 
 ### 3.2. Optional
 
@@ -266,8 +266,8 @@ A subproject without its own `gradle.properties` still sees every root-set value
 | `loader` | `"fabric"` | Active loader for this project. One of `"fabric"`, `"neoforge"`, `"forge"`, or (stretch) `"quilt"`. Drives per-loader Maven repo selection, launcher coordinates, run config main classes, manifest format, and which optional add-on properties are consulted. |
 | `allay_disabled` | `false` | When `true`, the plugin applies `java-library` only and skips every other configurator (no required-property validation, no task registration, no dependency wiring). Use this to keep a subproject in `settings.gradle.kts` without breaking the build when its loader hasn't been updated to match the parent project's `minecraft_version`. The disabled subproject still appears in the IDE and can be edited; it just doesn't participate in builds until re-enabled. |
 | `java_version` | `25` | Sets the `--release` target for all `JavaCompile` tasks. |
-| `fabric_version` | *(unset)* | When set AND `loader=fabric|quilt`, fabric-api (Fabric API) is added as an `implementation` dependency. Ignored for `loader=neoforge|forge` (those loaders bundle their API surface into the loader artifact itself). |
-| `mod_menu_version` | *(unset)* | When set AND `loader=fabric|quilt`, ModMenu is added as a dependency. Ignored for `loader=neoforge|forge`. |
+| `fabric_version` | *(unset)* | When set AND `loader=fabric|quilt`, fabric-api (Fabric API) is added as an `implementation` dependency. Ignored for `loader=neoforge|forge` (those loaders bundle their API surface into the loader artifact itself). Also accepts the literal `latest` (AL-010 — see §3.3). |
+| `mod_menu_version` | *(unset)* | When set AND `loader=fabric|quilt`, ModMenu is added as a dependency. Ignored for `loader=neoforge|forge`. Also accepts the literal `latest` (AL-010 — see §3.3). |
 | `mod_menu_compile_only` | `false` | When `true`, ModMenu is added as `compileOnly` instead of `implementation`. Only consulted when ModMenu itself is added (see above). |
 | `init_loader_testing` | `false` | When `true`, the loader's JUnit harness is added as a test dependency, the `test` task is configured for JUnit Platform, and the test working dir is set to `run/`. Loader-specific harness: `net.fabricmc:fabric-loader-junit` for `loader=fabric` (and Quilt, which piggybacks on the Fabric harness), `net.neoforged:testframework` for `loader=neoforge`, `net.minecraftforge:testframework` for `loader=forge`. |
 | `qsl_version` | *(unset)* | (Stretch — only relevant when `loader=quilt`.) When set, the Quilt Standard Library is added as an `implementation` dependency. |
@@ -285,6 +285,61 @@ The plugin must validate that required properties are present and fail with a cl
 message if any are missing. Optional properties whose values are absent simply suppress
 the related feature; their related tasks (e.g. `publishToModrinth`) will fail with an
 explicit "missing credential" message if invoked anyway.
+
+### 3.3. `latest` sentinel — curated version defaults (AL-010 half 1)
+
+Three version properties — `loader_version`, `fabric_version`, and
+`mod_menu_version` — accept the literal value `latest` (case-insensitive,
+whitespace-trimmed) in addition to a real version string. When set to
+`latest`, the plugin looks the value up in a hand-curated table keyed by
+`minecraft_version` (see `me.roundaround.allay.versions.VersionDefaults`).
+Any other value is passed through verbatim — `latest` is the only
+sentinel; partial matches (`latest-snapshot`, etc.) do not trigger
+resolution.
+
+```properties
+# gradle.properties — opt into curated defaults
+minecraft_version=26.1
+loader=fabric
+loader_version=latest
+fabric_version=latest
+mod_menu_version=latest
+```
+
+Resolution semantics:
+
+- **`loader_version=latest`** picks the value matching the current `loader`
+  out of the row's per-loader struct. `loader=fabric` reads the `fabric`
+  field, `loader=neoforge` the `neoforge` field, etc.
+- **`fabric_version=latest`** reads the row's curated Fabric API version
+  (the publisher's `+mc-version`-suffixed coord, e.g. `0.148.0+26.1.2`).
+- **`mod_menu_version=latest`** reads the row's curated ModMenu version.
+- **Unknown `minecraft_version`** → resolver throws a
+  `GradleException` listing the table's known versions so the consumer
+  can either pin to a known MC version or set the property explicitly.
+- **Unvalidated loader at a known MC version** (e.g. `loader=quilt` at
+  MC 26.1, which the table currently leaves null) → resolver throws
+  with "set `loader_version` explicitly" pointing the consumer at the
+  fallback.
+
+Resolution timing is task-execution-time: the raw `Provider<String>`
+fields on `AllayProperties` (`loaderVersion`, `fabricVersion`,
+`modMenuVersion`) carry the verbatim property — including the literal
+string `latest` — so `validateRequired()`'s `isPresent()` check and the
+configurators' "is the addon opted in" guards keep working without
+forcing the curated-table lookup. Sibling resolver accessors
+(`resolvedLoaderVersion()` etc.) apply the sentinel substitution and
+are what callers consume when they need the actual version string
+(launcher coords, test framework coords, Fabric API coord, manifest
+patcher inputs, task inputs for `Constants`/`PopulateModResources`).
+
+Maintaining the table: when adding support for a new Minecraft target,
+append a row to `VersionDefaults#buildTable`. Half 2 (the
+`:allayResolveVersions` maintainer task, future work) will fetch live
+values from the canonical mavens and stash them in a per-user cache
+that the resolver consults before falling back to this hardcoded set.
+Until that ships, the static table is the only source of curated
+defaults.
 
 ---
 

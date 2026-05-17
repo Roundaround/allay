@@ -272,8 +272,11 @@ public final class CompilationConfigurator implements Configurator {
      * and declaring each entry as its own main-scope dep.
      */
     private void addLauncherDependency(DependencyHandler dependencies, AllayExtension extension) {
+        // resolvedLoaderVersion() applies the AL-010 sentinel resolution
+        // (loader_version=latest → curated table lookup); see
+        // AllayProperties#resolvedLoaderVersion javadoc for the contract.
         String coord = activeLoader.launcherCoordinate(
-                properties.loaderVersion.get(), properties.minecraftVersion.get());
+                properties.resolvedLoaderVersion().get(), properties.minecraftVersion.get());
         String classifier = activeLoader.launcherClassifier();
         if (classifier != null) {
             coord = coord + ":" + classifier;
@@ -308,7 +311,7 @@ public final class CompilationConfigurator implements Configurator {
             return;
         }
         String coord = activeLoader.launcherCoordinate(
-                properties.loaderVersion.get(), properties.minecraftVersion.get());
+                properties.resolvedLoaderVersion().get(), properties.minecraftVersion.get());
 
         // Detached configuration so the loader resolution doesn't pollute
         // any visible bucket. Resolved at Provider materialization time;
@@ -384,7 +387,7 @@ public final class CompilationConfigurator implements Configurator {
             return;
         }
         String coord = activeLoader.launcherCoordinate(
-                properties.loaderVersion.get(), properties.minecraftVersion.get()) + ":userdev@jar";
+                properties.resolvedLoaderVersion().get(), properties.minecraftVersion.get()) + ":userdev@jar";
 
         Configuration userdevResolver = project.getConfigurations()
                 .detachedConfiguration(dependencies.create(coord));
@@ -437,21 +440,26 @@ public final class CompilationConfigurator implements Configurator {
         // configurations don't contribute to the published POM, so a
         // library can use the harness for its own tests without leaking it.
         if (properties.initLoaderTesting.get()) {
+            // resolvedLoaderVersion() — sentinel resolution; see AL-010.
+            String loaderVersion = properties.resolvedLoaderVersion().get();
             String testCoord = switch (activeLoader) {
-                case FABRIC -> Constants.fabricLoaderJUnitCoordinates(properties.loaderVersion.get());
-                case NEOFORGE -> Constants.neoforgeTestFrameworkCoordinates(properties.loaderVersion.get());
-                case FORGE -> Constants.forgeTestFrameworkCoordinates(properties.loaderVersion.get());
-                case QUILT -> Constants.quiltLoaderJUnitCoordinates(properties.loaderVersion.get());
+                case FABRIC -> Constants.fabricLoaderJUnitCoordinates(loaderVersion);
+                case NEOFORGE -> Constants.neoforgeTestFrameworkCoordinates(loaderVersion);
+                case FORGE -> Constants.forgeTestFrameworkCoordinates(loaderVersion);
+                case QUILT -> Constants.quiltLoaderJUnitCoordinates(loaderVersion);
             };
             dependencies.add(JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME, testCoord);
         }
 
         // Fabric API — Fabric/Quilt only (Quilt is Fabric-API-compatible). NeoForge/Forge
         // bundle their API into the loader artifact itself, so there's no analog.
+        // .isPresent() gate stays on the raw Provider so a =latest sentinel is
+        // honored without forcing the curated-table resolver before MC version
+        // validation has run.
         if (properties.fabricVersion.isPresent() && activeLoader.fabricCompatibleAddons()) {
             addLibraryAwareMainScopeDep(dependencies, extension,
                     Constants.fabricApiCoordinates(
-                            properties.fabricVersion.get(),
+                            properties.resolvedFabricVersion().get(),
                             properties.minecraftVersion.get()));
         }
 
@@ -461,7 +469,7 @@ public final class CompilationConfigurator implements Configurator {
         // ModMenu screen is a Fabric-only consumer concern); the consumer-facing
         // toggle is only relevant when this project is NOT a library itself.
         if (properties.modMenuVersion.isPresent() && activeLoader.fabricCompatibleAddons()) {
-            String modMenuCoord = Constants.modMenuCoordinates(properties.modMenuVersion.get());
+            String modMenuCoord = Constants.modMenuCoordinates(properties.resolvedModMenuVersion().get());
             if (extension.isConfiguredForLibrary()) {
                 addLibraryAwareMainScopeDep(dependencies, extension, modMenuCoord);
             } else {

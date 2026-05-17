@@ -1,0 +1,231 @@
+package me.roundaround.allay.versions;
+
+import org.gradle.api.GradleException;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Curated table of "known good" version pairings for each supported
+ * Minecraft target (AL-010 half 1). Consumers opt in to using the
+ * curated values by setting the literal {@code "latest"} as the value
+ * of an optional version property in {@code gradle.properties}:
+ *
+ * <pre>{@code
+ *   minecraft_version=26.1
+ *   loader=fabric
+ *   loader_version=latest
+ *   fabric_version=latest
+ *   mod_menu_version=latest
+ * }</pre>
+ *
+ * <p>The plugin resolves each {@code latest} sentinel against this table
+ * (see {@link me.roundaround.allay.AllayProperties}). When the table has
+ * no entry for the targeted Minecraft version (or the chosen loader, or
+ * the requested addon), the resolver throws an actionable
+ * {@link GradleException} so consumers know whether to pick a different
+ * MC version or set the property explicitly.
+ *
+ * <h2>Maintenance</h2>
+ *
+ * <p>The table is hand-curated: when a new Minecraft version becomes a
+ * supported target, append a row to {@link #buildTable()}. The companion
+ * {@code :allayResolveVersions} maintainer task (AL-010 half 2) is
+ * intended to pull live values from the canonical mavens and stash them
+ * in a per-user cache that the resolver consults before falling back to
+ * this hardcoded table. Until that lands, this class is the only source
+ * of curated defaults.
+ *
+ * <p>Sentinel-matching is case-insensitive so {@code latest},
+ * {@code Latest}, and {@code LATEST} are all accepted; whitespace is
+ * trimmed.
+ */
+public final class VersionDefaults {
+
+    /**
+     * Literal value a consumer sets in {@code gradle.properties} to opt
+     * into curated defaults for the property in question.
+     */
+    public static final String SENTINEL = "latest";
+
+    /**
+     * Per-loader loader version pinning. Each field carries the loader's
+     * own {@code loader_version} value at the targeted MC version;
+     * {@code null} means the table has not yet validated a value for
+     * this combination — the resolver throws with a "set
+     * loader_version explicitly" message rather than guessing.
+     */
+    public record LoaderVersions(
+            String fabric,
+            String neoforge,
+            String forge,
+            String quilt) {
+    }
+
+    /**
+     * One row of the table: known good loader + addon versions for a
+     * single Minecraft target. Fields may be {@code null} when no
+     * version has been validated for that combination.
+     */
+    public record VersionPairing(
+            LoaderVersions loaders,
+            String fabricApi,
+            String modMenu) {
+    }
+
+    private static final Map<String, VersionPairing> TABLE = buildTable();
+
+    private static Map<String, VersionPairing> buildTable() {
+        Map<String, VersionPairing> table = new LinkedHashMap<>();
+
+        // Minecraft 26.1 — Allay's first first-class target.
+        //   fabric:     fabric-loader 0.18.5 (current stable; matches invisible-frames@HEAD)
+        //   neoforge:   26.1.2.41-beta (current beta channel; matches examplemod@HEAD)
+        //   forge:      62.0.9 (forge component of the 26.1-62.0.9 maven coord; matches examplemod@HEAD)
+        //   quilt:      not yet validated — AL-028 will provide once a real Quilt consumer is wired
+        //   fabricApi:  0.148.0+26.1.2 (matches the current fabric-loader stable)
+        //   modMenu:    18.0.0-alpha.8 (latest published com.terraformersmc:modmenu;
+        //               tracks the MC 26.1 era — bump to a stable when one ships)
+        table.put("26.1", new VersionPairing(
+                new LoaderVersions("0.18.5", "26.1.2.41-beta", "62.0.9", null),
+                "0.148.0+26.1.2",
+                "18.0.0-alpha.8"));
+
+        return Collections.unmodifiableMap(table);
+    }
+
+    /**
+     * True when {@code value} is the curated-default sentinel
+     * ({@link #SENTINEL}). Whitespace-tolerant; case-insensitive.
+     */
+    public static boolean isSentinel(String value) {
+        return value != null && SENTINEL.equalsIgnoreCase(value.trim());
+    }
+
+    /**
+     * Returns the loader version for the chosen loader at the chosen MC
+     * version. Throws {@link GradleException} with an actionable message
+     * when the MC version is unknown, the loader name isn't one Allay
+     * supports, or the table has no value validated for the combination.
+     *
+     * <p>{@code minecraftVersion} and {@code loaderName} may be
+     * {@code null} when called from the resolved-Provider accessors in
+     * {@code AllayProperties} (which pass {@code .getOrNull()} of the
+     * upstream property providers). A null is reported as an actionable
+     * "set the prerequisite property" message rather than allowed to
+     * propagate as an opaque NullPointerException — the user who set
+     * {@code loader_version=latest} without {@code minecraft_version}
+     * needs to know which knob to fix.
+     */
+    public static String resolveLoaderVersion(String minecraftVersion, String loaderName) {
+        if (minecraftVersion == null) {
+            throw new GradleException(
+                    "Allay: loader_version=" + SENTINEL + " requested but minecraft_version"
+                            + " is not set. Set minecraft_version in gradle.properties.");
+        }
+        VersionPairing pairing = require(minecraftVersion, "loader_version");
+        LoaderVersions loaders = pairing.loaders();
+        // loaderName falls back to "fabric" (the documented default of
+        // the `loader` property) so a resolved-Provider read with the
+        // raw Provider absent still produces a deterministic answer.
+        if (loaderName == null) {
+            loaderName = "fabric";
+        }
+        String resolved = switch (loaderName) {
+            case "fabric" -> loaders.fabric();
+            case "neoforge" -> loaders.neoforge();
+            case "forge" -> loaders.forge();
+            case "quilt" -> loaders.quilt();
+            default -> throw new GradleException(
+                    "Allay: loader_version=" + SENTINEL + " requested but loader=\""
+                            + loaderName + "\" is unknown."
+                            + " Allay supports fabric, neoforge, forge, quilt.");
+        };
+        if (resolved == null) {
+            throw new GradleException(
+                    "Allay: loader_version=" + SENTINEL + " requested for loader=" + loaderName
+                            + " at minecraft_version=" + minecraftVersion
+                            + " but the curated table has no value validated for this combination."
+                            + " Set loader_version explicitly in gradle.properties.");
+        }
+        return resolved;
+    }
+
+    /**
+     * Resolve {@code fabric_version=latest} for the given MC version.
+     * Throws {@link GradleException} when the MC version is unknown,
+     * absent, or the table has no Fabric API value validated for it.
+     */
+    public static String resolveFabricApi(String minecraftVersion) {
+        if (minecraftVersion == null) {
+            throw new GradleException(
+                    "Allay: fabric_version=" + SENTINEL + " requested but minecraft_version"
+                            + " is not set. Set minecraft_version in gradle.properties.");
+        }
+        VersionPairing pairing = require(minecraftVersion, "fabric_version");
+        if (pairing.fabricApi() == null) {
+            throw missing(minecraftVersion, "fabric_version");
+        }
+        return pairing.fabricApi();
+    }
+
+    /**
+     * Resolve {@code mod_menu_version=latest} for the given MC version.
+     * Throws {@link GradleException} when the MC version is unknown,
+     * absent, or the table has no ModMenu value validated for it.
+     */
+    public static String resolveModMenu(String minecraftVersion) {
+        if (minecraftVersion == null) {
+            throw new GradleException(
+                    "Allay: mod_menu_version=" + SENTINEL + " requested but minecraft_version"
+                            + " is not set. Set minecraft_version in gradle.properties.");
+        }
+        VersionPairing pairing = require(minecraftVersion, "mod_menu_version");
+        if (pairing.modMenu() == null) {
+            throw missing(minecraftVersion, "mod_menu_version");
+        }
+        return pairing.modMenu();
+    }
+
+    /**
+     * Returns the full pairing for a given MC version, or {@code null}
+     * when the version isn't in the table. The resolvers above prefer
+     * the {@link #require} path because it produces actionable errors;
+     * this accessor exists for reporting tasks and tests.
+     */
+    public static VersionPairing get(String minecraftVersion) {
+        return TABLE.get(minecraftVersion);
+    }
+
+    /** Minecraft versions the table currently knows about. */
+    public static Set<String> knownMinecraftVersions() {
+        return Collections.unmodifiableSet(TABLE.keySet());
+    }
+
+    private static VersionPairing require(String minecraftVersion, String propertyName) {
+        VersionPairing pairing = TABLE.get(minecraftVersion);
+        if (pairing == null) {
+            throw new GradleException(
+                    "Allay: " + propertyName + "=" + SENTINEL + " requested for"
+                            + " minecraft_version=" + minecraftVersion
+                            + " but the curated table has no row for this version."
+                            + " Known versions: " + knownMinecraftVersions() + "."
+                            + " Set " + propertyName + " explicitly or use a known"
+                            + " minecraft_version.");
+        }
+        return pairing;
+    }
+
+    private static GradleException missing(String minecraftVersion, String propertyName) {
+        return new GradleException(
+                "Allay: " + propertyName + "=" + SENTINEL + " requested at"
+                        + " minecraft_version=" + minecraftVersion
+                        + " but no value is validated for this combination."
+                        + " Set " + propertyName + " explicitly in gradle.properties.");
+    }
+
+    private VersionDefaults() {
+    }
+}

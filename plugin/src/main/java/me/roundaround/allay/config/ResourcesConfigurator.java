@@ -90,9 +90,13 @@ public final class ResourcesConfigurator implements Configurator {
                     task.getModVersion().set(properties.modVersion);
                     task.getFullVersion().set(properties.fullVersion());
                     task.getMinecraftVersion().set(properties.minecraftVersion);
-                    task.getLoaderVersion().set(properties.loaderVersion);
+                    // AL-010 sentinel resolution — wired via the resolved
+                    // Provider so a =latest value in gradle.properties is
+                    // expanded against the curated table at task-input
+                    // materialization (task execution) time.
+                    task.getLoaderVersion().set(properties.resolvedLoaderVersion());
                     task.getAllayVersion().set(AllayVersion.read());
-                    task.getFabricApiVersion().set(properties.fabricVersion);
+                    task.getFabricApiVersion().set(properties.resolvedFabricVersion());
                     task.getLoaderId().set(activeLoader.id());
                     task.getModManifestPath().set(activeLoader.modManifestPath());
                     // AL-001 follow-on: hoisted identity-level properties.

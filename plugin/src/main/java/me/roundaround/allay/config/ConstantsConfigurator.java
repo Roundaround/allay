@@ -124,7 +124,11 @@ public final class ConstantsConfigurator implements Configurator {
                         task.getIncludeLoaderFields().set(false);
                     } else {
                         task.getLoader().set(properties.loader);
-                        task.getLoaderVersion().set(properties.loaderVersion);
+                        // AL-010 sentinel resolution — the resolved Provider's
+                        // .map() materializes when the task input is queried,
+                        // which is task-execution time (after validateRequired
+                        // has confirmed minecraft_version is set).
+                        task.getLoaderVersion().set(properties.resolvedLoaderVersion());
                         task.getIncludeLoaderFields().set(true);
                     }
                     task.getClassName().set(constants.getClassName());

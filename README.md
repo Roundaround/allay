@@ -204,8 +204,8 @@ Common optional knobs (defaults in parens):
 | `loader` | `"fabric"` | `fabric` \| `neoforge` \| `forge` \| `quilt` (stretch) |
 | `allay_disabled` | `false` | Opt this subproject out of Allay entirely |
 | `java_version` | `25` | `--release` target for `JavaCompile` |
-| `fabric_version` | *(unset)* | Adds `net.fabricmc.fabric-api:fabric-api` (Fabric/Quilt only) |
-| `mod_menu_version` | *(unset)* | Adds ModMenu (Fabric/Quilt only) |
+| `fabric_version` | *(unset)* | Adds `net.fabricmc.fabric-api:fabric-api` (Fabric/Quilt only). Accepts the literal `latest` to pull the curated value for the current `minecraft_version` (SPEC §3.3). |
+| `mod_menu_version` | *(unset)* | Adds ModMenu (Fabric/Quilt only). Accepts `latest` — same shape as `fabric_version`. |
 | `init_loader_testing` | `false` | Wires the loader's JUnit harness + flips `test` to JUnit Platform |
 | `selfHostedMavenUser` / `selfHostedMavenPass` | *(unset)* | When BOTH set, registers the `maven` publication and the `publishLocal` task |
 | `selfHostedMavenName` / `selfHostedMavenUrl` | `"SelfHostedMaven"` / *(unset)* | When URL is set, registers a self-hosted remote Maven (resolution + publish) under the configured name. Without the URL, no self-hosted repo is added — the plugin no longer ships with a single-tenant default. |

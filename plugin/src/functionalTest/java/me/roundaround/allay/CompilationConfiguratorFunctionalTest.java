@@ -605,6 +605,92 @@ class CompilationConfiguratorFunctionalTest {
                 "POM excludes NeoForge event bus: " + pom);
     }
 
+    @Test
+    void latestSentinelOnLoaderVersionResolvesAgainstCuratedTable() throws IOException {
+        // AL-010: when loader_version, fabric_version, or mod_menu_version
+        // is set to the literal "latest", Allay substitutes the value
+        // from VersionDefaults' curated table for the current MC version.
+        // End-to-end check: the rendered Maven coord on `implementation`
+        // reflects the table's published version, not the literal sentinel.
+        writeBuild("");
+        writeGradlePropertiesWithoutLoaderVersion("""
+                loader_version=latest
+                fabric_version=latest
+                mod_menu_version=latest
+                """);
+
+        String implementation = depsOf("implementation");
+        assertTrue(implementation.contains("net.fabricmc:fabric-loader:0.18.5"),
+                "loader_version=latest at MC 26.1 resolves to 0.18.5 via curated table: " + implementation);
+        assertTrue(implementation.contains("net.fabricmc.fabric-api:fabric-api:0.148.0+26.1.2"),
+                "fabric_version=latest resolves to the curated Fabric API value: " + implementation);
+        assertTrue(implementation.contains("com.terraformersmc:modmenu:18.0.0-alpha.8"),
+                "mod_menu_version=latest resolves to the curated ModMenu value: " + implementation);
+    }
+
+    @Test
+    void latestSentinelOnLoaderVersionRespectsActiveLoader() throws IOException {
+        // The sentinel reads the `loader` property to pick the right
+        // column out of the table — loader=neoforge → curated NeoForge
+        // value, not Fabric's.
+        writeBuild("");
+        writeGradlePropertiesWithoutLoaderVersion("""
+                loader=neoforge
+                loader_version=latest
+                """);
+
+        String implementation = depsOf("implementation");
+        assertTrue(implementation.contains("net.neoforged:neoforge:26.1.2.41-beta"),
+                "loader=neoforge + loader_version=latest resolves to the curated NeoForge value: "
+                        + implementation);
+    }
+
+    @Test
+    void latestSentinelAtUnknownMinecraftVersionFailsWithActionableMessage() throws IOException {
+        // Unknown MC version + latest sentinel → resolver throws at the
+        // point of use (depsOf forces afterEvaluate's dep declarations
+        // to run), with the message naming the offending property +
+        // listing the known versions so the user can pick one.
+        writeBuild("");
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=99.99
+                loader_version=latest
+                """);
+
+        BuildResult result = GradleRunner.create()
+                .forwardOutput()
+                .withPluginClasspath()
+                .withArguments("dependencies", "--configuration", "implementation")
+                .withProjectDir(projectDir)
+                .buildAndFail();
+
+        String out = result.getOutput();
+        assertTrue(out.contains("loader_version=latest"),
+                "error names the offending property: " + out);
+        assertTrue(out.contains("99.99"),
+                "error echoes the offending minecraft_version: " + out);
+        assertTrue(out.contains("Known versions"),
+                "error lists known MC versions: " + out);
+    }
+
+    /**
+     * Sibling of {@link #writeGradleProperties} that omits the default
+     * {@code loader_version=0.16.0} line so callers can supply their own
+     * (typically {@code loader_version=latest}) without ending up with
+     * two declarations.
+     */
+    private void writeGradlePropertiesWithoutLoaderVersion(String extraProps) throws IOException {
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                """ + extraProps);
+    }
+
     private String depsOf(String configuration) throws IOException {
         return run("dependencies", "--configuration", configuration).getOutput();
     }
