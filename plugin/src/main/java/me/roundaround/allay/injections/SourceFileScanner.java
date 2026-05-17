@@ -40,9 +40,15 @@ public final class SourceFileScanner {
      * Matches the FIRST top-level class/interface/enum declaration. Source
      * files with multiple top-level declarations are rare in modern Java
      * and the resolver only cares about the public one anyway.
+     *
+     * <p>Word boundaries on the keyword side ({@code \b(?:class|...) \b})
+     * prevent false matches against substrings like {@code subclass} in
+     * comments — a javadoc fragment such as "every AbstractWidget
+     * subclass at runtime" would otherwise resolve the class name to
+     * {@code at}.
      */
     private static final Pattern CLASS_PATTERN =
-            Pattern.compile("(?:class|interface|enum)\\s+(\\w+)");
+            Pattern.compile("\\b(?:class|interface|enum)\\b\\s+(\\w+)");
 
     /**
      * {@code @Mixin(SomeClass.class)} or {@code @Mixin(value = SomeClass.class)}
@@ -62,9 +68,12 @@ public final class SourceFileScanner {
      * Greedy enough to handle the common {@code class Foo extends Bar
      * implements A, B<T>}. Generic parameters in {@code implements} get
      * stripped later via a regex on the captured list.
+     *
+     * <p>Word boundary on the keyword side — same rationale as
+     * {@link #CLASS_PATTERN}.
      */
     private static final Pattern IMPLEMENTS_PATTERN = Pattern.compile(
-            "(?:class|interface)\\s+\\w+(?:\\s+extends\\s+[\\w.<>,\\s]+)?\\s+implements\\s+([\\w.<>,\\s]+)\\s*\\{");
+            "\\b(?:class|interface)\\b\\s+\\w+(?:\\s+extends\\s+[\\w.<>,\\s]+)?\\s+implements\\s+([\\w.<>,\\s]+)\\s*\\{");
 
     /**
      * The annotation can appear with or without parentheses; just the name

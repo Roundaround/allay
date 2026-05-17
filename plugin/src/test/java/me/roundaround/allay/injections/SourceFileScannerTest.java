@@ -167,6 +167,35 @@ class SourceFileScannerTest {
     }
 
     @Test
+    void classKeywordInSubclassDoesNotFalseMatch() {
+        SourceFileScanner.ScanResult sr = SourceFileScanner.scan("""
+                package com.example.testmod;
+
+                /**
+                 * Injected onto every AbstractWidget subclass at runtime.
+                 */
+                public interface Mountable {}
+                """);
+        assertEquals("com.example.testmod.Mountable", sr.className(),
+                "Word boundary on the keyword side of CLASS_PATTERN — "
+                        + "'subclass at' in a comment must not resolve the class name to 'at'");
+    }
+
+    @Test
+    void interfaceKeywordInsideWordDoesNotFalseMatch() {
+        SourceFileScanner.ScanResult sr = SourceFileScanner.scan("""
+                package com.example.testmod;
+
+                // mentions the InjectedInterface annotation in prose
+                public class Foo implements Bar {}
+                """);
+        assertEquals("com.example.testmod.Foo", sr.className(),
+                "Word boundary keeps 'InjectedInterface' inside a comment from "
+                        + "being mistaken for an 'interface InjectedInterface' declaration");
+        assertEquals(Set.of("com.example.testmod.Bar"), sr.implementsClauses());
+    }
+
+    @Test
     void packageInfoFileWithNoTopLevelTypeIsIgnored() {
         SourceFileScanner.ScanResult sr = SourceFileScanner.scan("""
                 @SuppressWarnings("nullness")
