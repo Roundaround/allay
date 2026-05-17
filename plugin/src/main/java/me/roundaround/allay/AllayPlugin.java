@@ -108,7 +108,7 @@ public class AllayPlugin implements Plugin<Project> {
                 new GameArtifactConfigurator(properties),
                 new RunConfigConfigurator(properties, activeLoader),
                 new ConstantsConfigurator(properties, activeLoader),
-                new AnnotationsConfigurator(),
+                new AnnotationsConfigurator(properties),
                 // LibraryBundleConfigurator must run BEFORE ResourcesConfigurator: both
                 // use afterEvaluate, and Gradle invokes afterEvaluate actions in
                 // registration order. ResourcesConfigurator's afterEvaluate looks up the

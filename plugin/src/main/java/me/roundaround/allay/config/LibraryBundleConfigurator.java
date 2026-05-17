@@ -592,10 +592,22 @@ public final class LibraryBundleConfigurator implements Configurator {
     /**
      * Open the assembled JAR as a zip filesystem and rewrite the original
      * library package prefix to the relocated one in (a) every remaining
-     * {@code *.mixins.json} at the JAR root, and (b) the consumer's mod
-     * manifest at {@code modManifestPath}. Mirrors the predecessor's
-     * {@code relocateJsonResources} doLast — Shadow only rewrites
-     * bytecode, so this catches the JSON/TOML resources.
+     * {@code *.mixins.json} at the JAR root, (b) the consumer's mod
+     * manifest at {@code modManifestPath}, and (c) the NeoForge / Forge
+     * interface-injection sidecar at
+     * {@code META-INF/interface_injections.json} when present.
+     * Mirrors the predecessor's {@code relocateJsonResources} doLast —
+     * Shadow only rewrites bytecode, so this catches the JSON/TOML
+     * resources.
+     *
+     * <p>Both dotted (mixin {@code package} fields, TOML
+     * {@code [[mods]]} keys) and slashed (Fabric's
+     * {@code custom.loom:injected_interfaces} target / interface FQNs,
+     * NeoForge's sidecar JSON) forms are rewritten — AL-018's library
+     * interface-injection scan emits slashed library FQNs into the
+     * consumer's manifest, and those need to track the same Shadow
+     * relocation the bytecode underwent so the loader can resolve the
+     * post-relocation class at runtime.
      *
      * <p>Package-private so the unit test can drive it against a fixture
      * JAR without spinning up Gradle's TestKit.
@@ -612,15 +624,36 @@ public final class LibraryBundleConfigurator implements Configurator {
             if (Files.exists(manifest)) {
                 rewriteFileContent(manifest, originalPackage, relocatedPackage);
             }
+            // AL-018: the TOML loaders' interface-injection map ships as a
+            // sidecar JSON at META-INF/interface_injections.json (the path
+            // TomlSourceManifestUpdater + TomlManifestPatcher both write
+            // to). Apply the same slashed-FQN rewrite so library
+            // interfaces relocate alongside the bytecode.
+            Path injectionsSidecar = fs.getPath("/META-INF/interface_injections.json");
+            if (Files.exists(injectionsSidecar)) {
+                rewriteFileContent(injectionsSidecar, originalPackage, relocatedPackage);
+            }
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to relocate JSON/TOML resources in shadow JAR", e);
         }
     }
 
+    /**
+     * Apply both the dotted-form package rewrite (mixin configs, TOML
+     * manifests) AND the slashed-form rewrite (Fabric
+     * {@code loom:injected_interfaces}, TOML
+     * {@code interface_injections.json} sidecar). Both forms are
+     * idempotent — if the file doesn't contain the original prefix in
+     * either form, the write is skipped via the {@code !equals} guard.
+     */
     private static void rewriteFileContent(Path path, String original, String relocated) {
         try {
             String content = Files.readString(path, StandardCharsets.UTF_8);
-            String rewritten = content.replace(original, relocated);
+            String originalSlashed = original.replace('.', '/');
+            String relocatedSlashed = relocated.replace('.', '/');
+            String rewritten = content
+                    .replace(original, relocated)
+                    .replace(originalSlashed, relocatedSlashed);
             if (!rewritten.equals(content)) {
                 Files.writeString(path, rewritten, StandardCharsets.UTF_8);
             }

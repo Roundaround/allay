@@ -986,12 +986,22 @@ ASM. The scan covers two corpora:
    Minecraft 26.1+, this JAR is already in its final named form — there is no
    mappings-namespace selection step here, and the class names recorded by the
    project-class scan can be matched against the game JAR's class names directly.
-3. **Bundled library classes.** When the library is active, every JAR on the
-   `{libId}Bundle` configuration is also scanned with the same rules as project
-   classes. Library mixin classes, environment overrides, and any plugin-annotation
-   usages baked into the library are folded into the consumer's FMJ at build time. This
-   replaces the prior approach of compiling library sources alongside the consumer's
-   sources — the data the scanner needs comes from the library's compiled bytecode.
+3. **Bundled library classes.** When the library is active (AL-018), every JAR on the
+   `{libId}Bundle` configuration is scanned in a separate scanner instance, and only
+   the resolved `@InjectedInterface` map (interface FQN → target class FQNs, resolved
+   through `@Mixin` classes within the same library JAR that implement the
+   interface) is merged into the consumer's `ScanResult`. The library's own
+   `@Mixin` / `@MixinEnv` / `@Entrypoint` / `@Mod` declarations are intentionally
+   filtered out at the merge boundary — the library ships its mixins via its own
+   extracted-and-rewritten mixin config (§5.4 step 5), and its entrypoints / FML
+   classes are the library's own; folding them into the consumer's mixin map /
+   entrypoint list / FML validation would either duplicate config emission or
+   break the one-`@Mod`-per-jar invariant. The post-Shadow-relocation FQN
+   tracking is handled at JAR-finalization time: `LibraryBundleConfigurator`'s
+   `relocateJsonResources` `doLast` rewrites both dotted (mixin configs, TOML
+   manifests) AND slashed (Fabric `loom:injected_interfaces`, NeoForge / Forge
+   `META-INF/interface_injections.json` sidecar) forms of the library package
+   prefix so the manifest's class references match the relocated bytecode.
 
 Auto-detection rules for a mixin's environment:
 

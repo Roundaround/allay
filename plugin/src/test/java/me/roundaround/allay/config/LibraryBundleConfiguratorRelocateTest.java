@@ -122,6 +122,86 @@ class LibraryBundleConfiguratorRelocateTest {
     }
 
     @Test
+    void rewritesSlashedFqnInFabricInjectedInterfacesMap() throws IOException {
+        // AL-018: Fabric's loom:injected_interfaces uses slashed FQNs.
+        // The relocation pass must rewrite the slashed form so library
+        // interfaces (which were relocated by Shadow) still resolve.
+        File jar = new File(tempDir, "shaded-fabric-iface.jar");
+        writeJar(jar, Map.of(
+                "fabric.mod.json", """
+                        {
+                          "id": "testmod",
+                          "custom": {
+                            "loom:injected_interfaces": {
+                              "net/minecraft/client/gui/components/AbstractWidget": [
+                                "me/roundaround/roundalib/client/gui/widget/LayoutElementExt"
+                              ]
+                            }
+                          }
+                        }
+                        """
+        ));
+
+        LibraryBundleConfigurator.relocateJsonResources(
+                jar,
+                "fabric.mod.json",
+                "me.roundaround.roundalib",
+                "com.example.testmod.roundalib");
+
+        try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
+            String manifestAfter = Files.readString(fs.getPath("/fabric.mod.json"));
+            assertTrue(manifestAfter.contains(
+                            "com/example/testmod/roundalib/client/gui/widget/LayoutElementExt"),
+                    "library interface FQN rewritten to post-relocation slashed form: "
+                            + manifestAfter);
+            assertTrue(!manifestAfter.contains("me/roundaround/roundalib/"),
+                    "no occurrence of pre-relocation slashed prefix remains: "
+                            + manifestAfter);
+        }
+    }
+
+    @Test
+    void rewritesSlashedFqnInTomlSidecarInjectedInterfacesJson() throws IOException {
+        // AL-018: NeoForge / Forge ship the interface-injection map as a
+        // sidecar JSON at META-INF/interface_injections.json (referenced
+        // from the [[mods]] entry). The doLast hook walks that sidecar
+        // explicitly so the slashed FQNs relocate alongside.
+        File jar = new File(tempDir, "shaded-toml-iface.jar");
+        writeJar(jar, Map.of(
+                "META-INF/neoforge.mods.toml", """
+                        modLoader = "javafml"
+                        [[mods]]
+                        modId = "testmod"
+                        interfaceInjections = "META-INF/interface_injections.json"
+                        """,
+                "META-INF/interface_injections.json", """
+                        {
+                          "net/minecraft/client/gui/components/AbstractWidget": [
+                            "me/roundaround/roundalib/client/gui/widget/LayoutElementExt"
+                          ]
+                        }
+                        """
+        ));
+
+        LibraryBundleConfigurator.relocateJsonResources(
+                jar,
+                "META-INF/neoforge.mods.toml",
+                "me.roundaround.roundalib",
+                "com.example.testmod.roundalib");
+
+        try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
+            String sidecarAfter = Files.readString(
+                    fs.getPath("/META-INF/interface_injections.json"));
+            assertTrue(sidecarAfter.contains(
+                            "com/example/testmod/roundalib/client/gui/widget/LayoutElementExt"),
+                    "library interface FQN in TOML sidecar rewritten: " + sidecarAfter);
+            assertTrue(!sidecarAfter.contains("me/roundaround/roundalib/"),
+                    "no occurrence of pre-relocation slashed prefix remains in sidecar: "
+                            + sidecarAfter);
+        }
+    }
+
+    @Test
     void leavesUnrelatedMixinsJsonUntouched() throws IOException {
         // A consumer-authored mixins.json that references its own package, not
         // the library's — must not be touched.
