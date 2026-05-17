@@ -1,14 +1,12 @@
 package me.roundaround.allay.injections;
 
-import com.electronwill.nightconfig.core.CommentedConfig;
-import com.electronwill.nightconfig.core.Config;
-import com.electronwill.nightconfig.toml.TomlFormat;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import me.roundaround.allay.util.toml.TomlDocument;
+import me.roundaround.allay.util.toml.TomlTable;
 import org.junit.jupiter.api.Test;
 
-import java.io.StringReader;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeMap;
@@ -40,9 +38,8 @@ class TomlSourceManifestUpdaterTest {
                 """, injections);
 
         // Manifest gains the interfaceInjections key on [[mods]].
-        CommentedConfig parsed = TomlFormat.instance().createParser()
-                .parse(new StringReader(result.manifestContent()));
-        Config modsEntry = ((List<Config>) parsed.get("mods")).get(0);
+        TomlDocument parsed = TomlDocument.parse(result.manifestContent());
+        TomlTable modsEntry = ((List<TomlTable>) parsed.get("mods")).get(0);
         assertEquals(TomlSourceManifestUpdater.DEFAULT_SIDECAR_RELATIVE_PATH,
                 modsEntry.get("interfaceInjections"),
                 "interfaceInjections key set to conventional sidecar path");
@@ -100,13 +97,12 @@ class TomlSourceManifestUpdaterTest {
                 description = "Hand-written description"
                 """, injections);
 
-        CommentedConfig parsed = TomlFormat.instance().createParser()
-                .parse(new StringReader(result.manifestContent()));
+        TomlDocument parsed = TomlDocument.parse(result.manifestContent());
         assertEquals("javafml", parsed.get("modLoader"));
         assertEquals("[1,)", parsed.get("loaderVersion"));
         assertEquals("MIT", parsed.get("license"));
 
-        Config modsEntry = ((List<Config>) parsed.get("mods")).get(0);
+        TomlTable modsEntry = ((List<TomlTable>) parsed.get("mods")).get(0);
         assertEquals("testmod", modsEntry.get("modId"));
         assertEquals("0.1.0", modsEntry.get("version"));
         assertEquals("Test Mod", modsEntry.get("displayName"));
@@ -121,9 +117,8 @@ class TomlSourceManifestUpdaterTest {
                 interfaceInjections = "META-INF/interface_injections.json"
                 """, new TreeMap<>());
 
-        CommentedConfig parsed = TomlFormat.instance().createParser()
-                .parse(new StringReader(result.manifestContent()));
-        Config modsEntry = ((List<Config>) parsed.get("mods")).get(0);
+        TomlDocument parsed = TomlDocument.parse(result.manifestContent());
+        TomlTable modsEntry = ((List<TomlTable>) parsed.get("mods")).get(0);
         assertNull(modsEntry.get("interfaceInjections"),
                 "interfaceInjections key removed from [[mods]]");
 
@@ -178,9 +173,8 @@ class TomlSourceManifestUpdaterTest {
                 interfaceInjections = "META-INF/old_path.json"
                 """, injections);
 
-        CommentedConfig parsed = TomlFormat.instance().createParser()
-                .parse(new StringReader(result.manifestContent()));
-        Config modsEntry = ((List<Config>) parsed.get("mods")).get(0);
+        TomlDocument parsed = TomlDocument.parse(result.manifestContent());
+        TomlTable modsEntry = ((List<TomlTable>) parsed.get("mods")).get(0);
         assertEquals(TomlSourceManifestUpdater.DEFAULT_SIDECAR_RELATIVE_PATH,
                 modsEntry.get("interfaceInjections"));
     }
@@ -193,9 +187,8 @@ class TomlSourceManifestUpdaterTest {
 
         SourceManifestUpdater.UpdateResult result = updater.update("", injections);
 
-        CommentedConfig parsed = TomlFormat.instance().createParser()
-                .parse(new StringReader(result.manifestContent()));
-        Config modsEntry = ((List<Config>) parsed.get("mods")).get(0);
+        TomlDocument parsed = TomlDocument.parse(result.manifestContent());
+        TomlTable modsEntry = ((List<TomlTable>) parsed.get("mods")).get(0);
         assertEquals(TomlSourceManifestUpdater.DEFAULT_SIDECAR_RELATIVE_PATH,
                 modsEntry.get("interfaceInjections"));
     }

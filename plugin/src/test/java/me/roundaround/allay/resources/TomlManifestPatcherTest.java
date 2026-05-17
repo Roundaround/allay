@@ -1,12 +1,10 @@
 package me.roundaround.allay.resources;
 
-import com.electronwill.nightconfig.core.CommentedConfig;
-import com.electronwill.nightconfig.core.Config;
-import com.electronwill.nightconfig.toml.TomlFormat;
 import me.roundaround.allay.annotations.ScanResult;
+import me.roundaround.allay.util.toml.TomlDocument;
+import me.roundaround.allay.util.toml.TomlTable;
 import org.junit.jupiter.api.Test;
 
-import java.io.StringReader;
 import java.util.List;
 import java.util.Map;
 
@@ -17,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@SuppressWarnings("unchecked")
 class TomlManifestPatcherTest {
 
     private final TomlManifestPatcher neoforge = new TomlManifestPatcher("neoforge");
@@ -25,15 +24,15 @@ class TomlManifestPatcherTest {
     @Test
     void emptySourceProducesValidStubWithDefaults() {
         String out = neoforge.patch(null, ctx().build()).manifestContent();
-        Config parsed = parseToml(out);
+        TomlDocument parsed = parseToml(out);
 
         assertEquals("javafml", parsed.get("modLoader"));
         assertEquals("[0.16.0,)", parsed.get("loaderVersion"));
 
-        List<Config> mods = parsed.get("mods");
+        List<TomlTable> mods = (List<TomlTable>) parsed.get("mods");
         assertNotNull(mods);
         assertEquals(1, mods.size());
-        Config modEntry = mods.get(0);
+        TomlTable modEntry = mods.get(0);
         assertEquals("testmod", modEntry.get("modId"),
                 "${modId} expanded to context.modId() in the rendered output");
         assertEquals("0.1.0+26.1", modEntry.get("version"));
@@ -57,12 +56,12 @@ class TomlManifestPatcherTest {
                 description = "Original."
                 """;
         String out = neoforge.patch(source, ctx().build()).manifestContent();
-        Config parsed = parseToml(out);
+        TomlDocument parsed = parseToml(out);
         assertEquals("lowcodefml", parsed.get("modLoader"));
         assertEquals("[20.0,)", parsed.get("loaderVersion"));
         assertEquals("Apache-2.0", parsed.get("license"));
 
-        Config modEntry = ((List<Config>) parsed.get("mods")).get(0);
+        TomlTable modEntry = ((List<TomlTable>) parsed.get("mods")).get(0);
         assertEquals("custommod", modEntry.get("modId"));
         assertEquals("9.9.9", modEntry.get("version"));
         assertEquals("Custom Mod", modEntry.get("displayName"));
@@ -75,9 +74,9 @@ class TomlManifestPatcherTest {
         String firstPass = neoforge.patch(null, ctx().build()).manifestContent();
         String secondPass = neoforge.patch(firstPass, ctx().build()).manifestContent();
 
-        Config parsed = parseToml(secondPass);
-        Config modEntry = ((List<Config>) parsed.get("mods")).get(0);
-        String description = modEntry.get("description");
+        TomlDocument parsed = parseToml(secondPass);
+        TomlTable modEntry = ((List<TomlTable>) parsed.get("mods")).get(0);
+        String description = (String) modEntry.get("description");
         int count = 0;
         int idx = 0;
         while ((idx = description.indexOf("Built with Allay", idx)) >= 0) {
@@ -95,8 +94,8 @@ class TomlManifestPatcherTest {
                 """;
         String out = neoforge.patch(source,
                 ctx().mixinConfigFilenames(List.of("zeta.mixins.json", "alpha.mixins.json", "existing.mixins.json")).build()).manifestContent();
-        Config parsed = parseToml(out);
-        List<Config> mixins = parsed.get("mixins");
+        TomlDocument parsed = parseToml(out);
+        List<TomlTable> mixins = (List<TomlTable>) parsed.get("mixins");
         assertNotNull(mixins);
         assertEquals(3, mixins.size(), "existing entry deduped against discovered match");
         assertEquals("alpha.mixins.json", mixins.get(0).get("config"));
@@ -107,17 +106,17 @@ class TomlManifestPatcherTest {
     @Test
     void neoforgeAndMinecraftDependenciesAddedWhenMissing() {
         String out = neoforge.patch(null, ctx().build()).manifestContent();
-        Config parsed = parseToml(out);
-        List<Config> deps = parsed.get(List.of("dependencies", "testmod"));
+        TomlDocument parsed = parseToml(out);
+        List<TomlTable> deps = (List<TomlTable>) parsed.get(List.of("dependencies", "testmod"));
         assertNotNull(deps);
         assertEquals(2, deps.size());
-        Config first = deps.get(0);
+        TomlTable first = deps.get(0);
         assertEquals("neoforge", first.get("modId"));
         assertEquals("required", first.get("type"));
         assertEquals("[0.16.0,)", first.get("versionRange"));
         assertEquals("NONE", first.get("ordering"));
         assertEquals("BOTH", first.get("side"));
-        Config second = deps.get(1);
+        TomlTable second = deps.get(1);
         assertEquals("minecraft", second.get("modId"));
         assertEquals("[26.1,)", second.get("versionRange"));
     }
@@ -125,8 +124,8 @@ class TomlManifestPatcherTest {
     @Test
     void forgeUsesForgeDependencyId() {
         String out = forge.patch(null, ctx().build()).manifestContent();
-        Config parsed = parseToml(out);
-        List<Config> deps = parsed.get(List.of("dependencies", "testmod"));
+        TomlDocument parsed = parseToml(out);
+        List<TomlTable> deps = (List<TomlTable>) parsed.get(List.of("dependencies", "testmod"));
         assertEquals("forge", deps.get(0).get("modId"));
     }
 
@@ -141,10 +140,10 @@ class TomlManifestPatcherTest {
                 side = "BOTH"
                 """;
         String out = neoforge.patch(source, ctx().build()).manifestContent();
-        Config parsed = parseToml(out);
-        List<Config> deps = parsed.get(List.of("dependencies", "testmod"));
+        TomlDocument parsed = parseToml(out);
+        List<TomlTable> deps = (List<TomlTable>) parsed.get(List.of("dependencies", "testmod"));
         // Existing neoforge dep kept verbatim; only minecraft added.
-        Config nf = deps.get(0);
+        TomlTable nf = deps.get(0);
         assertEquals("neoforge", nf.get("modId"));
         assertEquals("[20.0,99)", nf.get("versionRange"),
                 "user-set neoforge versionRange preserved");
@@ -226,8 +225,8 @@ class TomlManifestPatcherTest {
 
         // Manifest gains the interfaceInjections key on [[mods]] pointing at
         // the conventional sidecar path.
-        Config parsed = parseToml(result.manifestContent());
-        Config modEntry = ((List<Config>) parsed.get("mods")).get(0);
+        TomlDocument parsed = parseToml(result.manifestContent());
+        TomlTable modEntry = ((List<TomlTable>) parsed.get("mods")).get(0);
         assertEquals(TomlManifestPatcher.INTERFACE_INJECTIONS_SIDECAR_PATH,
                 modEntry.get("interfaceInjections"),
                 "interfaceInjections key set to conventional sidecar path");
@@ -247,8 +246,8 @@ class TomlManifestPatcherTest {
     @Test
     void noInjectedInterfacesProducesNoSidecarsAndNoManifestKey() {
         ManifestPatcher.PatchResult result = neoforge.patch(null, ctx().build());
-        Config parsed = parseToml(result.manifestContent());
-        Config modEntry = ((List<Config>) parsed.get("mods")).get(0);
+        TomlDocument parsed = parseToml(result.manifestContent());
+        TomlTable modEntry = ((List<TomlTable>) parsed.get("mods")).get(0);
         assertNull(modEntry.get("interfaceInjections"),
                 "No key when scanner found no injected interfaces");
         assertTrue(result.sidecars().isEmpty(),
@@ -265,8 +264,8 @@ class TomlManifestPatcherTest {
         ScanResult scan = new ScanResult(Map.of(), Map.of(), injected, validMod());
         ManifestPatcher.PatchResult result = forge.patch(null, ctx().scanResult(scan).build());
         assertEquals(1, result.sidecars().size());
-        Config parsed = parseToml(result.manifestContent());
-        Config modEntry = ((List<Config>) parsed.get("mods")).get(0);
+        TomlDocument parsed = parseToml(result.manifestContent());
+        TomlTable modEntry = ((List<TomlTable>) parsed.get("mods")).get(0);
         assertEquals(TomlManifestPatcher.INTERFACE_INJECTIONS_SIDECAR_PATH,
                 modEntry.get("interfaceInjections"));
     }
@@ -279,8 +278,8 @@ class TomlManifestPatcherTest {
                 displayName = "${unknownToken}"
                 """;
         String out = neoforge.patch(source, ctx().build()).manifestContent();
-        Config parsed = parseToml(out);
-        Config modEntry = ((List<Config>) parsed.get("mods")).get(0);
+        TomlDocument parsed = parseToml(out);
+        TomlTable modEntry = ((List<TomlTable>) parsed.get("mods")).get(0);
         assertEquals("${unknownToken}", modEntry.get("displayName"));
     }
 
@@ -294,8 +293,8 @@ class TomlManifestPatcherTest {
         assertTrue(out.contains("[[accessTransformers]]"),
                 "Rendered output contains [[accessTransformers]] table: " + out);
 
-        Config parsed = parseToml(out);
-        List<Config> ats = parsed.get("accessTransformers");
+        TomlDocument parsed = parseToml(out);
+        List<TomlTable> ats = (List<TomlTable>) parsed.get("accessTransformers");
         assertEquals(1, ats.size(), "Single accessTransformers entry emitted");
         assertEquals("META-INF/accesstransformer.cfg", ats.get(0).get("file"));
     }
@@ -321,8 +320,8 @@ class TomlManifestPatcherTest {
                 """;
         String out = neoforge.patch(source, ctx()
                 .accessTransformsPath("META-INF/accesstransformer.cfg").build()).manifestContent();
-        Config parsed = parseToml(out);
-        List<Config> ats = parsed.get("accessTransformers");
+        TomlDocument parsed = parseToml(out);
+        List<TomlTable> ats = (List<TomlTable>) parsed.get("accessTransformers");
         assertEquals(1, ats.size(),
                 "Patcher doesn't duplicate when consumer already declared the entry");
         assertEquals("META-INF/accesstransformer.cfg", ats.get(0).get("file"));
@@ -335,8 +334,8 @@ class TomlManifestPatcherTest {
         // converged on this point.
         String out = forge.patch(null, ctx()
                 .accessTransformsPath("META-INF/accesstransformer.cfg").build()).manifestContent();
-        Config parsed = parseToml(out);
-        List<Config> ats = parsed.get("accessTransformers");
+        TomlDocument parsed = parseToml(out);
+        List<TomlTable> ats = (List<TomlTable>) parsed.get("accessTransformers");
         assertEquals(1, ats.size());
         assertEquals("META-INF/accesstransformer.cfg", ats.get(0).get("file"));
     }
@@ -348,7 +347,7 @@ class TomlManifestPatcherTest {
         // shape on Forge.
         String out = neoforge.patch(null, ctx()
                 .description("A delightful test mod.").build()).manifestContent();
-        Config modEntry = ((List<Config>) parseToml(out).get("mods")).get(0);
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
         assertEquals("A delightful test mod. Built with Allay v0.1.0-SNAPSHOT.",
                 modEntry.get("description"));
     }
@@ -362,7 +361,7 @@ class TomlManifestPatcherTest {
                 """;
         String out = neoforge.patch(source, ctx()
                 .description("DSL fallback.").build()).manifestContent();
-        Config modEntry = ((List<Config>) parseToml(out).get("mods")).get(0);
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
         assertEquals("Authored value. Built with Allay v0.1.0-SNAPSHOT.",
                 modEntry.get("description"));
     }
@@ -374,7 +373,7 @@ class TomlManifestPatcherTest {
         // ListProperty with ", ".
         String out = neoforge.patch(null, ctx()
                 .authors(List.of("Alice", "Bob", "Carol")).build()).manifestContent();
-        Config modEntry = ((List<Config>) parseToml(out).get("mods")).get(0);
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
         assertEquals("Alice, Bob, Carol", modEntry.get("authors"));
     }
 
@@ -387,7 +386,7 @@ class TomlManifestPatcherTest {
                 """;
         String out = forge.patch(source, ctx()
                 .authors(List.of("DSL Author")).build()).manifestContent();
-        Config modEntry = ((List<Config>) parseToml(out).get("mods")).get(0);
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
         assertEquals("Authored Author", modEntry.get("authors"));
     }
 
@@ -395,7 +394,7 @@ class TomlManifestPatcherTest {
     void dslRepositoryWrittenAsSourceURL() {
         String out = neoforge.patch(null, ctx()
                 .repository("https://github.com/example/testmod").build()).manifestContent();
-        Config modEntry = ((List<Config>) parseToml(out).get("mods")).get(0);
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
         assertEquals("https://github.com/example/testmod",
                 modEntry.get("sourceURL"));
     }
@@ -409,7 +408,7 @@ class TomlManifestPatcherTest {
                 """;
         String out = neoforge.patch(source, ctx()
                 .repository("https://dsl.example/repo").build()).manifestContent();
-        Config modEntry = ((List<Config>) parseToml(out).get("mods")).get(0);
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
         assertEquals("https://authored.example/repo",
                 modEntry.get("sourceURL"));
     }
@@ -423,7 +422,7 @@ class TomlManifestPatcherTest {
                 .description("Forge build.")
                 .authors(List.of("Author"))
                 .repository("https://forge.example/repo").build()).manifestContent();
-        Config modEntry = ((List<Config>) parseToml(out).get("mods")).get(0);
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
         assertEquals("Forge build. Built with Allay v0.1.0-SNAPSHOT.",
                 modEntry.get("description"));
         assertEquals("Author", modEntry.get("authors"));
@@ -446,8 +445,8 @@ class TomlManifestPatcherTest {
                 "Rendered output uses [[dependencies.testmod]] array-of-tables syntax: " + out);
     }
 
-    private static Config parseToml(String content) {
-        return TomlFormat.instance().createParser().parse(new StringReader(content));
+    private static TomlDocument parseToml(String content) {
+        return TomlDocument.parse(content);
     }
 
     private static CtxBuilder ctx() {

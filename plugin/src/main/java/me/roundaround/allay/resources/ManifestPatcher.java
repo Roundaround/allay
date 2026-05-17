@@ -8,7 +8,8 @@ import java.util.List;
  * <ul>
  *   <li>{@link FabricManifestPatcher} — {@code fabric.mod.json} (JSON via Gson).</li>
  *   <li>{@link TomlManifestPatcher} — NeoForge ({@code META-INF/neoforge.mods.toml})
- *       and Forge ({@code META-INF/mods.toml}); both use TOML via night-config and
+ *       and Forge ({@code META-INF/mods.toml}); both use TOML via the in-house
+ *       {@link me.roundaround.allay.util.toml.TomlDocument} (AL-029) and
  *       share the same patcher parameterized by loader id.</li>
  * </ul>
  *

@@ -1,14 +1,11 @@
 package me.roundaround.allay.resources;
 
-import com.electronwill.nightconfig.core.CommentedConfig;
-import com.electronwill.nightconfig.core.Config;
-import com.electronwill.nightconfig.toml.TomlFormat;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import me.roundaround.allay.util.toml.TomlDocument;
+import me.roundaround.allay.util.toml.TomlTable;
 
-import java.io.StringReader;
-import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -89,10 +86,10 @@ public final class TomlManifestPatcher implements ManifestPatcher {
     public PatchResult patch(String sourceContent, PatchContext context) {
         validateModAnnotation(context);
 
-        CommentedConfig config = parseOrEmpty(sourceContent);
+        TomlDocument config = parseOrEmpty(sourceContent);
 
         applyTopLevelDefaults(config, context);
-        Config modsEntry = ensureModsEntry(config);
+        TomlTable modsEntry = ensureModsEntry(config);
         applyModsEntryDefaults(modsEntry);
         applyAuthors(modsEntry, context.authors());
         applyRepository(modsEntry, context.repository());
@@ -114,7 +111,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
                     renderInjectionsJson(injectedInterfaces)));
         }
 
-        String rendered = render(config);
+        String rendered = config.render();
         String expanded = expandTokens(rendered, Map.of(
                 "modId", context.modId(),
                 "version", context.fullVersion()
@@ -188,14 +185,14 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         return new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
     }
 
-    private static CommentedConfig parseOrEmpty(String sourceContent) {
+    private static TomlDocument parseOrEmpty(String sourceContent) {
         if (sourceContent == null || sourceContent.isBlank()) {
-            return TomlFormat.newConfig();
+            return TomlDocument.empty();
         }
-        return TomlFormat.instance().createParser().parse(new StringReader(sourceContent));
+        return TomlDocument.parse(sourceContent);
     }
 
-    private void applyTopLevelDefaults(CommentedConfig config, PatchContext context) {
+    private void applyTopLevelDefaults(TomlDocument config, PatchContext context) {
         if (!config.contains("modLoader")) {
             config.set("modLoader", "javafml");
         }
@@ -209,19 +206,16 @@ public final class TomlManifestPatcher implements ManifestPatcher {
      * first one (Allay only patches the first entry; consumers with
      * multi-mod manifests get their later entries left untouched).
      */
-    private static Config ensureModsEntry(CommentedConfig config) {
-        List<Config> mods = config.get("mods");
-        if (mods == null) {
-            mods = new ArrayList<>();
-        }
+    private static TomlTable ensureModsEntry(TomlDocument config) {
+        List<TomlTable> mods = config.getOrElse("mods", new ArrayList<TomlTable>());
         if (mods.isEmpty()) {
-            mods.add(TomlFormat.newConfig());
+            mods.add(TomlDocument.newTable());
         }
         config.set("mods", mods);
         return mods.get(0);
     }
 
-    private static void applyModsEntryDefaults(Config modsEntry) {
+    private static void applyModsEntryDefaults(TomlTable modsEntry) {
         if (!modsEntry.contains("modId")) {
             modsEntry.set("modId", "${modId}");
         }
@@ -244,7 +238,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
      * idempotent — a second pass finds the footer already present and
      * skips).
      */
-    private static void applyDescription(Config modsEntry, PatchContext context) {
+    private static void applyDescription(TomlTable modsEntry, PatchContext context) {
         String footer = "Built with Allay v" + context.allayVersion() + ".";
         String existing = modsEntry.getOrElse("description", "");
         String base;
@@ -271,7 +265,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
      * Allay's {@code ListProperty<String>} is joined with {@code ", "}
      * here.
      */
-    private static void applyAuthors(Config modsEntry, List<String> dslAuthors) {
+    private static void applyAuthors(TomlTable modsEntry, List<String> dslAuthors) {
         if (dslAuthors == null || dslAuthors.isEmpty()) {
             return;
         }
@@ -301,7 +295,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
      * Allay's {@code allay.repository} maps to the loader's source-tree
      * URL field, matching {@code contact.sources} on Fabric.
      */
-    private static void applyRepository(Config modsEntry, String repository) {
+    private static void applyRepository(TomlTable modsEntry, String repository) {
         if (repository == null || repository.isBlank()) {
             return;
         }
@@ -311,15 +305,15 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         modsEntry.set("sourceURL", repository);
     }
 
-    private static void addMixinConfigs(CommentedConfig config, PatchContext context) {
-        List<Config> existing = config.getOrElse("mixins", new ArrayList<>());
+    private static void addMixinConfigs(TomlDocument config, PatchContext context) {
+        List<TomlTable> existing = config.getOrElse("mixins", new ArrayList<TomlTable>());
         // TreeSet collects + sorts + dedupes the union of existing entries' "config" fields
         // and the freshly-discovered filenames.
         Set<String> all = new TreeSet<>();
-        for (Config entry : existing) {
-            String name = entry.get("config");
-            if (name != null) {
-                all.add(name);
+        for (TomlTable entry : existing) {
+            Object name = entry.get("config");
+            if (name instanceof String s) {
+                all.add(s);
             }
         }
         if (context.mixinConfigFilenames() != null) {
@@ -328,9 +322,9 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         if (all.isEmpty()) {
             return;
         }
-        List<Config> rebuilt = new ArrayList<>();
+        List<TomlTable> rebuilt = new ArrayList<>();
         for (String filename : all) {
-            Config entry = TomlFormat.newConfig();
+            TomlTable entry = TomlDocument.newTable();
             entry.set("config", filename);
             rebuilt.add(entry);
         }
@@ -346,35 +340,35 @@ public final class TomlManifestPatcher implements ManifestPatcher {
      * an entry with the same file path already exists (consumer's manual
      * declaration wins, matching the rest of the patcher's tie-breaking).
      */
-    private static void addAccessTransformers(CommentedConfig config, PatchContext context) {
+    private static void addAccessTransformers(TomlDocument config, PatchContext context) {
         String path = context.accessTransformsPath();
         if (path == null || path.isBlank()) {
             return;
         }
-        List<Config> existing = config.getOrElse("accessTransformers", new ArrayList<>());
-        for (Config entry : existing) {
-            String filePath = entry.get("file");
-            if (path.equals(filePath)) {
+        List<TomlTable> existing = config.getOrElse("accessTransformers", new ArrayList<TomlTable>());
+        for (TomlTable entry : existing) {
+            Object filePath = entry.get("file");
+            if (filePath instanceof String s && path.equals(s)) {
                 return;
             }
         }
-        Config entry = TomlFormat.newConfig();
+        TomlTable entry = TomlDocument.newTable();
         entry.set("file", path);
         existing.add(entry);
         config.set("accessTransformers", existing);
     }
 
-    private void addDependencies(CommentedConfig config, PatchContext context) {
+    private void addDependencies(TomlDocument config, PatchContext context) {
         // TOML path: dependencies.{modId}. We use the multi-element path API to avoid
         // the dot-string parser splitting on dots inside a modId (rare, but possible).
         List<String> depPath = List.of("dependencies", context.modId());
-        List<Config> deps = config.getOrElse(depPath, new ArrayList<>());
+        List<TomlTable> deps = config.getOrElse(depPath, new ArrayList<TomlTable>());
 
         Set<String> existingDepIds = new LinkedHashSet<>();
-        for (Config dep : deps) {
-            String id = dep.get("modId");
-            if (id != null) {
-                existingDepIds.add(id);
+        for (TomlTable dep : deps) {
+            Object id = dep.get("modId");
+            if (id instanceof String s) {
+                existingDepIds.add(s);
             }
         }
 
@@ -387,20 +381,14 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         config.set(depPath, deps);
     }
 
-    private static Config buildDependency(String modId, String versionRange) {
-        Config dep = TomlFormat.newConfig();
+    private static TomlTable buildDependency(String modId, String versionRange) {
+        TomlTable dep = TomlDocument.newTable();
         dep.set("modId", modId);
         dep.set("type", "required");
         dep.set("versionRange", versionRange);
         dep.set("ordering", "NONE");
         dep.set("side", "BOTH");
         return dep;
-    }
-
-    private static String render(Config config) {
-        StringWriter sw = new StringWriter();
-        TomlFormat.instance().createWriter().write(config, sw);
-        return sw.toString();
     }
 
     static String expandTokens(String value, Map<String, String> bindings) {

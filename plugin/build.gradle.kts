@@ -29,7 +29,6 @@ dependencies {
     implementation(libs.gson)
     implementation(libs.asm)
     implementation(libs.asm.tree)
-    implementation(libs.night.config.toml)
     // Shadow plugin pulled in as a library dep (not via plugins{}) so Allay
     // can apply it via PluginManager only when a consumer opts into library
     // bundling — keeps it off the classpath of consumers that don't bundle.

@@ -992,7 +992,7 @@ three things; the second is loader-specific.
    | Loader | Manifest path | Format | Library |
    |---|---|---|---|
    | Fabric | `fabric.mod.json` | JSON | Gson |
-   | NeoForge | `META-INF/neoforge.mods.toml` | TOML | `night-config` (parity with what NeoForge itself uses to parse this file; planned for replacement with an in-house TOML reader/writer — see §11) |
+   | NeoForge | `META-INF/neoforge.mods.toml` | TOML | in-house `me.roundaround.allay.util.toml.TomlDocument` (AL-029) — order-preserving parser / writer scoped to the mod-manifest subset; no external runtime dep |
    | Forge | `META-INF/mods.toml` | TOML | same as NeoForge |
    | Quilt (stretch) | `quilt.mod.json` | JSON | Gson |
 
@@ -2095,11 +2095,17 @@ inline citations point at the ID so the lists stay in sync.
   build on Quilt unmodified; explicit Quilt support is only valuable
   when a Fabric-specific dependency or behavior conflicts and the
   consumer needs to publish a true Quilt-only artifact.
-- **In-house TOML reader/writer** (`AL-029`). The TOML manifest
-  writers (`TomlSourceManifestUpdater`, used for NeoForge's
-  `neoforge.mods.toml` and Forge's `mods.toml`) round-trip through
-  `night-config`, which doesn't preserve key order or indentation —
-  so writing a single field reformats the entire file. Replace with
-  a purpose-built reader/writer that preserves trivia. Bonus: drops
-  one external dep.
+- **In-house TOML reader/writer** (`AL-029`) — landed. The TOML
+  manifest writers (`TomlManifestPatcher`, `TomlSourceManifestUpdater`,
+  and `LibraryMixinExtractor`'s TOML parse path) now use
+  `me.roundaround.allay.util.toml.TomlDocument`, an order-preserving
+  parser / writer scoped to the mod-manifest subset of TOML (all four
+  string flavors, integers, booleans, inline scalar arrays, standard
+  tables, array-of-tables, dotted keys / sections). The `night-config`
+  dependency is gone from `libs.versions.toml` and
+  `plugin/build.gradle.kts`. Trivia preservation is partial — original
+  comments and indentation are dropped, but insertion order is preserved
+  end-to-end, which is the property the predecessor failed at (writing a
+  single field reformatted the whole file). Full comment-preserving
+  round-trip is the remaining gap, deferred until a consumer asks.
 

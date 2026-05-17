@@ -1,15 +1,13 @@
 package me.roundaround.allay.resources;
 
-import com.electronwill.nightconfig.core.CommentedConfig;
-import com.electronwill.nightconfig.core.Config;
-import com.electronwill.nightconfig.toml.TomlFormat;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import me.roundaround.allay.util.toml.TomlDocument;
+import me.roundaround.allay.util.toml.TomlTable;
 
 import java.io.IOException;
-import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
@@ -163,15 +161,15 @@ public final class LibraryMixinExtractor {
         if (manifestContent == null || manifestContent.isBlank()) {
             return List.of();
         }
-        CommentedConfig config = TomlFormat.instance().createParser().parse(new StringReader(manifestContent));
+        TomlDocument config = TomlDocument.parse(manifestContent);
         Object mixins = config.get("mixins");
         if (!(mixins instanceof List<?> entries)) {
             return List.of();
         }
         List<String> filenames = new ArrayList<>();
         for (Object entry : entries) {
-            if (entry instanceof Config c) {
-                Object configValue = c.get("config");
+            if (entry instanceof TomlTable t) {
+                Object configValue = t.get("config");
                 if (configValue instanceof String s) {
                     filenames.add(s);
                 }

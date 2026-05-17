@@ -1,14 +1,11 @@
 package me.roundaround.allay.injections;
 
-import com.electronwill.nightconfig.core.CommentedConfig;
-import com.electronwill.nightconfig.core.Config;
-import com.electronwill.nightconfig.toml.TomlFormat;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import me.roundaround.allay.util.toml.TomlDocument;
+import me.roundaround.allay.util.toml.TomlTable;
 
-import java.io.StringReader;
-import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
@@ -51,8 +48,8 @@ public final class TomlSourceManifestUpdater implements SourceManifestUpdater {
 
     @Override
     public UpdateResult update(String sourceContent, TreeMap<String, TreeSet<String>> injections) {
-        CommentedConfig config = parseOrEmpty(sourceContent);
-        Config modsEntry = ensureModsEntry(config);
+        TomlDocument config = parseOrEmpty(sourceContent);
+        TomlTable modsEntry = ensureModsEntry(config);
 
         if (injections.isEmpty()) {
             Object existing = modsEntry.get(INTERFACE_INJECTIONS_KEY);
@@ -61,7 +58,7 @@ public final class TomlSourceManifestUpdater implements SourceManifestUpdater {
                 return UpdateResult.inlineOnly(sourceContent);
             }
             modsEntry.remove(INTERFACE_INJECTIONS_KEY);
-            String rendered = render(config);
+            String rendered = config.render();
             // Best-effort sidecar deletion — the file may not actually exist
             // (consumer may have edited the key without creating the file),
             // but the task handles delete-of-missing as a no-op.
@@ -76,15 +73,15 @@ public final class TomlSourceManifestUpdater implements SourceManifestUpdater {
 
         String json = renderInjectionsJson(injections);
         return new UpdateResult(
-                render(config),
+                config.render(),
                 List.of(SidecarFile.write(DEFAULT_SIDECAR_RELATIVE_PATH, json)));
     }
 
-    private static CommentedConfig parseOrEmpty(String sourceContent) {
+    private static TomlDocument parseOrEmpty(String sourceContent) {
         if (sourceContent == null || sourceContent.isBlank()) {
-            return TomlFormat.newConfig();
+            return TomlDocument.empty();
         }
-        return TomlFormat.instance().createParser().parse(new StringReader(sourceContent));
+        return TomlDocument.parse(sourceContent);
     }
 
     /**
@@ -94,26 +91,13 @@ public final class TomlSourceManifestUpdater implements SourceManifestUpdater {
      * The entry is returned by reference so the caller mutates it in
      * place.
      */
-    @SuppressWarnings("unchecked")
-    private static Config ensureModsEntry(CommentedConfig config) {
-        Object existing = config.get("mods");
-        List<Config> mods;
-        if (existing instanceof List<?> list && !list.isEmpty() && list.get(0) instanceof Config) {
-            mods = (List<Config>) list;
-        } else {
-            mods = new ArrayList<>();
-            config.set("mods", mods);
-        }
+    private static TomlTable ensureModsEntry(TomlDocument config) {
+        List<TomlTable> mods = config.getOrElse("mods", new ArrayList<TomlTable>());
         if (mods.isEmpty()) {
-            mods.add(TomlFormat.newConfig());
+            mods.add(TomlDocument.newTable());
         }
+        config.set("mods", mods);
         return mods.get(0);
-    }
-
-    private static String render(CommentedConfig config) {
-        StringWriter sw = new StringWriter();
-        TomlFormat.instance().createWriter().write(config, sw);
-        return sw.toString();
     }
 
     private static String renderInjectionsJson(TreeMap<String, TreeSet<String>> injections) {
