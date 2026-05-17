@@ -1,6 +1,10 @@
 package me.roundaround.allay.dsl;
 
 import org.gradle.api.Action;
+import org.gradle.api.model.ObjectFactory;
+import org.gradle.api.provider.Property;
+
+import javax.inject.Inject;
 
 /**
  * Toggles for the annotation-driven auto-registration features
@@ -19,33 +23,50 @@ import org.gradle.api.Action;
  *
  * <p>The {@code isXEnabled()} accessors return the effective state.
  * Callers that need the raw user flag can reach the inner
- * {@link SubFeature} directly via {@code getEntrypoints().isEnabled()}.
+ * {@link SubFeature} directly via {@code getEntrypoints().getEnabled().get()}.
+ *
+ * <p>{@link #getEnabled()} is created via {@code objects.property(...)}
+ * rather than declared as an abstract managed getter because the
+ * {@code @Inject} constructor takes {@link ObjectFactory} (used to
+ * instantiate the three SubFeatures) — Gradle's class generator does
+ * not auto-implement abstract {@code Property<T>} getters on a class
+ * that also carries a parametrized {@code @Inject} constructor.
+ * {@link SubFeature} has a no-arg constructor, so it uses the standard
+ * managed-Property pattern.
  */
 public abstract class AnnotationsExtension {
 
-    private boolean enabled = true;
-    private final SubFeature entrypoints = new SubFeature();
-    private final SubFeature mixins = new SubFeature();
-    private final SubFeature injectedInterfaces = new SubFeature();
+    private final Property<Boolean> enabled;
+    private final SubFeature entrypoints;
+    private final SubFeature mixins;
+    private final SubFeature injectedInterfaces;
 
-    public void setEnabled(boolean enabled) {
-        this.enabled = enabled;
+    @Inject
+    public AnnotationsExtension(ObjectFactory objects) {
+        this.enabled = objects.property(Boolean.class).convention(true);
+        this.entrypoints = objects.newInstance(SubFeature.class);
+        this.mixins = objects.newInstance(SubFeature.class);
+        this.injectedInterfaces = objects.newInstance(SubFeature.class);
+    }
+
+    public Property<Boolean> getEnabled() {
+        return enabled;
     }
 
     public boolean isEnabled() {
-        return enabled && anyChildLocallyEnabled();
+        return enabled.get() && anyChildLocallyEnabled();
     }
 
     public boolean isEntrypointsEnabled() {
-        return enabled && entrypoints.enabled;
+        return enabled.get() && entrypoints.getEnabled().get();
     }
 
     public boolean isMixinsEnabled() {
-        return enabled && mixins.enabled;
+        return enabled.get() && mixins.getEnabled().get();
     }
 
     public boolean isInjectedInterfacesEnabled() {
-        return enabled && injectedInterfaces.enabled;
+        return enabled.get() && injectedInterfaces.getEnabled().get();
     }
 
     public SubFeature getEntrypoints() {
@@ -72,19 +93,49 @@ public abstract class AnnotationsExtension {
         action.execute(injectedInterfaces);
     }
 
-    private boolean anyChildLocallyEnabled() {
-        return entrypoints.enabled || mixins.enabled || injectedInterfaces.enabled;
+    /**
+     * AL-036 DSL hoist. Wires this extension's managed Properties — both
+     * the parent {@code enabled} flag and each {@link SubFeature}'s
+     * {@code enabled} flag — to default to {@code parent}'s values via
+     * {@link Property#convention}. The two propagation rules from §4.4
+     * (parent disabled → all children effectively false; all children
+     * disabled → parent effectively false) continue to hold against the
+     * inherited convention values: {@link #isEnabled()} and its
+     * per-child siblings read the effective Property value, so a
+     * subproject that doesn't override anything sees the umbrella's
+     * post-propagation behavior naturally.
+     */
+    public void inheritFrom(AnnotationsExtension parent) {
+        enabled.convention(parent.getEnabled());
+        entrypoints.inheritFrom(parent.getEntrypoints());
+        mixins.inheritFrom(parent.getMixins());
+        injectedInterfaces.inheritFrom(parent.getInjectedInterfaces());
     }
 
-    public static final class SubFeature {
-        private boolean enabled = true;
+    private boolean anyChildLocallyEnabled() {
+        return entrypoints.getEnabled().get()
+                || mixins.getEnabled().get()
+                || injectedInterfaces.getEnabled().get();
+    }
 
-        public void setEnabled(boolean enabled) {
-            this.enabled = enabled;
+    public abstract static class SubFeature {
+
+        @Inject
+        public SubFeature() {
+            getEnabled().convention(true);
         }
 
-        public boolean isEnabled() {
-            return enabled;
+        public abstract Property<Boolean> getEnabled();
+
+        /**
+         * AL-036 DSL hoist. Replaces this SubFeature's own
+         * {@code convention(true)} — when the parent hasn't been
+         * overridden either, parent's own {@code convention(true)}
+         * is what gets propagated, so the documented default still
+         * holds.
+         */
+        public void inheritFrom(SubFeature parent) {
+            getEnabled().convention(parent.getEnabled());
         }
     }
 }

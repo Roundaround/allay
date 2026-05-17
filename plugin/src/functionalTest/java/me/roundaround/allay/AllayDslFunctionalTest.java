@@ -46,9 +46,9 @@ class AllayDslFunctionalTest {
                     }
 
                     annotations {
-                        entrypoints { setEnabled(false) }
-                        mixins { setEnabled(true) }
-                        injectedInterfaces { setEnabled(true) }
+                        entrypoints { enabled = false }
+                        mixins { enabled = true }
+                        injectedInterfaces { enabled = true }
                     }
 
                     modrinth {

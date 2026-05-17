@@ -13,11 +13,10 @@ allay {
 
     // The library project still has annotation surfaces — its own consumers
     // would invoke updateInterfaceInjections to populate fabric.mod.json
-    // (or the equivalent for NeoForge/Forge). The annotations { } toggles
-    // are off by default; flip them on selectively.
+    // (or the equivalent for NeoForge/Forge). All three sub-toggles are on
+    // by default; this sample turns entrypoints off to demonstrate the
+    // toggle path.
     annotations {
-        entrypoints { setEnabled(false) }
-        mixins { setEnabled(true) }
-        injectedInterfaces { setEnabled(true) }
+        entrypoints { enabled = false }
     }
 }

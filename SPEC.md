@@ -405,6 +405,7 @@ allay {
 | Sub-extension | Managed Properties (inherit) |
 |---|---|
 | `library` | `version`, `perLoader` |
+| `annotations` | `enabled`, `entrypoints.enabled`, `mixins.enabled`, `injectedInterfaces.enabled` |
 | `modrinth` | `projectId` |
 | `curseforge` | `projectId` |
 | `release` | `descriptionFile`, `changelogFile`, `versionType`, `gameVersions`, `loaders`, `sourcesJar` |
@@ -412,8 +413,7 @@ allay {
 The following do NOT inherit and must still be re-declared on each loader subproject that needs them:
 
 - `constants { put(…) }` — `ConstantsExtension` uses a plain `LinkedHashMap`. The planned redesign (workspace `TASKS.md` **AL-035**) is not "make it managed and inherit" but a different shape: the umbrella declares `constants { … }` for shared values and `generateConstants` runs on the umbrella, emitting into a shared common source dir that every loader subproject's main source set picks up via the same `common/`-merge it uses for hand-written shared code. Per-loader subprojects can still declare their own `constants { … }` block for loader-specific values; the umbrella's and each loader's outputs go to **different files** (a new `className` Property on `ConstantsExtension` controls the generated class's simple name, defaulting to `Constants` on the umbrella and `{LoaderPascalCase}Constants` per loader). Naming clashes — umbrella and loader resolving to the same class FQN — fail at code-gen time with an explicit message; the defaults never collide, only explicit overrides can.
-- `annotations { entrypoints/mixins/injectedInterfaces { setEnabled(…) } }` — `AnnotationsExtension` uses plain `boolean` toggles. Refactor to managed `Property<Boolean>` + `inheritFrom` is tracked as workspace `TASKS.md` **AL-036**; once landed, the toggle propagates from umbrella to every loader the same way the four already-inheriting sub-extensions do.
-- `modrinth.dependencies` / `curseforge.dependencies` — the dependency sets are non-managed `LinkedHashSet`. Promotion path piggybacks on AL-036's managed-type refactor (additive convention semantics so umbrella + per-loader contributions merge naturally).
+- `modrinth.dependencies` / `curseforge.dependencies` — the dependency sets are non-managed `LinkedHashSet`. Promoting them to a managed list/set with additive convention semantics (umbrella + per-loader contributions merge naturally) is the natural follow-on to AL-036; the same managed-Property pattern that made the boolean toggles inherit applies here.
 - `configureForLibrary()` — intentionally per-project (this project IS the library), not a shared knob.
 
 The `library { … }` block (`version`, `perLoader`) inherits via the standard managed-Property route, BUT its long-term existence is itself under review: workspace `TASKS.md` **AL-002** (the `troveBundle` → generic `libBundle` rename) carries an open sub-question on whether to retire the `library { … }` DSL block entirely in favor of expressing both knobs directly through vanilla Gradle `dependencies { libBundle(platform("…:lib-bom:…")) }` declarations. Decide during the AL-002 design pass.

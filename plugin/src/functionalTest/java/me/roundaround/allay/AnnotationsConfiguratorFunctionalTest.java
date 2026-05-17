@@ -50,7 +50,7 @@ class AnnotationsConfiguratorFunctionalTest {
     void processAnnotationsDisabledWhenAnnotationsFeatureFlippedOff() throws IOException {
         writeBuild("""
                 allay {
-                    annotations { setEnabled(false) }
+                    annotations { enabled = false }
                 }
                 tasks.register("printState") {
                     val pa = tasks.named("processAnnotations")
@@ -59,7 +59,7 @@ class AnnotationsConfiguratorFunctionalTest {
                 """);
         String out = run("printState").getOutput();
         assertTrue(out.contains("ENABLED: false"),
-                "Parent annotations.setEnabled(false) propagates to processAnnotations: " + out);
+                "Parent annotations.enabled = false propagates to processAnnotations: " + out);
     }
 
     @Test
@@ -67,9 +67,9 @@ class AnnotationsConfiguratorFunctionalTest {
         writeBuild("""
                 allay {
                     annotations {
-                        entrypoints { setEnabled(false) }
-                        mixins { setEnabled(false) }
-                        injectedInterfaces { setEnabled(false) }
+                        entrypoints { enabled = false }
+                        mixins { enabled = false }
+                        injectedInterfaces { enabled = false }
                     }
                 }
                 tasks.register("printState") {

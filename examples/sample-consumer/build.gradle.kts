@@ -37,12 +37,8 @@ allay {
 
     // Annotation processing (SPEC §5.6) — entrypoint discovery, mixin env
     // resolution, injected-interface tracking. All three are on by default;
-    // disable selectively if a project doesn't use one.
-    annotations {
-        entrypoints { setEnabled(true) }
-        mixins { setEnabled(true) }
-        injectedInterfaces { setEnabled(true) }
-    }
+    // disable selectively if a project doesn't use one (e.g.
+    // `annotations { mixins { enabled = false } }`).
 
     // Mod-hosting platform configuration (SPEC §4.6 / §4.7). Real publishing
     // requires modrinth_token / curseforge_token in gradle.properties; with

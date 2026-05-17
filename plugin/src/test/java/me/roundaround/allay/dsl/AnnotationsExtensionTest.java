@@ -27,7 +27,7 @@ class AnnotationsExtensionTest {
     @Test
     void disablingParentDisablesAllChildrenEffectively() {
         AnnotationsExtension ext = newExtension();
-        ext.setEnabled(false);
+        ext.getEnabled().set(false);
 
         assertFalse(ext.isEnabled());
         assertFalse(ext.isEntrypointsEnabled());
@@ -35,17 +35,17 @@ class AnnotationsExtensionTest {
         assertFalse(ext.isInjectedInterfacesEnabled());
 
         // Children's local flags are unchanged — only the effective state flipped.
-        assertTrue(ext.getEntrypoints().isEnabled());
-        assertTrue(ext.getMixins().isEnabled());
-        assertTrue(ext.getInjectedInterfaces().isEnabled());
+        assertTrue(ext.getEntrypoints().getEnabled().get());
+        assertTrue(ext.getMixins().getEnabled().get());
+        assertTrue(ext.getInjectedInterfaces().getEnabled().get());
     }
 
     @Test
     void disablingAllChildrenDisablesParentEffectively() {
         AnnotationsExtension ext = newExtension();
-        ext.getEntrypoints().setEnabled(false);
-        ext.getMixins().setEnabled(false);
-        ext.getInjectedInterfaces().setEnabled(false);
+        ext.getEntrypoints().getEnabled().set(false);
+        ext.getMixins().getEnabled().set(false);
+        ext.getInjectedInterfaces().getEnabled().set(false);
 
         assertFalse(ext.isEnabled(), "parent effective state goes false when all children are off");
     }
@@ -53,8 +53,8 @@ class AnnotationsExtensionTest {
     @Test
     void disablingTwoChildrenKeepsThirdAndParentEffectivelyEnabled() {
         AnnotationsExtension ext = newExtension();
-        ext.getEntrypoints().setEnabled(false);
-        ext.getMixins().setEnabled(false);
+        ext.getEntrypoints().getEnabled().set(false);
+        ext.getMixins().getEnabled().set(false);
 
         assertTrue(ext.isEnabled(), "parent stays effectively enabled while one child is on");
         assertFalse(ext.isEntrypointsEnabled());
@@ -65,7 +65,52 @@ class AnnotationsExtensionTest {
     @Test
     void actionMethodsBindToInnerSubFeature() {
         AnnotationsExtension ext = newExtension();
-        ext.entrypoints(sub -> sub.setEnabled(false));
+        ext.entrypoints(sub -> sub.getEnabled().set(false));
         assertFalse(ext.isEntrypointsEnabled());
+    }
+
+    @Test
+    void inheritFromPropagatesParentEnabledFlag() {
+        AnnotationsExtension parent = newExtension();
+        AnnotationsExtension child = newExtension();
+        child.inheritFrom(parent);
+
+        // Child mirrors parent default.
+        assertTrue(child.isEnabled());
+
+        // Parent flip propagates without re-wiring.
+        parent.getEnabled().set(false);
+        assertFalse(child.isEnabled(), "child enabled inherits parent's value");
+    }
+
+    @Test
+    void inheritFromPropagatesEachChildEnabledFlag() {
+        AnnotationsExtension parent = newExtension();
+        AnnotationsExtension child = newExtension();
+        child.inheritFrom(parent);
+
+        parent.getEntrypoints().getEnabled().set(false);
+        parent.getMixins().getEnabled().set(false);
+        parent.getInjectedInterfaces().getEnabled().set(false);
+
+        assertFalse(child.isEntrypointsEnabled());
+        assertFalse(child.isMixinsEnabled());
+        assertFalse(child.isInjectedInterfacesEnabled());
+        assertFalse(child.isEnabled(),
+                "child's all-children-off → parent-effectively-false propagation runs against the inherited child Properties");
+    }
+
+    @Test
+    void childOverrideBeatsInheritedConvention() {
+        AnnotationsExtension parent = newExtension();
+        AnnotationsExtension child = newExtension();
+        child.inheritFrom(parent);
+
+        parent.getEntrypoints().getEnabled().set(false);
+        // Child explicitly overrides — local set beats inherited convention.
+        child.getEntrypoints().getEnabled().set(true);
+
+        assertTrue(child.isEntrypointsEnabled(),
+                "child's local override on entrypoints beats parent's disable");
     }
 }

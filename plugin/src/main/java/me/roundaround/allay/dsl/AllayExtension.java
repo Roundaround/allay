@@ -105,20 +105,22 @@ public abstract class AllayExtension {
      * without re-declaration. Each subproject can still override any
      * field by calling {@code .set(...)} directly.
      *
-     * <p>Only managed-type sub-extensions ({@link LibraryExtension},
-     * {@link ModrinthExtension}, {@link CurseForgeExtension},
-     * {@link ReleaseExtension}) participate. Non-managed state on
-     * {@link ConstantsExtension} (Map of constants), {@link AnnotationsExtension}
-     * (boolean toggles), {@link ModrinthDependencies}/{@link CurseForgeDependencies}
+     * <p>Managed-type sub-extensions ({@link LibraryExtension},
+     * {@link AnnotationsExtension}, {@link ModrinthExtension},
+     * {@link CurseForgeExtension}, {@link ReleaseExtension}) participate.
+     * Non-managed state on {@link ConstantsExtension} (Map of constants)
+     * and {@link ModrinthDependencies}/{@link CurseForgeDependencies}
      * (Sets of dependency IDs) does NOT inherit — those still need to be
      * re-declared per subproject. Promoting them to managed types is a
-     * follow-up to this phase.
+     * follow-up to this phase (constants: AL-035; dependency sets:
+     * piggybacks on AL-036's managed-Property refactor).
      *
      * <p>{@link #configureForLibrary()} also does not inherit: it's a
      * per-project "this project IS the library" flag, not a shared knob.
      */
     public void inheritFrom(AllayExtension parent) {
         library.inheritFrom(parent.getLibrary());
+        annotations.inheritFrom(parent.getAnnotations());
         modrinth.inheritFrom(parent.getModrinth());
         curseforge.inheritFrom(parent.getCurseforge());
         release.inheritFrom(parent.getRelease());
