@@ -190,4 +190,16 @@ class LoaderProfileTest {
     void byIdRejectsNull() {
         assertThrows(IllegalArgumentException.class, () -> LoaderProfile.byId(null));
     }
+
+    @Test
+    void pascalCaseNameCarriesBrandCapitalization() {
+        // AL-035: per-loader Constants class defaults to
+        // `{LoaderPascalCase}Constants`. NeoForge's mid-string F is the
+        // load-bearing case — deriving it from `id()` programmatically
+        // would either lose the F or hard-code the special case anyway.
+        assertEquals("Fabric", LoaderProfile.FABRIC.pascalCaseName());
+        assertEquals("NeoForge", LoaderProfile.NEOFORGE.pascalCaseName());
+        assertEquals("Forge", LoaderProfile.FORGE.pascalCaseName());
+        assertEquals("Quilt", LoaderProfile.QUILT.pascalCaseName());
+    }
 }

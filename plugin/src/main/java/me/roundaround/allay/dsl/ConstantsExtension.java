@@ -1,5 +1,7 @@
 package me.roundaround.allay.dsl;
 
+import org.gradle.api.provider.Property;
+
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -21,6 +23,16 @@ import java.util.Map;
  * Float, Double, Boolean, Byte, Short, Character) are accepted.
  * {@link #put(String, Object)} throws on anything else, so a typo at config
  * time fails fast instead of crashing in the code generator.
+ *
+ * <p>AL-035: the generated class's simple name is controlled by the
+ * managed {@link #getClassName() className} Property. The default convention
+ * is set by {@code ConstantsConfigurator} at apply time based on whether
+ * this extension lives on an umbrella project ({@code "Constants"}) or on
+ * a per-loader subproject inside an umbrella ({@code "{LoaderPascalCase}Constants"},
+ * e.g. {@code "FabricConstants"}). Single-project consumers (no umbrella
+ * parent) keep the {@code "Constants"} default for back-compat. The full
+ * generated FQN is always
+ * {@code {groupId}.{modId-with-dashes-as-dots}.generated.{className}}.
  */
 public abstract class ConstantsExtension {
 
@@ -37,6 +49,17 @@ public abstract class ConstantsExtension {
         }
         return !values.isEmpty();
     }
+
+    /**
+     * Simple name of the generated class. Defaults to {@code "Constants"}
+     * on a single-project consumer or on an umbrella project; to
+     * {@code "{LoaderPascalCase}Constants"} on a per-loader subproject
+     * whose parent is an umbrella (so the umbrella's {@code Constants} and
+     * the loader's {@code FabricConstants}/{@code NeoForgeConstants}/etc.
+     * land in different files). Default conventions are set by
+     * {@code ConstantsConfigurator} at apply time.
+     */
+    public abstract Property<String> getClassName();
 
     public void put(String key, Object value) {
         if (key == null || key.isBlank()) {

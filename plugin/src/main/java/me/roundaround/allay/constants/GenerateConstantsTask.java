@@ -2,10 +2,12 @@ package me.roundaround.allay.constants;
 
 import me.roundaround.allay.util.Util;
 import org.gradle.api.DefaultTask;
+import org.gradle.api.GradleException;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.provider.MapProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
+import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.TaskAction;
 
@@ -15,18 +17,29 @@ import java.nio.file.Path;
 import java.util.Map;
 
 /**
- * Generates {@code Constants.java} into the consumer's source tree
+ * Generates a Java constants class into the consumer's source tree
  * (SPEC §5.7). The configurator wires the output directory into the main
  * source set via {@code srcDir(taskProvider)} so the generated sources
  * participate in the standard {@code compileJava} pipeline.
  *
  * <p>Output FQN:
- * {@code {groupId}.{modId-with-dashes-as-dots}.generated.Constants}
+ * {@code {groupId}.{modId-with-dashes-as-dots}.generated.{className}}.
+ * AL-035: the simple {@code className} is configurable via
+ * {@link #getClassName()} (default {@code "Constants"}). Per-loader
+ * subprojects under an umbrella default to
+ * {@code "{LoaderPascalCase}Constants"} (e.g. {@code "FabricConstants"})
+ * so the umbrella's {@code Constants} and each loader's variant don't
+ * collide in the shared package.
  *
- * <p>Always-included Constants fields: {@code GROUP_ID}, {@code MOD_ID},
- * {@code VERSION}, {@code MINECRAFT_VERSION}, {@code FULL_VERSION},
- * {@code GRADLE_PLUGIN_VERSION}, {@code LOADER}, {@code LOADER_VERSION}.
- * User-defined values from {@link #getUserValues()} appear after.
+ * <p>Always-included fields when generation is active:
+ * {@code GROUP_ID}, {@code MOD_ID}, {@code VERSION},
+ * {@code MINECRAFT_VERSION}, {@code FULL_VERSION},
+ * {@code GRADLE_PLUGIN_VERSION}, plus — only when
+ * {@link #getIncludeLoaderFields()} is true — {@code LOADER} and
+ * {@code LOADER_VERSION}. The umbrella project, which has no loader of
+ * its own, omits both loader fields; per-loader subprojects include them
+ * as today. User-defined values from {@link #getUserValues()} appear after
+ * the always-included block.
  */
 public abstract class GenerateConstantsTask extends DefaultTask {
 
@@ -41,10 +54,26 @@ public abstract class GenerateConstantsTask extends DefaultTask {
     @Input public abstract Property<String> getMinecraftVersion();
     @Input public abstract Property<String> getFullVersion();
     @Input public abstract Property<String> getGradlePluginVersion();
-    @Input public abstract Property<String> getLoader();
-    @Input public abstract Property<String> getLoaderVersion();
+    @Input @Optional public abstract Property<String> getLoader();
+    @Input @Optional public abstract Property<String> getLoaderVersion();
+    @Input public abstract Property<Boolean> getIncludeLoaderFields();
+    @Input public abstract Property<String> getClassName();
     @Input public abstract MapProperty<String, Object> getUserValues();
     @Input public abstract Property<Boolean> getGenerateConstantsClass();
+
+    /**
+     * AL-035 naming-clash guard. Set on a per-loader subproject's
+     * {@code generateConstants} when the parent project is an Allay
+     * umbrella — captures the umbrella's effective {@code className} as a
+     * lazy Provider so the check happens at task time, not at config
+     * traversal. Absent when the project has no umbrella parent (single-
+     * project consumer or top-level umbrella).
+     */
+    @Input @Optional public abstract Property<String> getUmbrellaClassName();
+
+    /** Project path of the umbrella, used only to make the clash error message actionable. */
+    @Input @Optional public abstract Property<String> getUmbrellaProjectPath();
+
     @OutputDirectory public abstract DirectoryProperty getOutputDirectory();
 
     @TaskAction
@@ -52,20 +81,39 @@ public abstract class GenerateConstantsTask extends DefaultTask {
         Path outDir = getOutputDirectory().get().getAsFile().toPath();
         Files.createDirectories(outDir);
 
-        if (getGenerateConstantsClass().get()) {
-            writeConstantsClass(outDir);
+        if (!getGenerateConstantsClass().get()) {
+            return;
         }
+
+        String simpleName = getClassName().get();
+        if (getUmbrellaClassName().isPresent()) {
+            String umbrellaName = getUmbrellaClassName().get();
+            if (simpleName.equals(umbrellaName)) {
+                String packageName = packageName();
+                String umbrellaPath = getUmbrellaProjectPath().getOrElse("<umbrella>");
+                throw new GradleException(
+                        "Generated Constants class FQN '" + packageName + "." + simpleName
+                                + "' collides between this subproject (" + getProject().getPath()
+                                + ") and its umbrella parent (" + umbrellaPath
+                                + "). Both resolve to className='" + simpleName
+                                + "'. Override one via `allay { constants { className.set(\"…\") } }`; the"
+                                + " defaults (umbrella: 'Constants'; per-loader: '{Loader}Constants',"
+                                + " e.g. 'FabricConstants') never collide.");
+            }
+        }
+
+        writeConstantsClass(outDir, simpleName);
     }
 
-    private void writeConstantsClass(Path outDir) throws IOException {
+    private void writeConstantsClass(Path outDir, String simpleName) throws IOException {
         String packageName = packageName();
-        Path target = sourceFile(outDir, packageName, "Constants");
+        Path target = sourceFile(outDir, packageName, simpleName);
 
         StringBuilder src = new StringBuilder();
         src.append("package ").append(packageName).append(";\n\n");
         src.append("import org.jetbrains.annotations.NotNull;\n\n");
         src.append("@SuppressWarnings(\"unused\")\n");
-        src.append("public final class Constants {\n");
+        src.append("public final class ").append(simpleName).append(" {\n");
 
         appendStringField(src, "GROUP_ID", getGroupId().get());
         appendStringField(src, "MOD_ID", getModId().get());
@@ -73,14 +121,19 @@ public abstract class GenerateConstantsTask extends DefaultTask {
         appendStringField(src, "MINECRAFT_VERSION", getMinecraftVersion().get());
         appendStringField(src, "FULL_VERSION", getFullVersion().get());
         appendStringField(src, "GRADLE_PLUGIN_VERSION", getGradlePluginVersion().get());
-        appendStringField(src, "LOADER", getLoader().get());
-        appendStringField(src, "LOADER_VERSION", getLoaderVersion().get());
+        if (getIncludeLoaderFields().get()) {
+            // AL-035: umbrella mode omits LOADER / LOADER_VERSION — the umbrella
+            // is loader-agnostic by construction (no `loader_version` property).
+            // Per-loader subprojects still emit both.
+            appendStringField(src, "LOADER", getLoader().get());
+            appendStringField(src, "LOADER_VERSION", getLoaderVersion().get());
+        }
 
         for (Map.Entry<String, Object> entry : getUserValues().get().entrySet()) {
             appendUserField(src, entry.getKey(), entry.getValue());
         }
 
-        src.append("    private Constants() {}\n");
+        src.append("    private ").append(simpleName).append("() {}\n");
         src.append("}\n");
 
         Files.writeString(target, src.toString());

@@ -45,6 +45,7 @@ public enum LoaderProfile {
 
     FABRIC(
             "fabric",
+            "Fabric",
             "FabricMC", "https://maven.fabricmc.net/",
             "net.fabricmc", "fabric-loader",
             "net.fabricmc.loader.impl.launch.knot.KnotClient",
@@ -59,6 +60,10 @@ public enum LoaderProfile {
 
     NEOFORGE(
             "neoforge",
+            // Note the F capitalization: "NeoForge" is the brand spelling.
+            // Used as a prefix on the generated per-loader Constants class
+            // name (AL-035), so the human-friendly form is canonical here.
+            "NeoForge",
             "NeoForged", "https://maven.neoforged.net/releases/",
             "net.neoforged", "neoforge",
             // NeoForge 26.1+ replaced cpw.mods.bootstraplauncher.BootstrapLauncher
@@ -91,6 +96,7 @@ public enum LoaderProfile {
 
     FORGE(
             "forge",
+            "Forge",
             "MinecraftForge", "https://maven.minecraftforge.net/",
             "net.minecraftforge", "forge",
             "cpw.mods.bootstraplauncher.BootstrapLauncher",
@@ -129,6 +135,7 @@ public enum LoaderProfile {
      */
     QUILT(
             "quilt",
+            "Quilt",
             "QuiltMC", "https://maven.quiltmc.org/repository/release/",
             "org.quiltmc", "quilt-loader",
             "org.quiltmc.loader.impl.launch.knot.KnotClient",
@@ -142,6 +149,7 @@ public enum LoaderProfile {
             /* launcherClassifier */ null);
 
     private final String id;
+    private final String pascalCaseName;
     private final String repoName;
     private final String repoUrl;
     private final String launcherGroup;
@@ -157,6 +165,7 @@ public enum LoaderProfile {
     private final String launcherClassifier;
 
     LoaderProfile(String id,
+                  String pascalCaseName,
                   String repoName, String repoUrl,
                   String launcherGroup, String launcherArtifact,
                   String clientMainClass, String serverMainClass,
@@ -167,6 +176,7 @@ public enum LoaderProfile {
                   boolean prefixVersionWithMinecraftVersion,
                   String launcherClassifier) {
         this.id = id;
+        this.pascalCaseName = pascalCaseName;
         this.repoName = repoName;
         this.repoUrl = repoUrl;
         this.launcherGroup = launcherGroup;
@@ -209,6 +219,20 @@ public enum LoaderProfile {
 
     public String id() {
         return id;
+    }
+
+    /**
+     * Human-friendly PascalCase form of the loader name, used as a prefix
+     * on the generated per-loader {@code Constants} class (AL-035 /
+     * SPEC §4.2). Mapping: {@code fabric} → {@code "Fabric"},
+     * {@code neoforge} → {@code "NeoForge"} (note the brand F),
+     * {@code forge} → {@code "Forge"}, {@code quilt} → {@code "Quilt"}.
+     * Owned here so the human capitalization stays canonical — in
+     * particular, NeoForge's mid-string F is too brittle to derive from
+     * {@link #id()} programmatically.
+     */
+    public String pascalCaseName() {
+        return pascalCaseName;
     }
 
     public String repoName() {

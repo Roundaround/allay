@@ -107,13 +107,19 @@ public abstract class AllayExtension {
      *
      * <p>Managed-type sub-extensions ({@link LibraryExtension},
      * {@link AnnotationsExtension}, {@link ModrinthExtension},
-     * {@link CurseForgeExtension}, {@link ReleaseExtension}) participate.
-     * Non-managed state on {@link ConstantsExtension} (Map of constants)
-     * and {@link ModrinthDependencies}/{@link CurseForgeDependencies}
-     * (Sets of dependency IDs) does NOT inherit — those still need to be
-     * re-declared per subproject. Promoting them to managed types is a
-     * follow-up to this phase (constants: AL-035; dependency sets:
-     * piggybacks on AL-036's managed-Property refactor).
+     * {@link CurseForgeExtension}, {@link ReleaseExtension}) participate
+     * here. {@link ConstantsExtension}'s {@code values} Map is still
+     * non-managed and does NOT flow through this method — under AL-035
+     * the umbrella's user-values reach loader subprojects via a different
+     * route (the umbrella's {@code generateConstants} writes a shared
+     * {@code Constants.java} that each loader subproject's main source
+     * set picks up via {@code srcDir(umbrellaGenerate)}), so DSL-level
+     * inheritance of the Map would be a redundant second channel. The
+     * managed {@code className} Property on {@code ConstantsExtension}
+     * isn't inherited either — its defaults intentionally differ between
+     * umbrella ({@code "Constants"}) and per-loader
+     * ({@code "{LoaderPascalCase}Constants"}) so the two outputs never
+     * collide in the shared {@code generated} package.
      *
      * <p>{@link #configureForLibrary()} also does not inherit: it's a
      * per-project "this project IS the library" flag, not a shared knob.

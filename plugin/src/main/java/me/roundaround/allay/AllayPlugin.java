@@ -75,10 +75,20 @@ public class AllayPlugin implements Plugin<Project> {
             // here. validateRequired() is skipped intentionally — the umbrella's
             // loader_version is genuinely absent by design, and child subprojects
             // run their own validation when their plugin applies.
+            //
+            // AL-035 carve-out: the umbrella DOES register a `generateConstants`
+            // task so loader subprojects can srcDir-pull its output into their
+            // own source sets, putting shared (loader-agnostic) constants into a
+            // single generated file rather than three identical per-loader
+            // copies. The umbrella's task omits LOADER / LOADER_VERSION and
+            // emits to a distinct `constants-common` output dir; see
+            // ConstantsConfigurator's umbrella-mode branch.
             project.getLogger().lifecycle(
                     "Allay umbrella mode for this project (no `loader_version`, has "
                             + "subprojects). Registered `allay {}` for loader subprojects "
-                            + "to inherit; skipping compile / run / publish configurators.");
+                            + "to inherit + `generateConstants` for shared constants; "
+                            + "skipping compile / run / publish configurators.");
+            ConstantsConfigurator.forUmbrella(properties).apply(project);
             return;
         }
 
@@ -97,7 +107,7 @@ public class AllayPlugin implements Plugin<Project> {
                 // pipeline doesn't depend on which loader the project targets.
                 new GameArtifactConfigurator(properties),
                 new RunConfigConfigurator(properties, activeLoader),
-                new ConstantsConfigurator(properties),
+                new ConstantsConfigurator(properties, activeLoader),
                 new AnnotationsConfigurator(),
                 // LibraryBundleConfigurator must run BEFORE ResourcesConfigurator: both
                 // use afterEvaluate, and Gradle invokes afterEvaluate actions in

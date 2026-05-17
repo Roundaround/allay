@@ -414,7 +414,7 @@ The `modrinth.dependencies` / `curseforge.dependencies` rows inherit *additively
 
 The following do NOT inherit and must still be re-declared on each loader subproject that needs them:
 
-- `constants { put(…) }` — `ConstantsExtension` uses a plain `LinkedHashMap`. The planned redesign (workspace `TASKS.md` **AL-035**) is not "make it managed and inherit" but a different shape: the umbrella declares `constants { … }` for shared values and `generateConstants` runs on the umbrella, emitting into a shared common source dir that every loader subproject's main source set picks up via the same `common/`-merge it uses for hand-written shared code. Per-loader subprojects can still declare their own `constants { … }` block for loader-specific values; the umbrella's and each loader's outputs go to **different files** (a new `className` Property on `ConstantsExtension` controls the generated class's simple name, defaulting to `Constants` on the umbrella and `{LoaderPascalCase}Constants` per loader). Naming clashes — umbrella and loader resolving to the same class FQN — fail at code-gen time with an explicit message; the defaults never collide, only explicit overrides can.
+- `constants { put(…) }` — `ConstantsExtension` uses a plain `LinkedHashMap` for the user values. **AL-035 changed the surrounding plumbing rather than promoting the Map itself**: under an umbrella, the umbrella's `generateConstants` task emits a *shared* `Constants.java` into a common source dir that every loader subproject's main source set picks up via `srcDir(umbrellaGenerate)` (the same shape consumers use for hand-written shared code). The map is still per-extension; the inheritance is at the source-set / generated-file layer, not at the DSL level. Per-loader subprojects can still declare their own `constants { … }` block for loader-specific values; the umbrella's and each loader's outputs go to **different files**. The `className` Property on `ConstantsExtension` controls the generated class's simple name (managed Property — explicit `.set(…)` overrides take effect, but the default is *not* inherited from the umbrella because the per-loader and umbrella defaults intentionally differ — see §4.2). Naming clashes — umbrella and loader resolving to the same class FQN — fail at code-gen time with an explicit message; the defaults never collide, only explicit overrides can.
 - `configureForLibrary()` — intentionally per-project (this project IS the library), not a shared knob.
 
 The `library { … }` block (`version`, `perLoader`) inherits via the standard managed-Property route, BUT its long-term existence is itself under review: workspace `TASKS.md` **AL-002** (the `troveBundle` → generic `libBundle` rename) carries an open sub-question on whether to retire the `library { … }` DSL block entirely in favor of expressing both knobs directly through vanilla Gradle `dependencies { libBundle(platform("…:lib-bom:…")) }` declarations. Decide during the AL-002 design pass.
@@ -500,19 +500,58 @@ for every name the bundling pipeline emits:
 
 ### 4.2. `constants`
 
-Controls the generated `Constants` class.
+Controls the generated constants class.
 
 - Always-included keys when constants generation is active:
   `GROUP_ID`, `MOD_ID`, `VERSION`, `MINECRAFT_VERSION`, `FULL_VERSION`,
-  `GRADLE_PLUGIN_VERSION`, `LOADER`, `LOADER_VERSION`. The latter two
-  come from the consumer's `loader` / `loader_version` properties (§3)
-  and let common-source-set code branch on the active loader at runtime
-  without depending on Allay's internal `LoaderProfile` enum.
+  `GRADLE_PLUGIN_VERSION`, plus — only on a *per-loader* project —
+  `LOADER` and `LOADER_VERSION`. The two loader fields come from the
+  consumer's `loader` / `loader_version` properties (§3) and let
+  common-source-set code branch on the active loader at runtime without
+  depending on Allay's internal `LoaderProfile` enum. The **umbrella's**
+  `Constants` omits both loader fields because the umbrella is loader-
+  agnostic by construction (no `loader_version` property — the
+  umbrella-mode detection at §4.0 requires it absent).
 - Adding any user-defined value implicitly enables generation. `setEnabled(false)`
   forcibly disables it.
 - Supported types: `String`, `int`, `long`, `float`, `double`, `boolean`, `byte`,
   `short`, `char`. Anything else throws.
-- Generated class name: `{groupId}.{modId-with-dashes-as-dots}.generated.Constants`.
+
+**Generated class location and naming (AL-035).** The generated FQN is
+`{groupId}.{modId-with-dashes-as-dots}.generated.{className}`. The
+simple `{className}` is a managed `Property<String>` on
+`ConstantsExtension` whose default convention varies by project shape:
+
+| Project shape | Default `className` | Output dir |
+|---|---|---|
+| Single-project consumer (no umbrella parent) | `"Constants"` | `{buildDir}/generated/sources/java/constants/` |
+| Umbrella (no `loader_version` + has subprojects) | `"Constants"` | `{umbrellaBuildDir}/generated/sources/java/constants-common/` |
+| Per-loader subproject under an Allay umbrella | `"{LoaderPascalCase}Constants"` (`FabricConstants`, `NeoForgeConstants`, `ForgeConstants`, `QuiltConstants`) | `{subprojectBuildDir}/generated/sources/java/constants/` |
+
+The PascalCase mapping is owned by `LoaderProfile.pascalCaseName()` so the
+human capitalization stays canonical — in particular NeoForge's mid-string
+F. Defaults are set by `ConstantsConfigurator` at apply time (not on
+`ConstantsExtension` itself) so the right default flows from project
+context. A consumer can override either side with `className.set("…")`.
+
+**Cross-project flow.** When `ConstantsConfigurator` runs on a per-loader
+subproject and detects an Allay-umbrella parent (parent has an
+`AllayExtension` AND no `loader_version` AND has subprojects), it adds
+the umbrella's `generateConstants` output dir as an extra `srcDir` on the
+loader's main source set. Compilation pulls in both the umbrella's
+`Constants.java` and the loader's `{Loader}Constants.java` automatically
+— the same shape consumers use today for hand-written shared code in a
+`common/` directory.
+
+**Naming-clash guard.** `generateConstants` on the loader subproject
+captures the umbrella's effective `className` via a lazy Provider and,
+at task-execution time (*not* configuration time, so this stays
+configuration-cache-friendly), compares against its own. If the two
+resolve to the same simple name (so the package-by-construction-identical
+FQNs collide), the task fails with a message naming both project paths
+and pointing at `allay { constants { className.set("…") } }` for the
+fix. Under defaults the names never collide; only an explicit
+`className.set(…)` on both can produce the error.
 
 ### 4.3. (Removed — `variants`)
 
@@ -957,9 +996,18 @@ single `@OutputDirectory` so they integrate cleanly with the configuration cache
 up-to-date checks:
 
 - **`generateConstants`** — when generation is active, writes a Java source file at
-  `{groupId}.{modId-as-dots}.generated.Constants` with one `public static final` field
+  `{groupId}.{modId-as-dots}.generated.{className}` with one `public static final` field
   per registered key. Strings get `@NotNull`. The class is marked
-  `@SuppressWarnings("unused")` and has a private no-arg constructor.
+  `@SuppressWarnings("unused")` and has a private no-arg constructor. `{className}`
+  defaults to `"Constants"` on a single-project consumer or on an umbrella, and to
+  `"{LoaderPascalCase}Constants"` on a per-loader subproject under an Allay umbrella —
+  see §4.2 for the full default table and the cross-project flow that lets each loader
+  pull the umbrella's generated `Constants.java` into its own source set. Umbrella
+  output lives at `{umbrellaBuildDir}/generated/sources/java/constants-common/`;
+  per-loader output at `{subprojectBuildDir}/generated/sources/java/constants/`. The
+  umbrella's `Constants` omits the `LOADER` / `LOADER_VERSION` always-included fields
+  (the umbrella is loader-agnostic; both fields stay reserved for the per-loader
+  variant where they make sense).
 - **`generateBundleInfo`** — registered only when the library is active. Writes the
   library's build-time consumer-info contract class (see §5.4 step 2) at
   `{libPackagePrefix}.gen.BundleInfo` (e.g. `me.roundaround.trove.gen.BundleInfo`) into
