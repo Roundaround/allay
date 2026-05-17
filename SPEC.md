@@ -500,7 +500,10 @@ Controls the generated `Constants` class.
 
 - Always-included keys when constants generation is active:
   `GROUP_ID`, `MOD_ID`, `VERSION`, `MINECRAFT_VERSION`, `FULL_VERSION`,
-  `GRADLE_PLUGIN_VERSION`.
+  `GRADLE_PLUGIN_VERSION`, `LOADER`, `LOADER_VERSION`. The latter two
+  come from the consumer's `loader` / `loader_version` properties (§3)
+  and let common-source-set code branch on the active loader at runtime
+  without depending on Allay's internal `LoaderProfile` enum.
 - Adding any user-defined value implicitly enables generation. `setEnabled(false)`
   forcibly disables it.
 - Supported types: `String`, `int`, `long`, `float`, `double`, `boolean`, `byte`,
@@ -955,6 +958,32 @@ up-to-date checks:
   remains compilable and runnable standalone; the plugin configures Shadow to exclude
   that stub from the bundled JAR so the generated version is the only one shipped
   (see §5.9).
+
+> **Why `BundleInfo` is not redundant with `Constants`.** The two classes carry
+> overlapping identity fields but solve different problems:
+>
+> - `Constants` lives in the **consumer's** namespace
+>   (`{groupId}.{modId-as-dots}.generated.Constants`). The consumer's own
+>   source code references it directly by FQN, and its field values are
+>   compiled into the consumer JAR.
+> - `BundleInfo` lives in the **library's** namespace
+>   (`{libPackagePrefix}.gen.BundleInfo`). The library is compiled
+>   *standalone* — when Trove is published, no consumer exists yet, so its
+>   source code cannot reference a consumer's `Constants` class by name.
+>   Instead, the library reads its own `BundleInfo` via its own package
+>   prefix and compiles against the in-tree stub. At consumer-build time,
+>   Allay's Shadow step (§5.9) relocates `{libPackagePrefix}.*` →
+>   `{groupId}.{modId}.{libId}.*`, so in the shipped JAR the library's
+>   bytecode references `{groupId}.{modId}.{libId}.gen.BundleInfo` —
+>   the plugin-generated version that holds the consumer's identity.
+>   The library's stub is excluded from the shaded JAR.
+>
+> Replacing `BundleInfo` with `Constants` would force the library to know
+> the consumer's `{groupId}.{modId}` at library-compile time, which is
+> impossible by construction. Loader-specific identity (`LOADER`,
+> `LOADER_VERSION`) lives only on `Constants` — a multi-loader-built
+> library declares its loader axis at its own publish coordinates and
+> doesn't need its consumer to inject that fact at runtime.
 
 Both tasks declare `@OutputDirectory` of `{buildDir}/generated/sources/java/`. The
 configurator wires the directory into the main source set lazily:

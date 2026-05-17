@@ -43,6 +43,8 @@ public final class ConstantsConfigurator implements Configurator {
                     task.getMinecraftVersion().set(properties.minecraftVersion);
                     task.getFullVersion().set(properties.fullVersion());
                     task.getGradlePluginVersion().set(AllayVersion.read());
+                    task.getLoader().set(properties.loader);
+                    task.getLoaderVersion().set(properties.loaderVersion);
 
                     // Provider chain so DSL state is read at task input materialization,
                     // not at config time. ConstantsExtension is mutable until evaluation

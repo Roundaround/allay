@@ -25,8 +25,8 @@ import java.util.Map;
  *
  * <p>Always-included Constants fields: {@code GROUP_ID}, {@code MOD_ID},
  * {@code VERSION}, {@code MINECRAFT_VERSION}, {@code FULL_VERSION},
- * {@code GRADLE_PLUGIN_VERSION}. User-defined values from
- * {@link #getUserValues()} appear after.
+ * {@code GRADLE_PLUGIN_VERSION}, {@code LOADER}, {@code LOADER_VERSION}.
+ * User-defined values from {@link #getUserValues()} appear after.
  */
 public abstract class GenerateConstantsTask extends DefaultTask {
 
@@ -41,6 +41,8 @@ public abstract class GenerateConstantsTask extends DefaultTask {
     @Input public abstract Property<String> getMinecraftVersion();
     @Input public abstract Property<String> getFullVersion();
     @Input public abstract Property<String> getGradlePluginVersion();
+    @Input public abstract Property<String> getLoader();
+    @Input public abstract Property<String> getLoaderVersion();
     @Input public abstract MapProperty<String, Object> getUserValues();
     @Input public abstract Property<Boolean> getGenerateConstantsClass();
     @OutputDirectory public abstract DirectoryProperty getOutputDirectory();
@@ -71,6 +73,8 @@ public abstract class GenerateConstantsTask extends DefaultTask {
         appendStringField(src, "MINECRAFT_VERSION", getMinecraftVersion().get());
         appendStringField(src, "FULL_VERSION", getFullVersion().get());
         appendStringField(src, "GRADLE_PLUGIN_VERSION", getGradlePluginVersion().get());
+        appendStringField(src, "LOADER", getLoader().get());
+        appendStringField(src, "LOADER_VERSION", getLoaderVersion().get());
 
         for (Map.Entry<String, Object> entry : getUserValues().get().entrySet()) {
             appendUserField(src, entry.getKey(), entry.getValue());

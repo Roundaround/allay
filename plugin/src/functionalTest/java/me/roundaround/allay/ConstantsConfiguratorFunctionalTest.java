@@ -52,6 +52,10 @@ class ConstantsConfiguratorFunctionalTest {
         assertTrue(content.contains("public static final String MINECRAFT_VERSION = \"26.1\";"));
         assertTrue(content.contains("public static final String FULL_VERSION = \"0.1.0+26.1\";"));
         assertTrue(content.contains("public static final String GRADLE_PLUGIN_VERSION = \"0.1.0-SNAPSHOT\";"));
+        assertTrue(content.contains("public static final String LOADER = \"fabric\";"),
+                "loader defaults to fabric and emits as an always-included String: " + content);
+        assertTrue(content.contains("public static final String LOADER_VERSION = \"0.16.0\";"),
+                "loader_version always-included from gradle.properties: " + content);
         assertTrue(content.contains("public static final int MAX_ITEMS = 64;"),
                 "user int value emitted as primitive int: " + content);
         assertTrue(content.contains("public static final String API_URL = \"https://example.com\";"),
