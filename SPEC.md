@@ -1440,10 +1440,14 @@ Each run config is composed of:
     fallback for environments where the userdev artifact can't be
     resolved (functional tests, network-offline). When userdev parses
     cleanly, its main class wins.
-  - Forge: still `cpw.mods.bootstraplauncher.BootstrapLauncher` with
-    `--launchTarget` (`forgeclientuserdev` / `forgeserveruserdev`)
-    pending end-to-end verification of Forge 26.1's userdev shape; once
-    verified, Forge should mirror NeoForge's userdev-driven layout.
+  - Forge: `cpw.mods.bootstraplauncher.BootstrapLauncher` with
+    `--launchTarget` (`forgeclientuserdev` / `forgeserveruserdev`).
+    Unlike NeoForge 26.1+, Forge has not migrated to a
+    `fml.startup.{Client,Server}` entry point — the BootstrapLauncher
+    chain remains Forge's canonical userdev launcher. The userdev
+    `runs.{client,server}` block is still consulted for the jvmArgs /
+    args / props / env around it; the main class itself comes from
+    `LoaderProfile` rather than userdev.
 - **Classpath** — the game JAR + Mojang libraries + loader libraries + consumer mod
   output (`classes/java/main` and `resources/main`) + any include-jar mods. Computed
   lazily from configuration outputs. Loader-agnostic at the FileCollection level.
@@ -1468,7 +1472,7 @@ Each run config is composed of:
   `--accessToken` / `--versionType`, and its `--version` slot holds the
   loader version (already in the userdev args list). NeoForge 26.1+ also
   drops the `--launchTarget` prefix — `fml.startup.Client` doesn't accept
-  it. Forge keeps the prefix until its userdev shape is verified.
+  it. Forge keeps the prefix because `BootstrapLauncher` requires it.
 - **Working directory** — `{projectDir}/run/`.
 - **Environment variables** — populated from the userdev `runs.{client,server}.env`
   map. NeoForge 26.1+ uses `MOD_CLASSES = {source_roots}` to point the loader
