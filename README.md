@@ -120,7 +120,7 @@ Every block lives under `allay { … }`. All blocks are optional.
 
 | Block | Purpose | SPEC |
 |---|---|---|
-| `library { coordinates, version, local, perLoader, modules, moduleDependencies }` | Opt into bundling a shared library. The library is resolved as a binary JAR and never extracted into the consumer source set; Allay relocates `{libGroup}.{libId}.*` → `{groupId}.{modId}.{libId}.*` at JAR-shading time. | §4.1, §5.4, §5.9 |
+| `library { version, perLoader }` | Allay-side options for the bundled library. Library identity (which library) is the `library_id` project property (e.g. `library_id=me.roundaround:trove`), not a DSL field — the `{libId}Bundle` configuration must exist before the consumer's `dependencies { … }` block evaluates. The library is resolved as a binary JAR and never extracted into the consumer source set; Allay relocates `{libGroup}.{libId}.*` → `{groupId}.{modId}.{libId}.*` at JAR-shading time. Module-level deps go on the `{libId}Bundle` configuration in `dependencies { … }`. | §4.1, §5.4 |
 | `configureForLibrary()` | Flag that flips this project into "this project IS the library" mode. Disables `populateModResources`, `generateConstants`, `generateBundleInfo`, and the relocating shadow JAR. | §4.5 |
 | `constants { put(K, V), putAll(map), setEnabled(b), clear() }` | User-defined fields appended to the generated `Constants` class. Supports primitives + Strings. | §4.2, §5.7 |
 | `annotations { entrypoints { setEnabled }, mixins { setEnabled }, injectedInterfaces { setEnabled } }` | Per-feature toggles for the annotation scanner. Parent enable propagates to children; all-children-off propagates to parent-off. | §4.4, §5.6 |

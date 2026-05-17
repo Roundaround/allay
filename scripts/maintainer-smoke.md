@@ -59,22 +59,29 @@ Failure message should mention both the expected SHA-1 and the corrupted file's 
 
 ## 5. Exclusive-content-filter enforcement
 
-Phase 18 SPEC: "A sample consumer with `library.local = true` must not resolve any non-library group from Maven Local."
+Retired as an Allay-side concern. The `library.local = true` DSL flag
+that used to register an exclusive content filter on Maven Local
+limited to the library's modules is gone — the consumer registers
+that filter in its own `repositories { … }` block, so the test is
+"does Gradle's `exclusiveContent { … }` work" rather than anything
+Allay owns.
 
-Add `library.local = true` to `examples/sample-consumer/build.gradle.kts`:
+Reference snippet for documentation (consumer side):
 
 ```kotlin
-allay {
-    library {
-        coordinates.set("com.example:samplelib")
-        version.set("0.1.0")
-        local.set(true)
-        modules.set(setOf("core"))
-    }
+repositories {
+  exclusiveContent {
+    forRepository(::mavenLocal)
+    filter { includeModuleByRegex("com\\.example", "samplelib-.*") }
+  }
 }
 ```
 
-Then publish a fake library to Maven Local with the right coordinate, and confirm Gradle resolves it from `~/.m2/repository/com/example/samplelib-core/...` while NOT pulling unrelated artifacts from Maven Local. Verify by also publishing a same-named-different-group artifact and confirming it's NOT picked up.
+`allay_plugin_maven_local = true` (default) still registers a Maven
+Local entry with an exclusive content filter limited to the plugin's
+own group — see `CompilationConfigurator` for the carve-out. That
+behavior is functional-tested in CI under
+`CompilationConfiguratorFunctionalTest`.
 
 ## 6. Class Tweaker runtime apply
 

@@ -269,9 +269,9 @@ A subproject without its own `gradle.properties` still sees every root-set value
 | `fabric_version` | *(unset)* | When set AND `loader=fabric|quilt`, fabric-api (Fabric API) is added as an `implementation` dependency. Ignored for `loader=neoforge|forge` (those loaders bundle their API surface into the loader artifact itself). |
 | `mod_menu_version` | *(unset)* | When set AND `loader=fabric|quilt`, ModMenu is added as a dependency. Ignored for `loader=neoforge|forge`. |
 | `mod_menu_compile_only` | `false` | When `true`, ModMenu is added as `compileOnly` instead of `implementation`. Only consulted when ModMenu itself is added (see above). |
-| `init_loader_testing` | `false` | When `true`, the loader's JUnit harness is added as a test dependency, the `test` task is configured for JUnit Platform, and the test working dir is set to `run/`. Loader-specific harness: `net.fabricmc:fabric-loader-junit` for `loader=fabric`; for other loaders the equivalent is TBD when those loaders are wired against real consumers. |
+| `init_loader_testing` | `false` | When `true`, the loader's JUnit harness is added as a test dependency, the `test` task is configured for JUnit Platform, and the test working dir is set to `run/`. Loader-specific harness: `net.fabricmc:fabric-loader-junit` for `loader=fabric` (and Quilt, which piggybacks on the Fabric harness), `net.neoforged:testframework` for `loader=neoforge`, `net.minecraftforge:testframework` for `loader=forge`. |
 | `qsl_version` | *(unset)* | (Stretch — only relevant when `loader=quilt`.) When set, the Quilt Standard Library is added as an `implementation` dependency. |
-| `library_id` | *(unset)* | When set (e.g. `"me.roundaround:trove"`), the plugin treats this project as a *consumer* of the named bundled library: it creates a `{libId}Bundle` Gradle configuration at plugin-apply time (so the consumer's `dependencies { … }` block can declare module deps directly on it), threads the parsed identity through every place the bundling pipeline emits a name (relocation source, `BundleInfo` FQN, asset namespace, BOM coord), and applies the §5.4 transformation steps to the resolved files. Identity is in `gradle.properties` (not the DSL) because the `{libId}Bundle` configuration must exist before the build script's `dependencies { … }` block evaluates. The DSL block `library { … }` carries Allay-side options (`version`, `local`, `perLoader`); see §4.1. Unset = no library bundling. |
+| `library_id` | *(unset)* | When set (e.g. `"me.roundaround:trove"`), the plugin treats this project as a *consumer* of the named bundled library: it creates a `{libId}Bundle` Gradle configuration at plugin-apply time (so the consumer's `dependencies { … }` block can declare module deps directly on it), threads the parsed identity through every place the bundling pipeline emits a name (relocation source, `BundleInfo` FQN, asset namespace, BOM coord), and applies the §5.4 transformation steps to the resolved files. Identity is in `gradle.properties` (not the DSL) because the `{libId}Bundle` configuration must exist before the build script's `dependencies { … }` block evaluates. The DSL block `library { … }` carries Allay-side options (`version`, `perLoader`); see §4.1. Unset = no library bundling. |
 | `jetbrains_annotations` | (built-in default) | Override for the JetBrains annotations version on `compileOnly`/`testCompileOnly`. |
 | `allay_plugin_maven_local` | `true` | When `true`, Maven Local is added to the repository chain for the plugin's own group, so locally-published plugin builds are used without a SNAPSHOT promotion. |
 | `allay_plugin_snapshot` | `false` | When `true` *and* `allay_plugin_maven_local` is `false`, the plugin's API jar is resolved at the SNAPSHOT version. |
@@ -617,9 +617,13 @@ The following repositories are added in `afterEvaluate`:
   libraries landed on classpath; whitelisting every group Mojang + Fabric +
   ASM transitively need would be a maintenance burden. A consumer who wants
   tighter reproducibility can layer their own exclusive filter on top.
-- Maven Local (conditionally, with an exclusive content filter limited to:
-  - the shared library's modules, when `library.local == true`
-  - the plugin itself, when `allay_plugin_maven_local == true`).
+- Maven Local (conditionally, with an exclusive content filter limited to
+  the plugin itself, when `allay_plugin_maven_local == true`). The retired
+  `library.local = true` flag used to add the shared library's modules to
+  this carve-out; that registration moved to the consumer's
+  `repositories { … }` block (see §4.1's documented `exclusiveContent {
+  forRepository(::mavenLocal) filter { includeModuleByRegex(libGroup,
+  "{libId}-.*") } }` pattern).
 
 The exclusive content filter on Maven Local is required: an unrestricted Maven Local
 would bypass reproducibility for every dependency. (Maven Central doesn't get the
@@ -845,10 +849,11 @@ three things; the second is loader-specific.
    - **Auto-detected entrypoints.** For Fabric/Quilt: merged into the existing
      `entrypoints` map; types sorted in a deterministic order (`main, client, server,
      preLaunch, modmenu, then any unknown types alphabetically`). For NeoForge/Forge:
-     entrypoints map onto `@Mod` class registration via the manifest's
-     `[[mods]] modId/version` block + per-mod metadata; the auto-registration
-     translates Allay's loader-agnostic entrypoint refs into per-loader idioms (TBD
-     when those loaders are wired against real consumers).
+     no `entrypoints` block is emitted — those loaders discover the `@Mod`-annotated
+     class at runtime via FML. The annotation scanner instead **validates** that the
+     consumer ships exactly one `@Mod` class whose value matches `mod_id`; a
+     missing / duplicate / mismatched `@Mod` fails the build with an actionable
+     message rather than producing a silently-broken JAR.
    - **Auto-discovered mixin configs.** For Fabric/Quilt: one mixin config filename
      per discovered package, added to the top-level `mixins` array (sorted). For
      NeoForge/Forge: each mixin config filename added to `[[mixins]] config`
@@ -856,9 +861,13 @@ three things; the second is loader-specific.
    - **Resolved injected-interface entries.** Per-loader manifest key (the
      "interface-injection key"):
      - Fabric: `custom["loom:injected_interfaces"]` (slashes for class names).
-     - NeoForge: dedicated `[[interfaceInjection]]` table or equivalent key —
-       TBD when wired against real consumers.
-     - Forge: same situation as NeoForge.
+     - NeoForge: `interfaceInjections = "META-INF/interface_injections.json"`
+       key on the `[[mods]]` entry, with the sidecar JSON carrying the same
+       target → interfaces map (slashes for class names) the Fabric inline form
+       uses. Source-tree path: `TomlSourceManifestUpdater`; populate-time path:
+       `TomlManifestPatcher`. Both write the sidecar at the same conventional
+       relative path so source and built JAR layouts match.
+     - Forge: same shape as NeoForge (same key, same sidecar layout).
      - Quilt: `quilt_loader.injected_interfaces` (assumption; verify).
    - **`Built with Allay v{version}.` footer** appended to the description (only if
      not already present). The description field name varies per loader format
