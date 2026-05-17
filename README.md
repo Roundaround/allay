@@ -108,11 +108,9 @@ allay {
         put("DEBUG", true)
     }
 
-    annotations {
-        entrypoints { setEnabled(true) }
-        mixins { setEnabled(true) }
-        injectedInterfaces { setEnabled(true) }
-    }
+    // annotations { … } is omitted: all three sub-features are on by
+    // default. Toggle them with `annotations { entrypoints { enabled =
+    // false } }` etc. when a project doesn't use one.
 }
 ```
 

@@ -313,10 +313,10 @@ allay {
   }
 
   annotations {
-    setEnabled(false)                    // disables all sub-features
-    entrypoints { setEnabled(false) }
-    mixins { setEnabled(false) }
-    injectedInterfaces { setEnabled(false) }
+    enabled = false                      // disables all sub-features
+    entrypoints { enabled = false }
+    mixins { enabled = false }
+    injectedInterfaces { enabled = false }
   }
 
   modrinth {
