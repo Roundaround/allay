@@ -14,16 +14,20 @@ Modern Minecraft (26.1+) ships official mappings, so the obfuscation gap that hi
 
 ## Features
 
-- **Project bootstrapping.** A 5-line `gradle.properties` and a 3-line `build.gradle.kts` produce a working dev environment.
-- **Annotation-driven metadata.** `@Entrypoint`, `@Mixin` + `@MixinEnv`, and `@InjectedInterface` are scanned via ASM (not the JVM annotation processor API) and folded into the active loader's mod manifest at build time.
-- **Build-time constants.** Generates a `Constants` class into the consumer source set so group ID, mod ID, version, and user-defined values are accessible from mod code as compile-time literals.
-- **Library bundling.** When the consumer opts into a shared library, Allay folds the library's lang entries + mixin configs into the consumer mod, relocates the library's package into a consumer-private namespace at JAR-shading time, and never extracts the library's source into the consumer's source set.
-- **Library mode.** When the consumer project IS the shared library, `configureForLibrary()` flips off everything bundling-related so the project publishes a normal JAR.
-- **Maven publishing.** When credentials are configured, the `maven` publication is registered with `groupId={group_id}`, `artifactId={mod_id}`, `version={mod_version}+{minecraft_version}`.
-- **Modrinth + CurseForge publishing.** Three independent workflows: initial upload (`publishToModrinth` / `publishToCurseForge`), retroactive game-version compatibility update (`updateCompatibility`), and project-page description refresh from a markdown source (`updateDescription`). The combined `publishMod` chains workflows 1 + 3 in one invocation.
-- **Dev-loop ergonomics.** `prepareDevWorld` initializes a working directory with the right `options.txt` + `eula.txt`. `runClient` / `runServer` are always present as canonical `JavaExec` tasks; `runClientAuthenticated` joins them on every loader once the user has signed in via `allayLogin` (real Microsoft account, no runtime mod — works on Fabric, NeoForge, Forge, Quilt identically). `generateRunConfigs` emits matching IDE configs (IntelliJ XML, Eclipse `.launch`, VS Code `launch.json`) using a marker-based merge so user-edited files stay untouched on re-runs; the authenticated sibling emits as a Gradle-task wrapper so token refresh runs at task time. `cleanGameArtifacts`, `cleanAllayCache`, `deleteCachedPlugin`, `openMavenLocalRepo` round out the developer-convenience surface.
-- **Source-tree interface-injection updater.** `updateInterfaceInjections` scans source files (no compilation needed) for `@InjectedInterface` + `@Mixin` declarations and writes the resolved entries directly into the source mod manifest — solving the chicken-and-egg of compilation depending on a manifest that depends on compilation output.
-- **Class tweakers (access wideners, interface injection, enum extension).** Author a single `{modId}.classtweaker` in Fabric's [Class Tweaker format](https://docs.fabricmc.net/develop/class-tweakers/) (the v2 successor to access wideners) and Allay routes it: copied through verbatim for Fabric / Quilt, translated to `META-INF/accesstransformer.cfg` for NeoForge / Forge. The fabric.mod.json hook (`accessWidener` field, historical name) and the TOML `[[accessTransformers]]` array are patched in automatically. See [Class Tweakers — Fabric-only features](#class-tweakers--fabric-only-features) below for the directives that don't survive translation.
+A 5-line `gradle.properties` and a 3-line `build.gradle.kts` produce a working dev environment. From there:
+
+- **Annotation-driven metadata** — `@Entrypoint`, `@Mixin`, `@MixinEnv`, `@InjectedInterface`, ASM-scanned (not APT) and folded into the active loader's manifest at build time.
+- **Build-time `Constants` class** — group ID, mod ID, version, and user-defined values exposed as Java compile-time literals in the consumer source set.
+- **Library bundling** — binary-JAR-only consumption with lang merge, mixin-config merge, and per-consumer package relocation at shading time. Library source is never extracted into the consumer source set.
+- **Library mode** — `configureForLibrary()` flips a project into "this project IS the library", disabling bundling-related steps so it publishes a normal JAR.
+- **Maven publishing** — `maven` publication wired to `groupId={group_id}` / `artifactId={mod_id}` / `version={mod_version}+{minecraft_version}` when credentials are configured.
+- **Modrinth + CurseForge** — initial upload (`publishToModrinth` / `publishToCurseForge`), retroactive game-version compatibility (`updateCompatibility`), description refresh (`updateDescription`); `publishMod` chains the upload + description-refresh pair in one invocation.
+- **Dev launches against a real Microsoft account** — `allayLogin` once, `runClientAuthenticated` from then on. Same task surface across Fabric, NeoForge, Forge, Quilt; no runtime mod required.
+- **IDE run configs** — `generateRunConfigs` emits IntelliJ XML, Eclipse `.launch`, and VS Code `launch.json` entries via marker-based merge so user-edited files stay untouched on re-runs.
+- **Source-tree interface-injection updater** — `updateInterfaceInjections` scans source files (no compilation needed) for `@InjectedInterface` + `@Mixin` and writes resolved entries directly into the source mod manifest, breaking the manifest-needs-compile / compile-needs-manifest cycle.
+- **Class tweakers (access wideners, interface injection, enum extension)** — author one `{modId}.classtweaker` in Fabric's [Class Tweaker format](https://docs.fabricmc.net/develop/class-tweakers/); routed verbatim to Fabric / Quilt, translated to `META-INF/accesstransformer.cfg` for NeoForge / Forge. `fabric.mod.json` / TOML hooks patched in automatically. Details on the directives that don't survive translation: [Class Tweakers — Fabric-only features](#class-tweakers--fabric-only-features) below.
+
+Rounding out the developer-convenience surface: `prepareDevWorld`, `cleanGameArtifacts`, `cleanAllayCache`, `deleteCachedPlugin`, `openMavenLocalRepo`. Full task table in [§ Public task surface](#public-task-surface) below.
 
 ## Class Tweakers — Fabric-only features
 
