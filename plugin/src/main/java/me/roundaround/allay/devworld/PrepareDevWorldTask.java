@@ -66,6 +66,15 @@ public abstract class PrepareDevWorldTask extends DefaultTask {
     @Input
     public abstract Property<Double> getOptionsTxtSoundMusic();
 
+    /**
+     * Minecraft's narrator enum value for {@code options.txt}'s
+     * {@code narrator} key: 0=Off, 1=Tells all, 2=Tells chat,
+     * 3=Tells system. Default {@code 0} so an accidental F11 in
+     * development doesn't trigger the voice.
+     */
+    @Input
+    public abstract Property<Integer> getOptionsTxtNarrator();
+
     @Input
     public abstract Property<Boolean> getInitializeEulaTxt();
 
@@ -97,7 +106,8 @@ public abstract class PrepareDevWorldTask extends DefaultTask {
                 getOptionsTxtWidth().get(),
                 getOptionsTxtHeight().get(),
                 getOptionsTxtSoundMaster().get(),
-                getOptionsTxtSoundMusic().get());
+                getOptionsTxtSoundMusic().get(),
+                getOptionsTxtNarrator().get());
 
         List<String> existing = exists ? Files.readAllLines(target) : List.of();
         List<String> rewritten = OptionsTxtWriter.rewrite(existing, defaults);

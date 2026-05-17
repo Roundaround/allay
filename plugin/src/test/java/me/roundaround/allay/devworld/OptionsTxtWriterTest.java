@@ -9,17 +9,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class OptionsTxtWriterTest {
 
     private static final OptionsTxtWriter.KnownDefaults DEFAULTS =
-            new OptionsTxtWriter.KnownDefaults(1920, 1080, 0.69, 0.0);
+            new OptionsTxtWriter.KnownDefaults(1920, 1080, 0.69, 0.0, 0);
 
     @Test
-    void emptyInputProducesAllFourKnownKeysInCanonicalOrder() {
+    void emptyInputProducesAllKnownKeysInCanonicalOrder() {
         List<String> result = OptionsTxtWriter.rewrite(List.of(), DEFAULTS);
 
         assertEquals(List.of(
                 "overrideWidth:1920",
                 "overrideHeight:1080",
                 "soundCategory_master:0.69",
-                "soundCategory_music:0.0"
+                "soundCategory_music:0.0",
+                "narrator:0"
         ), result);
     }
 
@@ -29,7 +30,8 @@ class OptionsTxtWriterTest {
                 "overrideWidth:800",
                 "overrideHeight:600",
                 "soundCategory_master:1.0",
-                "soundCategory_music:1.0"
+                "soundCategory_music:1.0",
+                "narrator:1"
         );
 
         List<String> result = OptionsTxtWriter.rewrite(existing, DEFAULTS);
@@ -38,7 +40,8 @@ class OptionsTxtWriterTest {
                 "overrideWidth:1920",
                 "overrideHeight:1080",
                 "soundCategory_master:0.69",
-                "soundCategory_music:0.0"
+                "soundCategory_music:0.0",
+                "narrator:0"
         ), result, "Existing known-key values rewritten to configured defaults");
     }
 
@@ -59,7 +62,8 @@ class OptionsTxtWriterTest {
                 "overrideWidth:1920",
                 "overrideHeight:1080",
                 "soundCategory_master:0.69",
-                "soundCategory_music:0.0"
+                "soundCategory_music:0.0",
+                "narrator:0"
         ), result, "Unknown keys preserved + missing known keys appended at the end");
     }
 
@@ -74,7 +78,8 @@ class OptionsTxtWriterTest {
                 "overrideWidth:800",
                 "guiScale:2",
                 "soundCategory_master:1.0",
-                "soundCategory_music:1.0"
+                "soundCategory_music:1.0",
+                "narrator:2"
         );
 
         List<String> result = OptionsTxtWriter.rewrite(existing, DEFAULTS);
@@ -86,7 +91,8 @@ class OptionsTxtWriterTest {
                 "overrideWidth:1920",
                 "guiScale:2",
                 "soundCategory_master:0.69",
-                "soundCategory_music:0.0"
+                "soundCategory_music:0.0",
+                "narrator:0"
         ), result, "In-place rewrite preserves key order; no appended known keys when all already present");
     }
 
@@ -105,7 +111,8 @@ class OptionsTxtWriterTest {
                 "overrideWidth:1920",
                 "overrideHeight:1080",
                 "soundCategory_master:0.69",
-                "soundCategory_music:0.0"
+                "soundCategory_music:0.0",
+                "narrator:0"
         ), result);
     }
 
@@ -125,8 +132,23 @@ class OptionsTxtWriterTest {
                 "# end of width section",
                 "overrideHeight:1080",
                 "soundCategory_master:0.69",
-                "soundCategory_music:0.0"
+                "soundCategory_music:0.0",
+                "narrator:0"
         ), result, "Comment lines (# prefix) and ordering preserved");
+    }
+
+    @Test
+    void narratorEnumValuesRoundtrip() {
+        // 0=Off, 1=Tells all, 2=Tells chat, 3=Tells system. Default 0 keeps
+        // the voice quiet — important for dev work since F11 is the default
+        // toggle and getting bumped accidentally is jarring.
+        for (int v : new int[]{0, 1, 2, 3}) {
+            OptionsTxtWriter.KnownDefaults d =
+                    new OptionsTxtWriter.KnownDefaults(1920, 1080, 0.5, 0.5, v);
+            List<String> result = OptionsTxtWriter.rewrite(List.of(), d);
+            assertEquals("narrator:" + v, result.get(4),
+                    "narrator value " + v + " formatted as integer");
+        }
     }
 
     @Test
@@ -157,8 +179,8 @@ class OptionsTxtWriterTest {
 
         // First four lines preserved verbatim (blank, no-colon, empty-key — all
         // skipped by extractKey — and trailingcolon which IS a valid key but not
-        // a known one). Then four known keys appended.
-        assertEquals(8, result.size());
+        // a known one). Then five known keys appended.
+        assertEquals(9, result.size());
         assertEquals("", result.get(0));
         assertEquals("no-colon-here", result.get(1));
         assertEquals(":empty-key", result.get(2));
@@ -170,7 +192,7 @@ class OptionsTxtWriterTest {
         // Predecessor bug: rewrote known-key values with hardcoded literals
         // instead of the configured ones. This test pins the configured values.
         OptionsTxtWriter.KnownDefaults custom =
-                new OptionsTxtWriter.KnownDefaults(2560, 1440, 0.5, 0.25);
+                new OptionsTxtWriter.KnownDefaults(2560, 1440, 0.5, 0.25, 3);
 
         List<String> result = OptionsTxtWriter.rewrite(List.of(), custom);
 
@@ -178,7 +200,8 @@ class OptionsTxtWriterTest {
                 "overrideWidth:2560",
                 "overrideHeight:1440",
                 "soundCategory_master:0.5",
-                "soundCategory_music:0.25"
+                "soundCategory_music:0.25",
+                "narrator:3"
         ), result);
     }
 
@@ -187,7 +210,7 @@ class OptionsTxtWriterTest {
         // Double.toString(0.0) → "0.0", which matches Minecraft's format.
         // Java's plain Integer.toString-style "0" would diverge.
         OptionsTxtWriter.KnownDefaults zeros =
-                new OptionsTxtWriter.KnownDefaults(0, 0, 0.0, 0.0);
+                new OptionsTxtWriter.KnownDefaults(0, 0, 0.0, 0.0, 0);
         List<String> result = OptionsTxtWriter.rewrite(List.of(), zeros);
         assertEquals("soundCategory_master:0.0", result.get(2));
         assertEquals("soundCategory_music:0.0", result.get(3));

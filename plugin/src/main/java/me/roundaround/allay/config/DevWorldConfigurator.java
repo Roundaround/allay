@@ -28,6 +28,7 @@ public final class DevWorldConfigurator implements Configurator {
             task.getOptionsTxtHeight().convention(1080);
             task.getOptionsTxtSoundMaster().convention(0.69);
             task.getOptionsTxtSoundMusic().convention(0.0);
+            task.getOptionsTxtNarrator().convention(0);
             task.getInitializeEulaTxt().convention(true);
         });
     }

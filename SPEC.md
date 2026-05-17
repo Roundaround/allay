@@ -1089,12 +1089,14 @@ in-development play sessions:
 
 - **`options.txt`** — created or rewritten so a known set of keys hold known values
   (default: `overrideWidth: 1920`, `overrideHeight: 1080`, `soundCategory_master: 0.69`,
-  `soundCategory_music: 0.0`). When the file already exists, only those known keys are
-  rewritten; other keys are preserved as-is.
+  `soundCategory_music: 0.0`, `narrator: 0`). When the file already exists, only those
+  known keys are rewritten; other keys are preserved as-is. `narrator: 0` (Off) is the
+  default so a stray F11 in development doesn't trigger the voice — a dev-world
+  ergonomic.
 - **`eula.txt`** — written as a Java `Properties` file with `eula=true`.
 
 All behavior is gated by per-property toggles (`initializeOptionsTxt`, `overwriteOptionsTxt`,
-`initializeEulaTxt`, plus per-value overrides for the four `options.txt` defaults).
+`initializeEulaTxt`, plus per-value overrides for the five `options.txt` defaults).
 
 ### 5.12. Authenticated Dev Launches
 

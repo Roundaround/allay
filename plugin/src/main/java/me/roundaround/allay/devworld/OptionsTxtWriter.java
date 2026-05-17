@@ -7,10 +7,10 @@ import java.util.Map;
 
 /**
  * Pure rewriter for Minecraft's {@code options.txt} (SPEC §5.11). Knows
- * about exactly four keys — {@code overrideWidth}, {@code overrideHeight},
- * {@code soundCategory_master}, {@code soundCategory_music} — and rewrites
- * their values to whatever the consumer configured. Every other line in
- * the file is preserved verbatim.
+ * about exactly five keys — {@code overrideWidth}, {@code overrideHeight},
+ * {@code soundCategory_master}, {@code soundCategory_music},
+ * {@code narrator} — and rewrites their values to whatever the consumer
+ * configured. Every other line in the file is preserved verbatim.
  *
  * <p>If an existing file already contains one of the known keys, that
  * line's value gets replaced. If a known key is absent, it gets appended
@@ -34,24 +34,31 @@ public final class OptionsTxtWriter {
             "overrideWidth",
             "overrideHeight",
             "soundCategory_master",
-            "soundCategory_music"
+            "soundCategory_music",
+            "narrator"
     );
 
     private OptionsTxtWriter() {
     }
 
     /**
-     * Configurable values for the four keys this writer manages. Width
+     * Configurable values for the five keys this writer manages. Width
      * and height are integer pixel counts; sound values are floats
-     * between 0.0 and 1.0 (Minecraft's slider range).
+     * between 0.0 and 1.0 (Minecraft's slider range); narrator is
+     * Minecraft's integer enum (0=Off, 1=Tells all, 2=Tells chat,
+     * 3=Tells system). Default narrator value is {@code 0} so a stray
+     * F11 in development doesn't bring up the voice — useful as a
+     * dev-world ergonomic.
      */
-    public record KnownDefaults(int width, int height, double soundMaster, double soundMusic) {
+    public record KnownDefaults(int width, int height, double soundMaster, double soundMusic,
+                                int narrator) {
         String formattedValue(String key) {
             return switch (key) {
                 case "overrideWidth" -> Integer.toString(width);
                 case "overrideHeight" -> Integer.toString(height);
                 case "soundCategory_master" -> formatDouble(soundMaster);
                 case "soundCategory_music" -> formatDouble(soundMusic);
+                case "narrator" -> Integer.toString(narrator);
                 default -> throw new IllegalArgumentException(
                         "OptionsTxtWriter only knows about " + KNOWN_KEYS + ", got: " + key);
             };

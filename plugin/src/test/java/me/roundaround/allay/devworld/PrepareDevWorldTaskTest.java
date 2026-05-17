@@ -42,6 +42,7 @@ class PrepareDevWorldTaskTest {
         task.getOptionsTxtHeight().convention(1080);
         task.getOptionsTxtSoundMaster().convention(0.69);
         task.getOptionsTxtSoundMusic().convention(0.0);
+        task.getOptionsTxtNarrator().convention(0);
         task.getInitializeEulaTxt().convention(true);
     }
 
@@ -111,6 +112,7 @@ class PrepareDevWorldTaskTest {
         task.getOptionsTxtHeight().set(1440);
         task.getOptionsTxtSoundMaster().set(0.5);
         task.getOptionsTxtSoundMusic().set(0.25);
+        task.getOptionsTxtNarrator().set(3);
 
         task.prepare();
 
@@ -119,6 +121,16 @@ class PrepareDevWorldTaskTest {
         assertTrue(content.contains("overrideHeight:1440"), "Custom height: " + content);
         assertTrue(content.contains("soundCategory_master:0.5"), "Custom master: " + content);
         assertTrue(content.contains("soundCategory_music:0.25"), "Custom music: " + content);
+        assertTrue(content.contains("narrator:3"), "Custom narrator: " + content);
+    }
+
+    @Test
+    void defaultNarratorIsOff() throws IOException {
+        task.prepare();
+        String content = Files.readString(new File(tempDir, "options.txt").toPath());
+        assertTrue(content.contains("narrator:0"),
+                "narrator defaults to 0 (Off) so a stray F11 doesn't trigger the voice: "
+                        + content);
     }
 
     @Test
