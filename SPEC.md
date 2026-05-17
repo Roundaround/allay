@@ -1868,18 +1868,40 @@ re-shaped freely in a port.
 
 ## 11. Roadmap (informational)
 
-- Set up dev world via Gradle task: window size, volume, narrator, world creation, recipe
-  unlock.
-- Multi-loader (common + loader-specific) project support.
-- Optional integration with cross-loader mod libraries.
-- **Quilt-only consumer validation (stretch).** Quilt is largely Fabric-compatible
-  (forked from Fabric Loader, same Mixin platform, similar entrypoint conventions,
-  mostly identical run config). `LoaderProfile.QUILT` carries documented values for
-  the Maven repo, `org.quiltmc:quilt-loader` launcher coordinate, `quilt.mod.json`
-  manifest path, and `quilt_loader.injected_interfaces` injection key, plus the
-  Quilt-specific add-ons (`qsl_version` for the Quilt Standard Library, ModMenu
-  compatibility), but no Quilt-only consumer has been driven through the suite yet.
-  Most Fabric mods build on Quilt unmodified; explicit Quilt support is only
-  valuable when a Fabric-specific dependency or behavior conflicts and the consumer
-  needs to publish a true Quilt-only artifact.
+These are the post-v1 items still open. Each is tracked under its own
+`AL-NNN` ID in the workspace [`TASKS.md`](../claude-workdir/TASKS.md);
+inline citations point at the ID so the lists stay in sync.
+
+- **Richer dev-world setup** (`AL-026`). `prepareDevWorld` already
+  emits `options.txt` (sound/music + view distance + render distance
+  + max-fps + narrator — narrator-off default landed 2026-05-16) and
+  `eula.txt`. Still open: world creation scripting, recipe-unlock
+  pre-registration, configurable default-player permissions — each
+  requires its own per-loader file emission story (level.dat /
+  playerdata / advancements) well beyond the options.txt text-rewriter
+  substrate. Schedule when a consumer asks.
+- **Cross-loader source-tree integration** (`AL-027`). A single
+  source tree that builds against multiple loaders without the
+  multi-subproject layout (i.e. `common/` + per-loader `srcDir`
+  pattern collapsed into one project). Pairs with the broader
+  cross-loader mod-library integration story.
+- **Quilt-only consumer validation** (`AL-028`). Quilt is largely
+  Fabric-compatible (forked from Fabric Loader, same Mixin platform,
+  similar entrypoint conventions, mostly identical run config).
+  `LoaderProfile.QUILT` carries documented values for the Maven repo,
+  `org.quiltmc:quilt-loader` launcher coordinate, `quilt.mod.json`
+  manifest path, and `quilt_loader.injected_interfaces` injection
+  key, plus Quilt-specific add-ons (`qsl_version` for the Quilt
+  Standard Library, ModMenu compatibility), but no Quilt-only
+  consumer has been driven through the suite yet. Most Fabric mods
+  build on Quilt unmodified; explicit Quilt support is only valuable
+  when a Fabric-specific dependency or behavior conflicts and the
+  consumer needs to publish a true Quilt-only artifact.
+- **In-house TOML reader/writer** (`AL-029`). The TOML manifest
+  writers (`TomlSourceManifestUpdater`, used for NeoForge's
+  `neoforge.mods.toml` and Forge's `mods.toml`) round-trip through
+  `night-config`, which doesn't preserve key order or indentation —
+  so writing a single field reformats the entire file. Replace with
+  a purpose-built reader/writer that preserves trivia. Bonus: drops
+  one external dep.
 
