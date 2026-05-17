@@ -34,9 +34,47 @@ class RunConfigConfiguratorFunctionalTest {
         assertTrue(out.contains("runServer"), "runServer task registered: " + out);
         assertTrue(out.contains("runClientAuthenticated"),
                 "runClientAuthenticated sibling registered on every loader (AL-032): " + out);
+        assertTrue(out.contains("runClientNoMod") && out.contains("runServerNoMod"),
+                "no-mod siblings registered (AL-013): " + out);
         assertTrue(out.contains("allayLogin") && out.contains("allayLogout")
                         && out.contains("allayWhoami"),
                 "account-management tasks registered (AL-032): " + out);
+    }
+
+    @Test
+    void runClientNoModSkipsConsumerSourceSetOutputAndAssembleDep() throws IOException {
+        writeBuild("""
+                tasks.register("printRunClientNoMod") {
+                    val rc = tasks.named<JavaExec>("runClientNoMod")
+                    val rcMod = tasks.named<JavaExec>("runClient")
+                    doLast {
+                        val noModTask = rc.get()
+                        val withModTask = rcMod.get()
+                        // The classpath delta should be exactly the consumer's
+                        // source-set output (classes + processed resources).
+                        val noModCp = noModTask.classpath.files.map { it.name }.toSet()
+                        val withModCp = withModTask.classpath.files.map { it.name }.toSet()
+                        val delta = (withModCp - noModCp)
+                        println("CP_DELTA: " + delta.sorted())
+                        val deps = noModTask.taskDependencies.getDependencies(noModTask).map { it.name }.sorted()
+                        println("DEPENDS_ON: " + deps)
+                        println("DESC: " + noModTask.description)
+                    }
+                }
+                """);
+
+        String out = run("printRunClientNoMod").getOutput();
+        // The mainSourceSet output (a single SourceSetOutput "main" entry,
+        // covering both classes and processed resources) is the exact one
+        // entry the no-mod variant should omit.
+        assertTrue(out.contains("CP_DELTA: [main]"),
+                "no-mod classpath omits exactly the consumer's source-set output: " + out);
+        assertFalse(out.contains("assemble"),
+                "no-mod variants skip the assemble dependency (no mod JAR needed): " + out);
+        assertTrue(out.contains("fetchAssets") && out.contains("extractNatives"),
+                "no-mod variants still depend on game-artifact tasks: " + out);
+        assertTrue(out.contains("DESC: ") && out.contains("WITHOUT the consumer's mod loaded"),
+                "no-mod description mentions the missing-mod intent: " + out);
     }
 
     @Test

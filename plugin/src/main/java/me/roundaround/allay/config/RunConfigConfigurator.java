@@ -143,25 +143,39 @@ public final class RunConfigConfigurator implements Configurator {
             UserdevRunConfig client = userdev.getOrDefault("client", UserdevRunConfig.empty());
             UserdevRunConfig server = userdev.getOrDefault("server", UserdevRunConfig.empty());
 
-            List<RunConfigSpec> specs = new ArrayList<>(3);
+            List<RunConfigSpec> specs = new ArrayList<>(5);
             specs.add(buildSpec(project, RunConfigSpec.Kind.CLIENT, "runClient",
                     "client", client, runDir, version));
             specs.add(buildSpec(project, RunConfigSpec.Kind.SERVER, "runServer",
                     "server", server, runDir, version));
             specs.add(buildAuthenticatedSpec(project, "runClientAuthenticated",
                     "client (authenticated)"));
+            // AL-013: no-mod siblings. Same launch shape as their canonical
+            // counterparts; the JavaExec side omits the consumer source-set
+            // output from the classpath (see registerJavaExecTask noMod=true).
+            // Spec-level (and therefore IDE-config-level) representation is
+            // identical to the with-mod counterpart for now — the IDE rebuilds
+            // classpath from the Gradle project's runtimeClasspath +
+            // mainSourceSet output, which would still pull the mod in. The
+            // valuable surface is the gradle invocation: `./gradlew runClientNoMod`
+            // launches a fresh client without the consumer's mod loaded, which
+            // is what A/B "is this the mod's fault?" reproductions need.
+            specs.add(buildSpec(project, RunConfigSpec.Kind.CLIENT, "runClientNoMod",
+                    "client (no mod)", client, runDir, version));
+            specs.add(buildSpec(project, RunConfigSpec.Kind.SERVER, "runServerNoMod",
+                    "server (no mod)", server, runDir, version));
             return specs;
         });
 
         registerJavaExecTask(project, "runClient", RunConfigSpec.Kind.CLIENT,
                 runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
                 sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
-                /*authenticated*/ false, credentialsFile);
+                /*authenticated*/ false, credentialsFile, /*noMod*/ false);
 
         registerJavaExecTask(project, "runServer", RunConfigSpec.Kind.SERVER,
                 runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
                 sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
-                /*authenticated*/ false, credentialsFile);
+                /*authenticated*/ false, credentialsFile, /*noMod*/ false);
 
         // Loader-agnostic authenticated sibling. Always registered — no
         // per-loader gate. Fails at task-execution time with an actionable
@@ -170,7 +184,25 @@ public final class RunConfigConfigurator implements Configurator {
         registerJavaExecTask(project, "runClientAuthenticated", RunConfigSpec.Kind.CLIENT,
                 runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
                 sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
-                /*authenticated*/ true, credentialsFile);
+                /*authenticated*/ true, credentialsFile, /*noMod*/ false);
+
+        // AL-013: no-mod siblings of runClient / runServer. Same JavaExec
+        // shape but with the consumer's source-set output omitted from the
+        // classpath, so the loader still launches and discovers built-in
+        // mods (loader itself, runtime libraries) but does NOT find the
+        // consumer's fabric.mod.json / @Mod entry. Useful for A/B repros
+        // ("is this the mod's fault?") and for verifying configuration-
+        // screen / KeyMapping registration behavior survives without the
+        // consumer mod in the mix.
+        registerJavaExecTask(project, "runClientNoMod", RunConfigSpec.Kind.CLIENT,
+                runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
+                sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
+                /*authenticated*/ false, credentialsFile, /*noMod*/ true);
+
+        registerJavaExecTask(project, "runServerNoMod", RunConfigSpec.Kind.SERVER,
+                runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
+                sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
+                /*authenticated*/ false, credentialsFile, /*noMod*/ true);
 
         // Account-management tasks. Stateless w.r.t. the project; they
         // operate on the global credentials cache. Registered on every
@@ -230,19 +262,36 @@ public final class RunConfigConfigurator implements Configurator {
             TaskProvider<Task> fetchAssetsTask,
             TaskProvider<Task> extractNativesTask,
             boolean authenticated,
-            Path credentialsFile) {
+            Path credentialsFile,
+            boolean noMod) {
         project.getTasks().register(taskName, JavaExec.class, task -> {
             UserdevRunConfig userdev = runsProvider.get().getOrDefault(
                     kind == RunConfigSpec.Kind.CLIENT ? "client" : "server",
                     UserdevRunConfig.empty());
             configureRunTask(task, kind, userdev, runDir, nativesDir, assetsDir,
                     versionMetadataFile, sourceRoots, minecraftVersion,
-                    authenticated, credentialsFile);
-            task.dependsOn(assembleTask, fetchAssetsTask, extractNativesTask);
-            task.classpath(
-                    project.getExtensions().getByType(JavaPluginExtension.class)
-                            .getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME).getOutput(),
-                    project.getConfigurations().getByName("runtimeClasspath"));
+                    authenticated, credentialsFile, noMod);
+            // No-mod variants intentionally skip the assemble dependency:
+            // the consumer's JAR isn't on the classpath, so there's no
+            // point building it. fetchAssets + extractNatives still
+            // required — the game itself needs them.
+            if (noMod) {
+                task.dependsOn(fetchAssetsTask, extractNativesTask);
+            } else {
+                task.dependsOn(assembleTask, fetchAssetsTask, extractNativesTask);
+            }
+            if (noMod) {
+                // AL-013 no-mod: classpath = loader / game / library deps
+                // only. The consumer's source-set output (which contains
+                // the compiled mod classes AND the FMJ / mods.toml the
+                // loader auto-discovers) is deliberately omitted.
+                task.classpath(project.getConfigurations().getByName("runtimeClasspath"));
+            } else {
+                task.classpath(
+                        project.getExtensions().getByType(JavaPluginExtension.class)
+                                .getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME).getOutput(),
+                        project.getConfigurations().getByName("runtimeClasspath"));
+            }
             augmentClasspathForLibraryMode(project, task);
         });
     }
@@ -286,11 +335,12 @@ public final class RunConfigConfigurator implements Configurator {
             FileCollection sourceRoots,
             String minecraftVersion,
             boolean authenticated,
-            Path credentialsFile) {
+            Path credentialsFile,
+            boolean noMod) {
         task.setGroup("Allay");
         String descriptionSuffix = authenticated
                 ? " using the cached Microsoft account (run :allayLogin once)"
-                : "";
+                : (noMod ? " WITHOUT the consumer's mod loaded — useful for A/B repros" : "");
         task.setDescription("Launches the Minecraft "
                 + (kind == RunConfigSpec.Kind.CLIENT ? "client" : "server")
                 + " (" + activeLoader.id() + " loader)" + descriptionSuffix + ".");
