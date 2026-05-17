@@ -6,6 +6,7 @@ import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputDirectory;
@@ -147,6 +148,37 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
 
     @Input
     public abstract Property<String> getLoaderId();
+
+    /**
+     * AL-001: DSL-supplied mod description from {@code allay.description}.
+     * Per-loader patchers seed the manifest's description field with this
+     * when the consumer's authored manifest doesn't already carry one.
+     * Optional — empty string means "DSL didn't set a value", matching
+     * how the patcher treats null.
+     */
+    @Input
+    @Optional
+    public abstract Property<String> getModDescription();
+
+    /**
+     * AL-001: DSL-supplied mod authors from {@code allay.authors}.
+     * Fabric emits as a JSON array; NeoForge / Forge join with
+     * {@code ", "} (their schemas use a single string). Empty list means
+     * "DSL didn't set a value", matching how the patcher treats null.
+     */
+    @Input
+    public abstract ListProperty<String> getModAuthors();
+
+    /**
+     * AL-001: DSL-supplied source-repository URL from
+     * {@code allay.repository}. Fabric writes it under
+     * {@code contact.sources}; NeoForge / Forge write it as
+     * {@code [[mods]].sourceURL}. Optional — empty string means
+     * "DSL didn't set a value", matching how the patcher treats null.
+     */
+    @Input
+    @Optional
+    public abstract Property<String> getModRepository();
 
     @Input
     public abstract Property<String> getModManifestPath();
@@ -302,7 +334,10 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
                 getFabricApiVersion().getOrNull(),
                 scanResult,
                 mixinConfigFilenames,
-                accessTransformsPath);
+                accessTransformsPath,
+                getModDescription().getOrNull(),
+                getModAuthors().getOrElse(List.of()),
+                getModRepository().getOrNull());
 
         ManifestPatcher.PatchResult patchResult = patcher.patch(sourceManifest, context);
         Path manifestOut = outputDir.resolve(manifestRelative);

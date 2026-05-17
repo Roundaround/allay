@@ -404,11 +404,14 @@ allay {
 
 | Sub-extension | Managed Properties (inherit) |
 |---|---|
+| top-level `allay` | `description`, `authors`, `repository` |
 | `library` | `version`, `perLoader` |
 | `annotations` | `enabled`, `entrypoints.enabled`, `mixins.enabled`, `injectedInterfaces.enabled` |
 | `modrinth` | `projectId`, `dependencies.{required, optional, incompatible, embedded}` |
 | `curseforge` | `projectId`, `dependencies.{required, optional, incompatible, embedded}` |
 | `release` | `descriptionFile`, `changelogFile`, `versionType`, `gameVersions`, `loaders`, `sourcesJar` |
+
+The top-level `description`/`authors`/`repository` row (AL-001 follow-on): three identity-level mod-metadata properties on `AllayExtension` itself, written into the per-loader manifest by the patcher (`description` → `fabric.mod.json` `description` / `[[mods]].description`; `authors` → `fabric.mod.json` `authors` array vs. `[[mods]].authors` comma-joined string; `repository` → `contact.sources` on Fabric / `[[mods]].sourceURL` on NeoForge / Forge). The shape difference for `authors` is deliberate: the loaders' schemas store the field differently, and Allay's `ListProperty<String>` is the cross-loader source of truth; the FabricManifestPatcher emits a JSON array and the TomlManifestPatcher joins with `", "`. An authored manifest field always wins over the DSL value (matches the "consumer's choices win" tie-breaking the patcher uses for every other field) — useful for Fabric's richer `[{name, contact}]` object form that the flat `ListProperty<String>` can't express.
 
 The `modrinth.dependencies` / `curseforge.dependencies` rows inherit *additively* (AL-036 follow-on): a subproject's `required("modmenu")` appends to the umbrella's `required("fabric-api")` to resolve as `[fabric-api, modmenu]`, rather than replacing it. Implementation note in `PlatformDependencies#inheritFrom`: the convention path is avoided because Gradle's `SetProperty.add(...)` discards a previously-set convention; `addAll(parent.getRequired())` captures the parent's set as an additive entry in the collector chain, which Gradle merges with any subsequent `add(...)` calls in declaration order. A consumer who wants to *fully replace* the inherited set (not augment it) can call `.set(...)` explicitly on the SetProperty — Gradle's standard "explicit set wins" semantics apply.
 
@@ -912,6 +915,18 @@ three things; the second is loader-specific.
    - **`Built with Allay v{version}.` footer** appended to the description (only if
      not already present). The description field name varies per loader format
      (Fabric/Quilt: `description`; NeoForge/Forge: `description` under `[[mods]]`).
+     The description content is seeded from `allay.description` (AL-001 follow-on)
+     when the consumer's authored manifest doesn't already carry a description;
+     an authored description wins over the DSL value, and the footer appends to
+     whichever source supplied it.
+   - **Identity-level fields** (AL-001 follow-on, all three optional). Each is
+     skipped when the authored manifest already carries the corresponding field:
+     - `allay.authors` → Fabric `authors` array (`[{name, contact}]` rich form
+       preserved when the consumer authored one of those instead); NeoForge / Forge
+       `[[mods]].authors` comma-joined string.
+     - `allay.repository` → Fabric `contact.sources`; NeoForge / Forge
+       `[[mods]].sourceURL`. Distinct from a future `homepage` / `displayURL`
+       knob (which would map to the user-facing project page).
    - **Game version dependency.** `depends.minecraft` (or per-loader equivalent
      dependency block) filled in if missing, using the configured game version with
      the patch component replaced by `*` (e.g. `1.21.2` → `1.21.*`).

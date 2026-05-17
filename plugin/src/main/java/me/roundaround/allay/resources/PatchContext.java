@@ -41,6 +41,22 @@ import java.util.List;
  *                            manifest hook per SPEC §5.17 step 3. Null in library
  *                            mode (the task itself doesn't run there) and when
  *                            the consumer doesn't ship a widening file.
+ * @param description         AL-001: DSL-supplied mod description from
+ *                            {@code allay.description}. Patchers use it as the
+ *                            seed for the manifest's description field when the
+ *                            consumer's authored manifest doesn't already carry
+ *                            one (an authored description always wins). Null
+ *                            when the DSL value is unset; treat the same as an
+ *                            empty string.
+ * @param authors             AL-001: DSL-supplied mod authors from
+ *                            {@code allay.authors}. Fabric emits as a JSON array;
+ *                            NeoForge / Forge join with {@code ", "} (their
+ *                            schemas use a single string). Empty / null when
+ *                            unset.
+ * @param repository          AL-001: DSL-supplied source-repository URL from
+ *                            {@code allay.repository}. Fabric writes it under
+ *                            {@code contact.sources}; NeoForge / Forge write it
+ *                            as {@code [[mods]].sourceURL}. Null when unset.
  */
 public record PatchContext(
         String groupId,
@@ -53,6 +69,9 @@ public record PatchContext(
         String fabricApiVersion,
         ScanResult scanResult,
         List<String> mixinConfigFilenames,
-        String accessTransformsPath
+        String accessTransformsPath,
+        String description,
+        List<String> authors,
+        String repository
 ) {
 }

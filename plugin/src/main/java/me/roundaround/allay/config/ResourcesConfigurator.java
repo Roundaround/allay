@@ -42,6 +42,15 @@ public final class ResourcesConfigurator implements Configurator {
         TaskProvider<ProcessAnnotationsTask> processAnnotations =
                 project.getTasks().named("processAnnotations", ProcessAnnotationsTask.class);
 
+        // AL-001 follow-on: AllayExtension exists by the time this configurator
+        // runs (ExtensionsConfigurator is invoked first in AllayPlugin.apply,
+        // before the configurator chain). Capture once so the register block
+        // below can pull description / authors / repository providers directly
+        // off the extension; convention inheritance in ExtensionsConfigurator
+        // means the values flow up from the umbrella's `allay { … }` block
+        // through each loader subproject's extension automatically.
+        AllayExtension extension = project.getExtensions().getByType(AllayExtension.class);
+
         TaskProvider<PopulateModResourcesTask> populate = project.getTasks().register(
                 "populateModResources", PopulateModResourcesTask.class, task -> {
                     task.dependsOn(processAnnotations);
@@ -86,6 +95,13 @@ public final class ResourcesConfigurator implements Configurator {
                     task.getFabricApiVersion().set(properties.fabricVersion);
                     task.getLoaderId().set(activeLoader.id());
                     task.getModManifestPath().set(activeLoader.modManifestPath());
+                    // AL-001 follow-on: hoisted identity-level properties.
+                    // Wired as Provider chains so the umbrella → loader-subproject
+                    // convention path stays lazy; .set(Provider) on each side
+                    // keeps the value resolution at task-execution time.
+                    task.getModDescription().set(extension.getDescription());
+                    task.getModAuthors().set(extension.getAuthors());
+                    task.getModRepository().set(extension.getRepository());
                     // SPEC §5.17: Class Tweaker is the universal source
                     // format. Source is always `{modId}.classtweaker`;
                     // output is the active loader's native path (same
@@ -127,8 +143,13 @@ public final class ResourcesConfigurator implements Configurator {
         // Outside library mode: wire the {libId}Bundle configuration (registered
         // by LibraryBundleConfigurator in afterEvaluate too) onto
         // populateModResources so library lang files merge alongside project ones.
+        // The captured `extension` above is the same AllayExtension instance —
+        // afterEvaluate fires on the same project, and there's exactly one
+        // AllayExtension per project. Reusing the outer reference avoids a
+        // shadow declaration; the inner block still runs in afterEvaluate so
+        // configureForLibrary() / library bundle wiring see the user's final
+        // DSL state.
         project.afterEvaluate(p -> {
-            AllayExtension extension = p.getExtensions().getByType(AllayExtension.class);
             if (extension.isConfiguredForLibrary()) {
                 populate.configure(t -> t.setEnabled(false));
                 return;

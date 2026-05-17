@@ -94,7 +94,9 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         applyTopLevelDefaults(config, context);
         Config modsEntry = ensureModsEntry(config);
         applyModsEntryDefaults(modsEntry);
-        appendDescriptionFooter(modsEntry, context);
+        applyAuthors(modsEntry, context.authors());
+        applyRepository(modsEntry, context.repository());
+        applyDescription(modsEntry, context);
         addMixinConfigs(config, context);
         addAccessTransformers(config, context);
         addDependencies(config, context);
@@ -234,14 +236,79 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         }
     }
 
-    private static void appendDescriptionFooter(Config modsEntry, PatchContext context) {
+    /**
+     * Mirror of {@link FabricManifestPatcher}'s description resolution:
+     * authored manifest description wins; otherwise DSL value
+     * ({@code allay.description}); otherwise empty. Then append the
+     * {@code Built with Allay v{version}.} footer unconditionally (still
+     * idempotent — a second pass finds the footer already present and
+     * skips).
+     */
+    private static void applyDescription(Config modsEntry, PatchContext context) {
         String footer = "Built with Allay v" + context.allayVersion() + ".";
         String existing = modsEntry.getOrElse("description", "");
-        if (existing.contains(footer)) {
+        String base;
+        if (existing != null && !existing.isEmpty()) {
+            base = existing;
+        } else if (context.description() != null && !context.description().isEmpty()) {
+            base = context.description();
+        } else {
+            base = "";
+        }
+        if (base.contains(footer)) {
+            modsEntry.set("description", base);
             return;
         }
-        String updated = existing.isEmpty() ? footer : existing + " " + footer;
+        String updated = base.isEmpty() ? footer : base + " " + footer;
         modsEntry.set("description", updated);
+    }
+
+    /**
+     * Emit {@code [[mods]].authors} as a single comma-joined string when
+     * the DSL list is non-empty AND the consumer's authored manifest
+     * doesn't already carry one. Both NeoForge's and Forge's TOML schemas
+     * store authors as a single string (unlike Fabric's array), so
+     * Allay's {@code ListProperty<String>} is joined with {@code ", "}
+     * here.
+     */
+    private static void applyAuthors(Config modsEntry, List<String> dslAuthors) {
+        if (dslAuthors == null || dslAuthors.isEmpty()) {
+            return;
+        }
+        if (modsEntry.contains("authors")) {
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String author : dslAuthors) {
+            if (author == null || author.isEmpty()) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append(", ");
+            }
+            sb.append(author);
+        }
+        if (sb.length() == 0) {
+            return;
+        }
+        modsEntry.set("authors", sb.toString());
+    }
+
+    /**
+     * Set {@code [[mods]].sourceURL} to the DSL-supplied repository URL
+     * when the field isn't already present. Distinct from
+     * {@code displayURL} (which would be a future mod-homepage knob);
+     * Allay's {@code allay.repository} maps to the loader's source-tree
+     * URL field, matching {@code contact.sources} on Fabric.
+     */
+    private static void applyRepository(Config modsEntry, String repository) {
+        if (repository == null || repository.isBlank()) {
+            return;
+        }
+        if (modsEntry.contains("sourceURL")) {
+            return;
+        }
+        modsEntry.set("sourceURL", repository);
     }
 
     private static void addMixinConfigs(CommentedConfig config, PatchContext context) {

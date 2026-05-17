@@ -342,6 +342,95 @@ class TomlManifestPatcherTest {
     }
 
     @Test
+    void dslDescriptionSeedsModsEntryDescriptionWhenSourceLacksIt() {
+        // AL-001 follow-on: allay.description supplies [[mods]].description
+        // when the consumer's neoforge.mods.toml doesn't carry one. Same
+        // shape on Forge.
+        String out = neoforge.patch(null, ctx()
+                .description("A delightful test mod.").build()).manifestContent();
+        Config modEntry = ((List<Config>) parseToml(out).get("mods")).get(0);
+        assertEquals("A delightful test mod. Built with Allay v0.1.0-SNAPSHOT.",
+                modEntry.get("description"));
+    }
+
+    @Test
+    void authoredDescriptionWinsOverDslSeed() {
+        String source = """
+                [[mods]]
+                modId = "testmod"
+                description = "Authored value."
+                """;
+        String out = neoforge.patch(source, ctx()
+                .description("DSL fallback.").build()).manifestContent();
+        Config modEntry = ((List<Config>) parseToml(out).get("mods")).get(0);
+        assertEquals("Authored value. Built with Allay v0.1.0-SNAPSHOT.",
+                modEntry.get("description"));
+    }
+
+    @Test
+    void dslAuthorsJoinedWithCommaIntoSingleString() {
+        // NeoForge / Forge's TOML schema stores [[mods]].authors as a
+        // single string (unlike Fabric's array), so Allay joins the
+        // ListProperty with ", ".
+        String out = neoforge.patch(null, ctx()
+                .authors(List.of("Alice", "Bob", "Carol")).build()).manifestContent();
+        Config modEntry = ((List<Config>) parseToml(out).get("mods")).get(0);
+        assertEquals("Alice, Bob, Carol", modEntry.get("authors"));
+    }
+
+    @Test
+    void authoredAuthorsFieldPreservedAgainstDsl() {
+        String source = """
+                [[mods]]
+                modId = "testmod"
+                authors = "Authored Author"
+                """;
+        String out = forge.patch(source, ctx()
+                .authors(List.of("DSL Author")).build()).manifestContent();
+        Config modEntry = ((List<Config>) parseToml(out).get("mods")).get(0);
+        assertEquals("Authored Author", modEntry.get("authors"));
+    }
+
+    @Test
+    void dslRepositoryWrittenAsSourceURL() {
+        String out = neoforge.patch(null, ctx()
+                .repository("https://github.com/example/testmod").build()).manifestContent();
+        Config modEntry = ((List<Config>) parseToml(out).get("mods")).get(0);
+        assertEquals("https://github.com/example/testmod",
+                modEntry.get("sourceURL"));
+    }
+
+    @Test
+    void authoredSourceURLPreservedAgainstDsl() {
+        String source = """
+                [[mods]]
+                modId = "testmod"
+                sourceURL = "https://authored.example/repo"
+                """;
+        String out = neoforge.patch(source, ctx()
+                .repository("https://dsl.example/repo").build()).manifestContent();
+        Config modEntry = ((List<Config>) parseToml(out).get("mods")).get(0);
+        assertEquals("https://authored.example/repo",
+                modEntry.get("sourceURL"));
+    }
+
+    @Test
+    void forgeUsesIdenticalDescriptionAuthorsRepositoryShape() {
+        // Sanity check: NeoForge and Forge variants share the same TOML
+        // schema for these three fields, so the Forge patcher emits the
+        // same keys.
+        String out = forge.patch(null, ctx()
+                .description("Forge build.")
+                .authors(List.of("Author"))
+                .repository("https://forge.example/repo").build()).manifestContent();
+        Config modEntry = ((List<Config>) parseToml(out).get("mods")).get(0);
+        assertEquals("Forge build. Built with Allay v0.1.0-SNAPSHOT.",
+                modEntry.get("description"));
+        assertEquals("Author", modEntry.get("authors"));
+        assertEquals("https://forge.example/repo", modEntry.get("sourceURL"));
+    }
+
+    @Test
     void renderedOutputContainsArrayOfTablesSyntax() {
         // Sanity check: TOML rendering produces [[mods]], [[mixins]], [[dependencies.testmod]]
         // markers that the loaders' own parsers will recognize. Doesn't substitute for
@@ -387,10 +476,16 @@ class TomlManifestPatcherTest {
         ScanResult scanResult = new ScanResult(Map.of(), Map.of(), Map.of(), validMod());
         List<String> mixinConfigFilenames = List.of();
         String accessTransformsPath = null;
+        String description = null;
+        List<String> authors = List.of();
+        String repository = null;
 
         CtxBuilder scanResult(ScanResult s) { this.scanResult = s; return this; }
         CtxBuilder mixinConfigFilenames(List<String> f) { this.mixinConfigFilenames = f; return this; }
         CtxBuilder accessTransformsPath(String p) { this.accessTransformsPath = p; return this; }
+        CtxBuilder description(String d) { this.description = d; return this; }
+        CtxBuilder authors(List<String> a) { this.authors = a; return this; }
+        CtxBuilder repository(String r) { this.repository = r; return this; }
 
         PatchContext build() {
             return new PatchContext(
@@ -398,7 +493,7 @@ class TomlManifestPatcherTest {
                     modVersion + "+" + minecraftVersion,
                     minecraftVersion, loaderVersion, allayVersion,
                     fabricApiVersion, scanResult, mixinConfigFilenames,
-                    accessTransformsPath);
+                    accessTransformsPath, description, authors, repository);
         }
     }
 }

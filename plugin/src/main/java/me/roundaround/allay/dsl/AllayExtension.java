@@ -2,16 +2,33 @@ package me.roundaround.allay.dsl;
 
 import org.gradle.api.Action;
 import org.gradle.api.model.ObjectFactory;
+import org.gradle.api.provider.ListProperty;
+import org.gradle.api.provider.Property;
 
 import javax.inject.Inject;
 
 /**
  * Top-level {@code allay { … }} DSL block (SPEC §4). Aggregates every
- * sub-extension and exposes the {@link #configureForLibrary()} flag.
+ * sub-extension, exposes the {@link #configureForLibrary()} flag, and
+ * carries three identity-level mod-metadata properties
+ * ({@link #getDescription() description}, {@link #getAuthors() authors},
+ * {@link #getRepository() repository}) that the per-loader
+ * {@link me.roundaround.allay.resources.ManifestPatcher} writes into the
+ * loader's manifest (SPEC §5.5 step 2). Hoisting these to the umbrella
+ * eliminates the per-loader copy of identical strings that every
+ * multi-loader consumer used to hand-author across
+ * {@code fabric.mod.json} / {@code neoforge.mods.toml} / {@code mods.toml}.
  *
  * <p>Sub-extensions are constructed via {@link ObjectFactory#newInstance}
  * so each one participates in Gradle's managed-type machinery (Property
- * injection, configuration-cache serialization, etc.).
+ * injection, configuration-cache serialization, etc.). The three
+ * top-level metadata Properties are created the same way via
+ * {@link ObjectFactory#property} / {@link ObjectFactory#listProperty} —
+ * managed getters on the (concrete) {@code AllayExtension} class itself
+ * are not viable since Gradle's class generator rejects abstract
+ * {@code Property<T>} getters on a class whose {@code @Inject}
+ * constructor takes parameters, matching the implementation footnote on
+ * {@link AnnotationsExtension}.
  */
 public abstract class AllayExtension {
 
@@ -21,6 +38,10 @@ public abstract class AllayExtension {
     private final ModrinthExtension modrinth;
     private final CurseForgeExtension curseforge;
     private final ReleaseExtension release;
+
+    private final Property<String> description;
+    private final ListProperty<String> authors;
+    private final Property<String> repository;
 
     private boolean configuredForLibrary = false;
 
@@ -32,6 +53,10 @@ public abstract class AllayExtension {
         this.modrinth = objects.newInstance(ModrinthExtension.class);
         this.curseforge = objects.newInstance(CurseForgeExtension.class);
         this.release = objects.newInstance(ReleaseExtension.class);
+
+        this.description = objects.property(String.class);
+        this.authors = objects.listProperty(String.class);
+        this.repository = objects.property(String.class);
     }
 
     /**
@@ -73,6 +98,45 @@ public abstract class AllayExtension {
         return release;
     }
 
+    /**
+     * Free-form description of the mod, written into the loader's manifest
+     * as {@code description} on Fabric and {@code [[mods]].description} on
+     * NeoForge / Forge. Optional: when unset, the loader manifest's
+     * existing description field (if any) is preserved verbatim; an
+     * authored manifest description always wins over the DSL value
+     * (matches the "consumer's choices win" tie-breaking the patchers use
+     * for every other field). The {@code Built with Allay v{version}.}
+     * footer is appended regardless of which source the description came
+     * from.
+     */
+    public Property<String> getDescription() {
+        return description;
+    }
+
+    /**
+     * Mod authors. Written as a JSON array of strings in
+     * {@code fabric.mod.json}'s {@code authors} field; joined with
+     * {@code ", "} into a single string in NeoForge / Forge's
+     * {@code [[mods]].authors} (those schemas store authors as a single
+     * string rather than an array). Optional: when unset, the loader
+     * manifest's existing {@code authors} field is preserved verbatim.
+     */
+    public ListProperty<String> getAuthors() {
+        return authors;
+    }
+
+    /**
+     * URL of the mod's source-code repository. Written as
+     * {@code contact.sources} on Fabric and as {@code [[mods]].sourceURL}
+     * on NeoForge / Forge. Distinct from a future {@code homepage} /
+     * {@code displayURL} field (which would map to the user-facing
+     * project page rather than the source tree). Optional: when unset,
+     * the loader manifest's existing field is preserved verbatim.
+     */
+    public Property<String> getRepository() {
+        return repository;
+    }
+
     public void library(Action<? super LibraryExtension> action) {
         action.execute(library);
     }
@@ -108,15 +172,18 @@ public abstract class AllayExtension {
      * <p>Managed-type sub-extensions ({@link LibraryExtension},
      * {@link AnnotationsExtension}, {@link ModrinthExtension},
      * {@link CurseForgeExtension}, {@link ReleaseExtension}) participate
-     * here. {@link ConstantsExtension}'s {@code values} Map is still
-     * non-managed and does NOT flow through this method — under AL-035
-     * the umbrella's user-values reach loader subprojects via a different
-     * route (the umbrella's {@code generateConstants} writes a shared
-     * {@code Constants.java} that each loader subproject's main source
-     * set picks up via {@code srcDir(umbrellaGenerate)}), so DSL-level
-     * inheritance of the Map would be a redundant second channel. The
-     * managed {@code className} Property on {@code ConstantsExtension}
-     * isn't inherited either — its defaults intentionally differ between
+     * here, plus the three top-level identity Properties
+     * ({@link #getDescription()}, {@link #getAuthors()},
+     * {@link #getRepository()}). {@link ConstantsExtension}'s
+     * {@code values} Map is still non-managed and does NOT flow through
+     * this method — under AL-035 the umbrella's user-values reach loader
+     * subprojects via a different route (the umbrella's
+     * {@code generateConstants} writes a shared {@code Constants.java}
+     * that each loader subproject's main source set picks up via
+     * {@code srcDir(umbrellaGenerate)}), so DSL-level inheritance of the
+     * Map would be a redundant second channel. The managed
+     * {@code className} Property on {@code ConstantsExtension} isn't
+     * inherited either — its defaults intentionally differ between
      * umbrella ({@code "Constants"}) and per-loader
      * ({@code "{LoaderPascalCase}Constants"}) so the two outputs never
      * collide in the shared {@code generated} package.
@@ -130,5 +197,9 @@ public abstract class AllayExtension {
         modrinth.inheritFrom(parent.getModrinth());
         curseforge.inheritFrom(parent.getCurseforge());
         release.inheritFrom(parent.getRelease());
+
+        description.convention(parent.getDescription());
+        authors.convention(parent.getAuthors());
+        repository.convention(parent.getRepository());
     }
 }

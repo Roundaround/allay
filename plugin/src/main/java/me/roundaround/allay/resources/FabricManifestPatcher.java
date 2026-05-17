@@ -70,7 +70,9 @@ public final class FabricManifestPatcher implements ManifestPatcher {
         if (context.fabricApiVersion() != null && !context.fabricApiVersion().isBlank()) {
             ensureFabricApiDependency(manifest);
         }
-        appendDescriptionFooter(manifest, context.allayVersion());
+        applyAuthors(manifest, context.authors());
+        applyRepositoryContact(manifest, context.repository());
+        applyDescription(manifest, context.description(), context.allayVersion());
 
         String rendered = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(manifest);
         String expanded = expandTokens(rendered, Map.of(
@@ -282,16 +284,88 @@ public final class FabricManifestPatcher implements ManifestPatcher {
         manifest.add("depends", depends);
     }
 
-    private static void appendDescriptionFooter(JsonObject manifest, String allayVersion) {
+    /**
+     * Resolve the description in three tiers:
+     * <ol>
+     *   <li>If the consumer's authored manifest already carries a
+     *       {@code description}, that wins (matches the "consumer's
+     *       choices win" tie-breaking the rest of the patcher uses).</li>
+     *   <li>Otherwise, if the DSL ({@code allay.description}) supplied
+     *       one, seed with it.</li>
+     *   <li>Otherwise, start from empty.</li>
+     * </ol>
+     * <p>Then append the {@code Built with Allay v{version}.} footer
+     * unconditionally (it's idempotent — a second pass through the same
+     * manifest finds the footer already present and skips the append).
+     */
+    private static void applyDescription(JsonObject manifest, String dslDescription, String allayVersion) {
         String footer = "Built with Allay v" + allayVersion + ".";
         String existing = manifest.has("description") && manifest.get("description").isJsonPrimitive()
                 ? manifest.get("description").getAsString()
                 : "";
-        if (existing.contains(footer)) {
+        String base;
+        if (!existing.isEmpty()) {
+            base = existing;
+        } else if (dslDescription != null && !dslDescription.isEmpty()) {
+            base = dslDescription;
+        } else {
+            base = "";
+        }
+        if (base.contains(footer)) {
+            manifest.add("description", new JsonPrimitive(base));
             return;
         }
-        String updated = existing.isEmpty() ? footer : existing + " " + footer;
+        String updated = base.isEmpty() ? footer : base + " " + footer;
         manifest.add("description", new JsonPrimitive(updated));
+    }
+
+    /**
+     * Emit {@code authors} as a JSON array of strings when the DSL list
+     * is non-empty AND the consumer's authored manifest doesn't already
+     * carry an {@code authors} field. An authored field wins (per the
+     * patcher's standard tie-breaking) — useful when the consumer wants
+     * the richer {@code [{name, contact}]} object form that Fabric also
+     * accepts and Allay's flat {@code List<String>} can't express.
+     */
+    private static void applyAuthors(JsonObject manifest, List<String> dslAuthors) {
+        if (dslAuthors == null || dslAuthors.isEmpty()) {
+            return;
+        }
+        if (manifest.has("authors")) {
+            return;
+        }
+        JsonArray arr = new JsonArray();
+        for (String author : dslAuthors) {
+            if (author != null && !author.isEmpty()) {
+                arr.add(author);
+            }
+        }
+        if (arr.isEmpty()) {
+            return;
+        }
+        manifest.add("authors", arr);
+    }
+
+    /**
+     * Set {@code contact.sources} to the DSL-supplied repository URL when
+     * the field isn't already present. Lives under the {@code contact}
+     * sub-object per the Fabric manifest schema; sibling fields like
+     * {@code contact.homepage} / {@code contact.issues} stay untouched
+     * for the consumer to author directly until a matching DSL property
+     * lands.
+     */
+    private static void applyRepositoryContact(JsonObject manifest, String repository) {
+        if (repository == null || repository.isBlank()) {
+            return;
+        }
+        JsonObject contact = manifest.has("contact") && manifest.get("contact").isJsonObject()
+                ? manifest.getAsJsonObject("contact")
+                : new JsonObject();
+        if (contact.has("sources")) {
+            return;
+        }
+        contact.addProperty("sources", repository);
+        manifest.add("contact", contact);
     }
 
     static String expandTokens(String value, Map<String, String> bindings) {

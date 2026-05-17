@@ -240,6 +240,111 @@ class FabricManifestPatcherTest {
     }
 
     @Test
+    void dslDescriptionSeedsManifestDescriptionWhenSourceLacksIt() {
+        // AL-001 follow-on: allay.description supplies the description
+        // when the consumer's fabric.mod.json doesn't carry one of its
+        // own. The footer still appends.
+        String out = patcher.patch(null, ctx()
+                .description("A delightful test mod.").build()).manifestContent();
+        JsonObject root = parse(out);
+        assertEquals("A delightful test mod. Built with Allay v0.1.0-SNAPSHOT.",
+                root.get("description").getAsString());
+    }
+
+    @Test
+    void authoredDescriptionWinsOverDslSeed() {
+        // Authored manifest description beats the DSL value (matches the
+        // "consumer's choices win" tie-breaking the rest of the patcher
+        // uses for every other field).
+        String source = """
+                {
+                  "description": "Authored value."
+                }
+                """;
+        String out = patcher.patch(source, ctx()
+                .description("DSL fallback.").build()).manifestContent();
+        JsonObject root = parse(out);
+        assertEquals("Authored value. Built with Allay v0.1.0-SNAPSHOT.",
+                root.get("description").getAsString());
+    }
+
+    @Test
+    void dslAuthorsEmittedAsJsonArray() {
+        String out = patcher.patch(null, ctx()
+                .authors(List.of("Alice", "Bob")).build()).manifestContent();
+        JsonObject root = parse(out);
+        var arr = root.getAsJsonArray("authors");
+        assertEquals(2, arr.size());
+        assertEquals("Alice", arr.get(0).getAsString());
+        assertEquals("Bob", arr.get(1).getAsString());
+    }
+
+    @Test
+    void dslAuthorsOmittedWhenAuthoredManifestAlreadyHasField() {
+        // Authored authors field (any shape — string entries or rich
+        // {name, contact} objects) wins; DSL value skips. Allows the
+        // consumer to keep the richer Fabric-schema object form when
+        // they need it.
+        String source = """
+                {
+                  "authors": [{"name": "Author Object", "contact": {"email": "a@b"}}]
+                }
+                """;
+        String out = patcher.patch(source, ctx()
+                .authors(List.of("DSL Author")).build()).manifestContent();
+        JsonObject root = parse(out);
+        var arr = root.getAsJsonArray("authors");
+        assertEquals(1, arr.size());
+        assertTrue(arr.get(0).isJsonObject(),
+                "Authored object-form author preserved: " + out);
+    }
+
+    @Test
+    void dslRepositoryWrittenUnderContactSources() {
+        String out = patcher.patch(null, ctx()
+                .repository("https://github.com/example/testmod").build()).manifestContent();
+        JsonObject root = parse(out);
+        JsonObject contact = root.getAsJsonObject("contact");
+        assertEquals("https://github.com/example/testmod",
+                contact.get("sources").getAsString());
+    }
+
+    @Test
+    void dslRepositoryPreservesExistingContactSiblings() {
+        // contact.homepage / contact.issues set by the consumer must
+        // survive the contact.sources injection — the patcher only sets
+        // the one field, not the whole sub-object.
+        String source = """
+                {
+                  "contact": {"homepage": "https://example.com", "issues": "https://example.com/issues"}
+                }
+                """;
+        String out = patcher.patch(source, ctx()
+                .repository("https://github.com/example/testmod").build()).manifestContent();
+        JsonObject root = parse(out);
+        JsonObject contact = root.getAsJsonObject("contact");
+        assertEquals("https://example.com", contact.get("homepage").getAsString());
+        assertEquals("https://example.com/issues", contact.get("issues").getAsString());
+        assertEquals("https://github.com/example/testmod",
+                contact.get("sources").getAsString());
+    }
+
+    @Test
+    void authoredContactSourcesWinsOverDsl() {
+        String source = """
+                {
+                  "contact": {"sources": "https://authored.example/repo"}
+                }
+                """;
+        String out = patcher.patch(source, ctx()
+                .repository("https://dsl.example/repo").build()).manifestContent();
+        JsonObject root = parse(out);
+        JsonObject contact = root.getAsJsonObject("contact");
+        assertEquals("https://authored.example/repo",
+                contact.get("sources").getAsString());
+    }
+
+    @Test
     void unmatchedTokensLeftInPlaceInUserStrings() {
         String source = """
                 {
@@ -276,12 +381,18 @@ class FabricManifestPatcherTest {
         ScanResult scanResult = ScanResult.empty();
         List<String> mixinConfigFilenames = List.of();
         String accessTransformsPath = null;
+        String description = null;
+        List<String> authors = List.of();
+        String repository = null;
 
         CtxBuilder scanResult(ScanResult s) { this.scanResult = s; return this; }
         CtxBuilder mixinConfigFilenames(List<String> f) { this.mixinConfigFilenames = f; return this; }
         CtxBuilder minecraftVersion(String mc) { this.minecraftVersion = mc; return this; }
         CtxBuilder fabricApiVersion(String v) { this.fabricApiVersion = v; return this; }
         CtxBuilder accessTransformsPath(String p) { this.accessTransformsPath = p; return this; }
+        CtxBuilder description(String d) { this.description = d; return this; }
+        CtxBuilder authors(List<String> a) { this.authors = a; return this; }
+        CtxBuilder repository(String r) { this.repository = r; return this; }
 
         PatchContext build() {
             return new PatchContext(
@@ -289,7 +400,7 @@ class FabricManifestPatcherTest {
                     modVersion + "+" + minecraftVersion,
                     minecraftVersion, loaderVersion, allayVersion,
                     fabricApiVersion, scanResult, mixinConfigFilenames,
-                    accessTransformsPath);
+                    accessTransformsPath, description, authors, repository);
         }
     }
 }
