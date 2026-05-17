@@ -298,10 +298,10 @@ public final class ModHostingPublishingConfigurator implements Configurator {
     private static <T> Map<String, List<String>> toBucketMap(
             PlatformDependencies<T> deps, java.util.function.Function<T, String> stringify) {
         Map<String, List<String>> result = new LinkedHashMap<>();
-        result.put("required", deps.getRequired().stream().map(stringify).toList());
-        result.put("optional", deps.getOptional().stream().map(stringify).toList());
-        result.put("incompatible", deps.getIncompatible().stream().map(stringify).toList());
-        result.put("embedded", deps.getEmbedded().stream().map(stringify).toList());
+        result.put("required", deps.getRequired().get().stream().map(stringify).toList());
+        result.put("optional", deps.getOptional().get().stream().map(stringify).toList());
+        result.put("incompatible", deps.getIncompatible().get().stream().map(stringify).toList());
+        result.put("embedded", deps.getEmbedded().get().stream().map(stringify).toList());
         return result;
     }
 

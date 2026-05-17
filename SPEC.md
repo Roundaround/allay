@@ -400,20 +400,21 @@ allay {
 
 **Umbrella-mode detection.** A project applies Allay in *umbrella mode* when (a) `loader_version` is unset AND (b) it has at least one Gradle subproject. In umbrella mode the plugin registers the `allay { … }` extension and the `bootstrapLoaderSubprojects` task, then short-circuits — it skips the compile/run/publish configurator chain and skips required-property validation (the umbrella legitimately has no loader, so `loader_version` is absent by design). Both halves of the detection are load-bearing: "no `loader_version`" alone would mismatch a single-project consumer with an empty `gradle.properties`; "has subprojects" alone would falsely trigger on a multi-project layout where the root is also a publishable loader build. Both halves together pin the umbrella shape.
 
-**What inherits, what doesn't.** Only managed-type fields (`Property<T>`, `ListProperty<T>`, `RegularFileProperty`) participate. The current set:
+**What inherits, what doesn't.** Only managed-type fields (`Property<T>`, `ListProperty<T>`, `SetProperty<T>`, `RegularFileProperty`) participate. The current set:
 
 | Sub-extension | Managed Properties (inherit) |
 |---|---|
 | `library` | `version`, `perLoader` |
 | `annotations` | `enabled`, `entrypoints.enabled`, `mixins.enabled`, `injectedInterfaces.enabled` |
-| `modrinth` | `projectId` |
-| `curseforge` | `projectId` |
+| `modrinth` | `projectId`, `dependencies.{required, optional, incompatible, embedded}` |
+| `curseforge` | `projectId`, `dependencies.{required, optional, incompatible, embedded}` |
 | `release` | `descriptionFile`, `changelogFile`, `versionType`, `gameVersions`, `loaders`, `sourcesJar` |
+
+The `modrinth.dependencies` / `curseforge.dependencies` rows inherit *additively* (AL-036 follow-on): a subproject's `required("modmenu")` appends to the umbrella's `required("fabric-api")` to resolve as `[fabric-api, modmenu]`, rather than replacing it. Implementation note in `PlatformDependencies#inheritFrom`: the convention path is avoided because Gradle's `SetProperty.add(...)` discards a previously-set convention; `addAll(parent.getRequired())` captures the parent's set as an additive entry in the collector chain, which Gradle merges with any subsequent `add(...)` calls in declaration order. A consumer who wants to *fully replace* the inherited set (not augment it) can call `.set(...)` explicitly on the SetProperty — Gradle's standard "explicit set wins" semantics apply.
 
 The following do NOT inherit and must still be re-declared on each loader subproject that needs them:
 
 - `constants { put(…) }` — `ConstantsExtension` uses a plain `LinkedHashMap`. The planned redesign (workspace `TASKS.md` **AL-035**) is not "make it managed and inherit" but a different shape: the umbrella declares `constants { … }` for shared values and `generateConstants` runs on the umbrella, emitting into a shared common source dir that every loader subproject's main source set picks up via the same `common/`-merge it uses for hand-written shared code. Per-loader subprojects can still declare their own `constants { … }` block for loader-specific values; the umbrella's and each loader's outputs go to **different files** (a new `className` Property on `ConstantsExtension` controls the generated class's simple name, defaulting to `Constants` on the umbrella and `{LoaderPascalCase}Constants` per loader). Naming clashes — umbrella and loader resolving to the same class FQN — fail at code-gen time with an explicit message; the defaults never collide, only explicit overrides can.
-- `modrinth.dependencies` / `curseforge.dependencies` — the dependency sets are non-managed `LinkedHashSet`. Promoting them to a managed list/set with additive convention semantics (umbrella + per-loader contributions merge naturally) is the natural follow-on to AL-036; the same managed-Property pattern that made the boolean toggles inherit applies here.
 - `configureForLibrary()` — intentionally per-project (this project IS the library), not a shared knob.
 
 The `library { … }` block (`version`, `perLoader`) inherits via the standard managed-Property route, BUT its long-term existence is itself under review: workspace `TASKS.md` **AL-002** (the `troveBundle` → generic `libBundle` rename) carries an open sub-question on whether to retire the `library { … }` DSL block entirely in favor of expressing both knobs directly through vanilla Gradle `dependencies { libBundle(platform("…:lib-bom:…")) }` declarations. Decide during the AL-002 design pass.

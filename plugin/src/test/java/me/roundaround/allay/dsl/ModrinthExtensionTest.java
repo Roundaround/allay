@@ -44,10 +44,10 @@ class ModrinthExtensionTest {
             deps.embedded("library");
         });
 
-        assertEquals(Set.of("P7dR8mSH"), ext.getDependencies().getRequired());
-        assertEquals(Set.of("mOgUt4GM"), ext.getDependencies().getOptional());
-        assertEquals(Set.of("badmod"), ext.getDependencies().getIncompatible());
-        assertEquals(Set.of("library"), ext.getDependencies().getEmbedded());
+        assertEquals(Set.of("P7dR8mSH"), ext.getDependencies().getRequired().get());
+        assertEquals(Set.of("mOgUt4GM"), ext.getDependencies().getOptional().get());
+        assertEquals(Set.of("badmod"), ext.getDependencies().getIncompatible().get());
+        assertEquals(Set.of("library"), ext.getDependencies().getEmbedded().get());
     }
 
     @Test
@@ -60,7 +60,7 @@ class ModrinthExtensionTest {
         });
 
         assertEquals(List.of("first", "second", "third"),
-                List.copyOf(ext.getDependencies().getRequired()));
+                List.copyOf(ext.getDependencies().getRequired().get()));
     }
 
     @Test
@@ -69,7 +69,80 @@ class ModrinthExtensionTest {
         ext.getDependencies().required("a");
         ext.dependencies(deps -> deps.required("b"));
 
-        assertTrue(ext.getDependencies().getRequired().contains("a"));
-        assertTrue(ext.getDependencies().getRequired().contains("b"));
+        assertTrue(ext.getDependencies().getRequired().get().contains("a"));
+        assertTrue(ext.getDependencies().getRequired().get().contains("b"));
+    }
+
+    @Test
+    void inheritFromPropagatesProjectIdAndDependencies() {
+        ModrinthExtension parent = newExtension();
+        ModrinthExtension child = newExtension();
+        parent.getProjectId().set("examplemod");
+        parent.dependencies(deps -> deps.required("fabric-api"));
+
+        child.inheritFrom(parent);
+
+        assertEquals("examplemod", child.getProjectId().get());
+        assertEquals(Set.of("fabric-api"), child.getDependencies().getRequired().get());
+    }
+
+    @Test
+    void inheritFromGivesAdditiveDependencySemantics() {
+        ModrinthExtension parent = newExtension();
+        ModrinthExtension child = newExtension();
+        parent.dependencies(deps -> deps.required("fabric-api"));
+        child.inheritFrom(parent);
+
+        // Child adds AFTER inheriting → the umbrella's contribution
+        // is preserved and the child's contribution is appended,
+        // rather than the child's value replacing the convention.
+        child.dependencies(deps -> deps.required("modmenu"));
+
+        assertEquals(List.of("fabric-api", "modmenu"),
+                List.copyOf(child.getDependencies().getRequired().get()),
+                "umbrella's required-set + per-loader's required-set merge naturally");
+    }
+
+    @Test
+    void inheritedDependenciesPropagateAllFourBuckets() {
+        ModrinthExtension parent = newExtension();
+        ModrinthExtension child = newExtension();
+        parent.dependencies(deps -> {
+            deps.required("req-parent");
+            deps.optional("opt-parent");
+            deps.incompatible("inc-parent");
+            deps.embedded("emb-parent");
+        });
+        child.inheritFrom(parent);
+        child.dependencies(deps -> {
+            deps.required("req-child");
+            deps.optional("opt-child");
+            deps.incompatible("inc-child");
+            deps.embedded("emb-child");
+        });
+
+        assertEquals(Set.of("req-parent", "req-child"),
+                child.getDependencies().getRequired().get());
+        assertEquals(Set.of("opt-parent", "opt-child"),
+                child.getDependencies().getOptional().get());
+        assertEquals(Set.of("inc-parent", "inc-child"),
+                child.getDependencies().getIncompatible().get());
+        assertEquals(Set.of("emb-parent", "emb-child"),
+                child.getDependencies().getEmbedded().get());
+    }
+
+    @Test
+    void explicitSetBeatsInheritedConvention() {
+        ModrinthExtension parent = newExtension();
+        ModrinthExtension child = newExtension();
+        parent.dependencies(deps -> deps.required("fabric-api"));
+        child.inheritFrom(parent);
+
+        // Explicit .set(...) overrides the convention entirely —
+        // standard Gradle Property semantics (SPEC §4.0 override rules).
+        child.getDependencies().getRequired().set(Set.of("modmenu"));
+
+        assertEquals(Set.of("modmenu"), child.getDependencies().getRequired().get(),
+                "child's explicit .set(...) wins over the inherited convention");
     }
 }
