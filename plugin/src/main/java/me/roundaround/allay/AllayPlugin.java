@@ -17,6 +17,7 @@ import me.roundaround.allay.config.PublishingConfigurator;
 import me.roundaround.allay.config.ResourcesConfigurator;
 import me.roundaround.allay.config.RunConfigConfigurator;
 import me.roundaround.allay.config.StandardTasksConfigurator;
+import me.roundaround.allay.config.VersionsConfigurator;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
@@ -46,6 +47,14 @@ public class AllayPlugin implements Plugin<Project> {
         new ExtensionsConfigurator().apply(project);
 
         AllayProperties properties = AllayProperties.read(project);
+
+        // AL-010 half 2: register :allayResolveVersions before the
+        // disabled / umbrella early-returns so the task is reachable
+        // even when the rest of the configurator chain skips. The
+        // version cache the task writes is the per-user override layer
+        // for VersionDefaults' static table; a maintainer needs to be
+        // able to refresh it without flipping allay_disabled off first.
+        new VersionsConfigurator(properties).apply(project);
 
         if (properties.allayDisabled.get()) {
             // Disabled subproject: apply java-library only so the IDE still treats this

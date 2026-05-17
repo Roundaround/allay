@@ -333,13 +333,68 @@ are what callers consume when they need the actual version string
 (launcher coords, test framework coords, Fabric API coord, manifest
 patcher inputs, task inputs for `Constants`/`PopulateModResources`).
 
-Maintaining the table: when adding support for a new Minecraft target,
-append a row to `VersionDefaults#buildTable`. Half 2 (the
-`:allayResolveVersions` maintainer task, future work) will fetch live
-values from the canonical mavens and stash them in a per-user cache
-that the resolver consults before falling back to this hardcoded set.
-Until that ships, the static table is the only source of curated
-defaults.
+Maintaining the table has two paths:
+
+1. **Static table (in source)**: append a row to
+   `VersionDefaults#buildTable`. Bumping the plugin version is required
+   to ship the change; this is the right shape for "we've validated
+   these versions for everyone."
+2. **Per-user cache (on disk, AL-010 half 2)**: a maintainer runs
+   `./gradlew :allayResolveVersions` to fetch the latest stable
+   versions from the canonical mavens (FabricMC meta API,
+   `maven.fabricmc.net`, `maven.terraformersmc.com`,
+   `maven.neoforged.net`, `maven.minecraftforge.net`) and write them
+   to `{gradleUserHome}/caches/allay/versions/{minecraftVersion}.json`.
+   The resolver merges this cache file OVER the static table on a
+   per-field basis — a non-null cache value wins, a null cache value
+   falls through to the static table, and the cache can even introduce
+   new MC versions the static table doesn't yet know about.
+   `:allayResolveVersions` accepts a `--mc <version>` CLI flag for
+   pre-populating a future MC release without touching project
+   properties.
+
+The two paths coexist; the cache file is the local override layer
+maintainers reach for when refreshing defaults between plugin
+releases.
+
+### `:allayResolveVersions` task (AL-010 half 2)
+
+Maintainer-invoked Gradle task that drives the cache half. Registered
+under the `allay` group; reachable on every Allay-applied project
+(including `allay_disabled=true` and umbrella mode — both keep the
+configurator chain otherwise quiet but leave the version-cache task
+wired).
+
+- **Sources & filter logic**
+  | Source | Endpoint | Filter / pick |
+  |---|---|---|
+  | Fabric loader | `meta.fabricmc.net/v2/versions/loader` | First entry with `stable=true` (loader is MC-independent). |
+  | Fabric API | `maven.fabricmc.net/.../fabric-api/maven-metadata.xml` | Versions matching `*+{mc}` or `*+{mc}.*`; highest by leading-numeric semver. |
+  | ModMenu | `maven.terraformersmc.com/releases/.../modmenu/maven-metadata.xml` | Highest version. (ModMenu's version doesn't encode the MC era directly — the maintainer reviews the cache file if the pick tracks a different era.) |
+  | NeoForge | `maven.neoforged.net/releases/.../neoforge/maven-metadata.xml` | Versions starting with `{mc}.`; highest. |
+  | Forge | `maven.minecraftforge.net/.../forge/maven-metadata.xml` | Versions starting with `{mc}-`; highest. Returns only the post-`-` component (LoaderProfile.FORGE re-prefixes the MC version when building coords). |
+
+  Quilt loader is intentionally not fetched — AL-028 hasn't validated
+  a real Quilt consumer end-to-end yet. The cache record's `quilt`
+  field is always null until that lands.
+
+- **Per-source failure handling**: HTTP error, parse error, or
+  no-matching-version logs a warning and writes `null` for that field.
+  The cache then has explicit JSON nulls; the per-field merge with the
+  static table picks up the static value if any. One flaky source
+  doesn't take the whole task down.
+
+- **CC compatibility**: the task fetches over the network at every
+  run, so it's intentionally NOT configuration-cache friendly. Invoke
+  with `--no-configuration-cache` if your project enables CC in
+  `gradle.properties`. The cache file READ on the resolver side is a
+  plain filesystem read — CC won't fingerprint changes to it, so a
+  refreshed cache requires `--no-configuration-cache` (or
+  `--rerun-tasks`) on the FIRST build after refresh for the new
+  values to take effect. The trade-off is intentional — threading the
+  cache read through a `ValueSource` would tangle the resolver-method
+  signature with Gradle types for a per-user-home file that changes
+  rarely.
 
 ---
 

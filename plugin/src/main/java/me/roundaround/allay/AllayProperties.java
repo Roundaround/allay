@@ -76,11 +76,22 @@ public final class AllayProperties {
 
     private final ProviderFactory providers;
     private final java.io.File subprojectPropertiesFile;
+    private final java.nio.file.Path allayCacheRoot;
 
     private AllayProperties(Project project) {
         this.providers = project.getProviders();
         this.subprojectPropertiesFile =
                 project.getLayout().getProjectDirectory().file("gradle.properties").getAsFile();
+        // AL-010 half 2: the per-user Allay cache root
+        // ({gradleUserHome}/caches/allay) is where the
+        // :allayResolveVersions task writes per-MC version-defaults
+        // overrides. Resolved-Provider accessors thread this into
+        // VersionDefaults' resolvers so the cache merges over the
+        // static table on a per-field basis. Captured once at
+        // construction so resolver call sites don't reach back into
+        // Project for it (cleaner Provider chain, no eager Project
+        // lookup at task-execution time).
+        this.allayCacheRoot = project.getGradle().getGradleUserHomeDir().toPath().resolve("caches/allay");
 
         this.groupId = property("group_id");
         this.modId = property("mod_id");
@@ -214,7 +225,7 @@ public final class AllayProperties {
                 return raw;
             }
             return VersionDefaults.resolveLoaderVersion(
-                    minecraftVersion.getOrNull(), loader.getOrNull());
+                    minecraftVersion.getOrNull(), loader.getOrNull(), allayCacheRoot);
         });
     }
 
@@ -228,7 +239,7 @@ public final class AllayProperties {
             if (!VersionDefaults.isSentinel(raw)) {
                 return raw;
             }
-            return VersionDefaults.resolveFabricApi(minecraftVersion.getOrNull());
+            return VersionDefaults.resolveFabricApi(minecraftVersion.getOrNull(), allayCacheRoot);
         });
     }
 
@@ -242,7 +253,18 @@ public final class AllayProperties {
             if (!VersionDefaults.isSentinel(raw)) {
                 return raw;
             }
-            return VersionDefaults.resolveModMenu(minecraftVersion.getOrNull());
+            return VersionDefaults.resolveModMenu(minecraftVersion.getOrNull(), allayCacheRoot);
         });
+    }
+
+    /**
+     * AL-010 half 2: the per-user Allay cache root
+     * ({@code {gradleUserHome}/caches/allay}). Exposed so the
+     * {@code :allayResolveVersions} task knows where to write the
+     * version-cache JSON; resolver accessors already consume this
+     * internally.
+     */
+    public java.nio.file.Path allayCacheRoot() {
+        return allayCacheRoot;
     }
 }

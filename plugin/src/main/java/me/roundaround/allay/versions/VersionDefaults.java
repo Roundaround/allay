@@ -2,6 +2,7 @@ package me.roundaround.allay.versions;
 
 import org.gradle.api.GradleException;
 
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -118,14 +119,24 @@ public final class VersionDefaults {
      * propagate as an opaque NullPointerException — the user who set
      * {@code loader_version=latest} without {@code minecraft_version}
      * needs to know which knob to fix.
+     *
+     * <p>{@code cacheRoot} (AL-010 half 2) points at the
+     * {@code {gradleUserHome}/caches/allay} directory; when non-null,
+     * the resolver loads
+     * {@code {cacheRoot}/versions/{minecraftVersion}.json} (if it
+     * exists) and merges those values OVER the static table on a
+     * per-field basis. {@code null} skips the cache lookup entirely —
+     * the unit-test signature {@link #resolveLoaderVersion(String, String)}
+     * is a convenience overload that passes {@code null} so tests can
+     * exercise the static-table-only path without filesystem setup.
      */
-    public static String resolveLoaderVersion(String minecraftVersion, String loaderName) {
+    public static String resolveLoaderVersion(String minecraftVersion, String loaderName, Path cacheRoot) {
         if (minecraftVersion == null) {
             throw new GradleException(
                     "Allay: loader_version=" + SENTINEL + " requested but minecraft_version"
                             + " is not set. Set minecraft_version in gradle.properties.");
         }
-        VersionPairing pairing = require(minecraftVersion, "loader_version");
+        VersionPairing pairing = requireMerged(minecraftVersion, cacheRoot, "loader_version");
         LoaderVersions loaders = pairing.loaders();
         // loaderName falls back to "fabric" (the documented default of
         // the `loader` property) so a resolved-Provider read with the
@@ -147,46 +158,66 @@ public final class VersionDefaults {
             throw new GradleException(
                     "Allay: loader_version=" + SENTINEL + " requested for loader=" + loaderName
                             + " at minecraft_version=" + minecraftVersion
-                            + " but the curated table has no value validated for this combination."
-                            + " Set loader_version explicitly in gradle.properties.");
+                            + " but neither the curated table nor the per-user cache has"
+                            + " a value validated for this combination."
+                            + " Set loader_version explicitly in gradle.properties,"
+                            + " or run :allayResolveVersions to refresh the cache.");
         }
         return resolved;
+    }
+
+    /** No-cache convenience overload — used by tests that don't need filesystem setup. */
+    public static String resolveLoaderVersion(String minecraftVersion, String loaderName) {
+        return resolveLoaderVersion(minecraftVersion, loaderName, null);
     }
 
     /**
      * Resolve {@code fabric_version=latest} for the given MC version.
      * Throws {@link GradleException} when the MC version is unknown,
-     * absent, or the table has no Fabric API value validated for it.
+     * absent, or neither the table nor the cache has a Fabric API
+     * value validated for it. See {@link #resolveLoaderVersion(String,
+     * String, Path)} for the {@code cacheRoot} semantics.
      */
-    public static String resolveFabricApi(String minecraftVersion) {
+    public static String resolveFabricApi(String minecraftVersion, Path cacheRoot) {
         if (minecraftVersion == null) {
             throw new GradleException(
                     "Allay: fabric_version=" + SENTINEL + " requested but minecraft_version"
                             + " is not set. Set minecraft_version in gradle.properties.");
         }
-        VersionPairing pairing = require(minecraftVersion, "fabric_version");
+        VersionPairing pairing = requireMerged(minecraftVersion, cacheRoot, "fabric_version");
         if (pairing.fabricApi() == null) {
             throw missing(minecraftVersion, "fabric_version");
         }
         return pairing.fabricApi();
     }
 
+    /** No-cache convenience overload — used by tests that don't need filesystem setup. */
+    public static String resolveFabricApi(String minecraftVersion) {
+        return resolveFabricApi(minecraftVersion, null);
+    }
+
     /**
      * Resolve {@code mod_menu_version=latest} for the given MC version.
      * Throws {@link GradleException} when the MC version is unknown,
-     * absent, or the table has no ModMenu value validated for it.
+     * absent, or neither the table nor the cache has a ModMenu value
+     * validated for it.
      */
-    public static String resolveModMenu(String minecraftVersion) {
+    public static String resolveModMenu(String minecraftVersion, Path cacheRoot) {
         if (minecraftVersion == null) {
             throw new GradleException(
                     "Allay: mod_menu_version=" + SENTINEL + " requested but minecraft_version"
                             + " is not set. Set minecraft_version in gradle.properties.");
         }
-        VersionPairing pairing = require(minecraftVersion, "mod_menu_version");
+        VersionPairing pairing = requireMerged(minecraftVersion, cacheRoot, "mod_menu_version");
         if (pairing.modMenu() == null) {
             throw missing(minecraftVersion, "mod_menu_version");
         }
         return pairing.modMenu();
+    }
+
+    /** No-cache convenience overload — used by tests that don't need filesystem setup. */
+    public static String resolveModMenu(String minecraftVersion) {
+        return resolveModMenu(minecraftVersion, null);
     }
 
     /**
@@ -216,6 +247,36 @@ public final class VersionDefaults {
                             + " minecraft_version.");
         }
         return pairing;
+    }
+
+    /**
+     * Merge the cache row over the static table row and return the
+     * effective pairing. {@code cacheRoot} of {@code null} skips the
+     * cache lookup. The cache CAN provide a row for an MC version the
+     * static table doesn't know about — in that case the base is null,
+     * the cache becomes the effective pairing, and a missing cache
+     * field surfaces the same actionable error as the static-table-
+     * missing case but pointing at the {@code :allayResolveVersions}
+     * task for refresh.
+     */
+    private static VersionPairing requireMerged(String minecraftVersion, Path cacheRoot, String propertyName) {
+        VersionPairing base = TABLE.get(minecraftVersion);
+        VersionPairing cached = cacheRoot == null
+                ? null
+                : VersionDefaultsCache.readOrNull(VersionDefaultsCache.resolve(cacheRoot, minecraftVersion));
+        VersionPairing merged = VersionDefaultsCache.merge(base, cached);
+        if (merged == null) {
+            throw new GradleException(
+                    "Allay: " + propertyName + "=" + SENTINEL + " requested for"
+                            + " minecraft_version=" + minecraftVersion
+                            + " but neither the curated table nor the per-user version"
+                            + " cache has a row for this version."
+                            + " Known versions (static table): " + knownMinecraftVersions() + "."
+                            + " Either set " + propertyName + " explicitly, pick a known"
+                            + " minecraft_version, or run :allayResolveVersions to populate"
+                            + " the cache for this MC version.");
+        }
+        return merged;
     }
 
     private static GradleException missing(String minecraftVersion, String propertyName) {
