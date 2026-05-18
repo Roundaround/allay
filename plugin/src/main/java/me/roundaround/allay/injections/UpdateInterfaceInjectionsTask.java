@@ -40,10 +40,9 @@ import java.util.stream.Stream;
  * declared because the only output is the source file mutation, and we
  * want every invocation to re-read source state.
  *
- * <p>Per-loader dispatch: only Fabric is implemented. NeoForge/Forge/Quilt
- * have placeholder stubs in {@link #updaterFor} that warn-and-skip until
- * the per-loader source-manifest layout is verified against a real
- * consumer.
+ * <p>Per-loader dispatch: all four supported loaders are wired in
+ * {@link #updaterFor}; an unknown loader id is the only path that
+ * warn-and-skips.
  */
 public abstract class UpdateInterfaceInjectionsTask extends DefaultTask {
 
@@ -123,8 +122,7 @@ public abstract class UpdateInterfaceInjectionsTask extends DefaultTask {
         SourceManifestUpdater updater = updaterFor(getLoaderId().get());
         if (updater == null) {
             // The only path that lands here is an unrecognized loader id —
-            // Fabric, NeoForge, Forge are all wired. (Quilt is a stretch goal
-            // that lands separately.)
+            // Fabric, NeoForge, Forge, and Quilt are all wired.
             getLogger().warn(
                     "Allay: no source-manifest updater available for loader '{}'. "
                             + "Skipping the manifest write — the {} resolved entries above can be added manually.",
@@ -257,11 +255,10 @@ public abstract class UpdateInterfaceInjectionsTask extends DefaultTask {
     }
 
     /**
-     * Per-loader dispatch. Fabric, NeoForge, and Forge are first-class.
-     * Quilt is the only stretch loader and isn't wired yet — it returns
-     * {@code null} so the task logs a clear "not wired" warning and skips
-     * the write step (resolved entries still print at lifecycle level so
-     * the consumer can hand-add them).
+     * Per-loader dispatch. All four supported loaders are first-class.
+     * An unknown loader id returns {@code null} so the task logs a clear
+     * "not wired" warning and skips the write step (resolved entries
+     * still print at lifecycle level so the consumer can hand-add them).
      */
     private static SourceManifestUpdater updaterFor(String loaderId) {
         return switch (loaderId) {
@@ -271,8 +268,10 @@ public abstract class UpdateInterfaceInjectionsTask extends DefaultTask {
             // sidecar JSON file with the same shape Fabric's loom uses
             // (target → interfaces, slashed names).
             case "neoforge", "forge" -> new TomlSourceManifestUpdater();
-            // Quilt: stretch goal — wires similarly to Fabric (different key,
-            // same JSON shape) but isn't validated yet.
+            // Quilt: same inline-JSON shape as Fabric (target → interfaces,
+            // slashed names) but parented under quilt_loader.injected_interfaces
+            // instead of custom["loom:injected_interfaces"].
+            case "quilt" -> new QuiltSourceManifestUpdater();
             default -> null;
         };
     }

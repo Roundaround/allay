@@ -85,7 +85,15 @@ public final class VersionDefaults {
         //   fabric:     fabric-loader 0.18.5 (current stable; matches invisible-frames@HEAD)
         //   neoforge:   26.1.2.41-beta (current beta channel; matches examplemod@HEAD)
         //   forge:      62.0.9 (forge component of the 26.1-62.0.9 maven coord; matches examplemod@HEAD)
-        //   quilt:      not yet validated — AL-028 will provide once a real Quilt consumer is wired
+        //   quilt:      null — AL-028 wired the per-loader patcher / updater +
+        //               examples/sample-consumer-quilt fixture, but QuiltMC has
+        //               not published a Quilt-loader release for MC 26.1 at the
+        //               time of writing. Leaving the curated default null lets
+        //               `loader_version=latest` fail with the actionable "set
+        //               loader_version explicitly" message rather than guessing
+        //               an unverified coord. The fixture pins loader_version
+        //               directly in its gradle.properties so it doesn't depend
+        //               on this curated default.
         //   fabricApi:  0.148.0+26.1.2 (matches the current fabric-loader stable)
         //   modMenu:    18.0.0-alpha.8 (latest published com.terraformersmc:modmenu;
         //               tracks the MC 26.1 era — bump to a stable when one ships)

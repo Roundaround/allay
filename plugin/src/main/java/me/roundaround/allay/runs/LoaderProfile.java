@@ -36,10 +36,9 @@ package me.roundaround.allay.runs;
  *
  * <p>All four loaders are first-class for the manifest-patching, source-
  * manifest-updating, library-bundling, and mod-hosting-publishing paths.
- * Quilt is the one stretch loader: its launcher classes mirror Fabric's
- * (Quilt forked Fabric loader) but a real Quilt-only consumer hasn't
- * been wired through the suite yet — the values below are documented
- * defaults.
+ * Quilt's launcher classes mirror Fabric's (Quilt forked Fabric loader);
+ * AL-028 wired the per-loader patcher / updater and validated the
+ * end-to-end DSL surface against {@code examples/sample-consumer-quilt}.
  */
 public enum LoaderProfile {
 
@@ -127,11 +126,12 @@ public enum LoaderProfile {
             /* launcherClassifier */ "universal"),
 
     /**
-     * Stretch goal — see SPEC §11. Quilt forked Fabric's loader, so the
-     * launcher shape is identical. {@code quilt.mod.json} and the
-     * {@code quilt_loader.injected_interfaces} key match Quilt's
-     * documented schema; a real Quilt-only consumer would surface any
-     * remaining gaps.
+     * Quilt — first-class loader. Launcher shape is identical to Fabric
+     * (Quilt forked Fabric's loader); {@code quilt.mod.json} and the
+     * {@code quilt_loader.injected_interfaces} key are wired through
+     * {@link me.roundaround.allay.resources.QuiltManifestPatcher} +
+     * {@link me.roundaround.allay.injections.QuiltSourceManifestUpdater}.
+     * Validated end-to-end via {@code examples/sample-consumer-quilt}.
      */
     QUILT(
             "quilt",

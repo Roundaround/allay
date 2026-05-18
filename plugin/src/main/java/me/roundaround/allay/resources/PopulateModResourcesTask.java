@@ -34,10 +34,11 @@ import java.util.stream.Stream;
  *
  * <p>Lang merging and mixin config generation are loader-agnostic and
  * always run (when there's input to process). Manifest patching dispatches
- * on {@link #getLoaderId()}: {@code fabric} → {@link FabricManifestPatcher};
- * other loaders log a one-time warning and skip the manifest step (until
- * NeoForge/Forge/Quilt patchers land — for now the consumer must ship a
- * complete manifest of their own under {@code src/main/resources/{path}}).
+ * on {@link #getLoaderId()}: {@code fabric} → {@link FabricManifestPatcher},
+ * {@code neoforge} / {@code forge} → {@link TomlManifestPatcher},
+ * {@code quilt} → {@link QuiltManifestPatcher}. An unknown loader id logs
+ * a warning and skips the manifest step (the consumer's own manifest under
+ * {@code src/main/resources/{path}} is then the only source).
  */
 public abstract class PopulateModResourcesTask extends DefaultTask {
 
@@ -512,16 +513,16 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     }
 
     /**
-     * Construct the patcher per active loader. Fabric, NeoForge, and
-     * Forge are wired; Quilt's patcher is the remaining stretch
-     * implementation.
+     * Construct the patcher per active loader. All four supported loaders
+     * are wired; an unknown {@code loaderId} returns {@code null} and the
+     * task short-circuits with a clear warning.
      */
     private static ManifestPatcher patcherFor(String loaderId) {
         return switch (loaderId) {
             case "fabric" -> new FabricManifestPatcher();
             case "neoforge" -> new TomlManifestPatcher("neoforge");
             case "forge" -> new TomlManifestPatcher("forge");
-            // case "quilt" -> new QuiltManifestPatcher();   // stretch
+            case "quilt" -> new QuiltManifestPatcher();
             default -> null;
         };
     }
