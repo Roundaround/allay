@@ -16,6 +16,7 @@ import me.roundaround.allay.config.ModHostingPublishingConfigurator;
 import me.roundaround.allay.config.PublishingConfigurator;
 import me.roundaround.allay.config.ResourcesConfigurator;
 import me.roundaround.allay.config.RunConfigConfigurator;
+import me.roundaround.allay.config.SourcesConfigurator;
 import me.roundaround.allay.config.StandardTasksConfigurator;
 import me.roundaround.allay.config.VersionsConfigurator;
 import me.roundaround.allay.runs.LoaderProfile;
@@ -127,6 +128,14 @@ public class AllayPlugin implements Plugin<Project> {
                 new ResourcesConfigurator(properties, activeLoader),
                 new DevWorldConfigurator(),
                 new InterfaceInjectionsConfigurator(activeLoader),
+                // AL-011 source-generation. Hoists `genGameSources` onto
+                // the root project (shared with the other game-artifact
+                // fetchers, same per-Gradle-user-home cache). Runs after
+                // the other game-artifact-dependent configurators for
+                // ordering consistency, but the only hard prerequisite
+                // is GameArtifactConfigurator (its fetchGameJars +
+                // resolveGameLibraries inputs).
+                new SourcesConfigurator(properties),
                 // PublishingConfigurator runs LAST among the maven-publish wirings
                 // so it sees the final state of jar/sourcesJar/shadowJar task wiring
                 // when it wires the publication's primary artifact in afterEvaluate.

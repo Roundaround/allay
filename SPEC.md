@@ -1930,6 +1930,52 @@ for that. The plugin's surface is purely "read the consumer's
 translate to the active loader's native, declare in the manifest, exclude
 library originals from Shadow output."
 
+### 5.18. Game-source decompilation
+
+Allay generates Vineflower-decompiled Minecraft sources for IDE
+attachment via `genGameSources` (AL-011). The output is the raw
+decompiled JAR; project-local patching (interface injections + class
+tweakers applied) is planned for AL-012 on top of this base.
+
+#### 5.18.1. `genGameSources` — shared global cache (AL-011)
+
+Decompiles the Mojang client JAR via Vineflower as a forked JVM and
+writes the resulting sources JAR to Allay's per-Gradle-user-home cache:
+
+```
+{gameCache}/sources/{minecraftVersion}/client.jar
+```
+
+Hoisted onto the root project the same way `fetchGameJars` and friends
+are (§5.15). Every Allay-using project on the machine — and every loader
+subproject in a multi-loader build — shares one decompile pass, since
+the output is keyed only by Minecraft version and the inputs (game JAR,
+Mojang library JARs) are likewise machine-shared.
+
+Vineflower runs against a dedicated `vineflower` configuration on the
+root project, with a `mavenCentral()` repository scoped via a content
+filter to the `org.vineflower` group. The dep stays off the plugin's
+own implementation classpath; the configuration is materialized only
+when `genGameSources` runs.
+
+Bytecode-inclusive output (Vineflower's `-iib=1`) matches what Loom's
+`genSources` produces — IDE features that present synthetic / bridge
+methods work without round-tripping the original bytecode.
+
+The shared cache is also the canonical location external tooling
+(Claude Code, manual `grep`, etc.) should consult when it needs to
+inspect Mojang source context for research.
+
+#### 5.18.2. What this is NOT
+
+- **Not a remap step.** Minecraft 26.1+ ships with non-obfuscated names
+  (SPEC §1.2); the sources reference real Mojang names verbatim. There
+  is no mapping translation between input and output.
+- **Not bytecode patching.** AL-015's eventual `patchGameJarForInjection`
+  is the path that fixes the compile-time cast wart for interface
+  injection. `genGameSources` operates on the raw client JAR ONLY and
+  never touches the compile classpath.
+
 ---
 
 ## 6. Custom Tasks
@@ -1939,10 +1985,12 @@ registered when the corresponding feature flag is off; otherwise they exist but 
 no-op.
 
 > **Note on remap tasks.** Because the plugin targets Minecraft 26.1+, there is **no**
-> `remapJar`, `remapSourcesJar`, `genSourcesWithVineflower`, or any equivalent name-
-> translation task in the registered task set. Do not depend on or wire to these
-> tasks; they do not exist. The standard `jar` (or `shadowJar`, when bundling the
-> library) is the canonical published binary.
+> `remapJar`, `remapSourcesJar`, or any equivalent name-translation task in the
+> registered task set. Do not depend on or wire to these tasks; they do not exist.
+> The standard `jar` (or `shadowJar`, when bundling the library) is the canonical
+> published binary. There IS a Vineflower-backed decompile task — `genGameSources`
+> (§5.18) — but its job is sources-for-IDE only; it never participates in
+> compilation, mapping, or publishing.
 
 | Name | Group | Type | Description |
 |---|---|---|---|
@@ -1962,6 +2010,7 @@ no-op.
 | `runServerNoMod` | Allay | JavaExec | Server-side sibling of `runClientNoMod`. |
 | `processAnnotations` | Allay | DefaultTask | Scans compiled classes (project + targeted game classes + bundled library JARs) for plugin and loader annotations, writes structured findings to `build/allay/annotations/out.txt`. Depends on `compileJava`. Skipped if all annotation features disabled. |
 | `updateInterfaceInjections` | Allay | DefaultTask | Scans source files for `@InjectedInterface`/`@Mixin` and writes `loom:injected_interfaces` into the source `fabric.mod.json`. Invalidates the patched-game-JAR cache afterwards. Skipped if injected-interface feature disabled. |
+| `genGameSources` | Allay | DefaultTask | Decompiles the Mojang client JAR via Vineflower to `{gameCache}/sources/{version}/client.jar` (AL-011). Hoisted onto the root project; output is shared across every Allay-using project on the machine. Depends on `fetchGameJars` + `resolveGameLibraries`. |
 | `populateModResources` | Allay | DefaultTask | Reads `processAnnotations` output, merges lang files, regenerates the mod manifest and per-package mixin configs, writes everything under `build/allay/resources/`. Disabled in library mode. Depends on `processAnnotations` when annotations are enabled. |
 | `prepareDevWorld` | Allay | DefaultTask | Initializes `options.txt` and `eula.txt` in the dev working directory. |
 | `cleanGameArtifacts` | Allay | Delete | Deletes Allay's per-Gradle-user-home game cache (manifests, version metadata, game JARs, libraries, asset objects, natives). |

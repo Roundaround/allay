@@ -22,6 +22,8 @@ import java.nio.file.Path;
  *     indexes/{indexId}.json
  *     objects/{2-char-prefix}/{full-hash}
  *   natives/{version}/{platform}/
+ *   sources/{id}/
+ *     client.jar                       (raw Vineflower decompile, AL-011)
  * </pre>
  */
 public final class GameCachePaths {
@@ -89,5 +91,25 @@ public final class GameCachePaths {
 
     public Path nativesListFile(String version) {
         return root.resolve("versions").resolve(version).resolve("natives.txt");
+    }
+
+    /**
+     * AL-011: the raw decompiled client sources JAR for the given MC
+     * version. One file per version, shared across every Allay-using
+     * project on this machine (and by external tooling that wants to
+     * inspect game internals).
+     */
+    public Path gameSourcesJar(String version) {
+        return root.resolve("sources").resolve(version).resolve("client.jar");
+    }
+
+    /**
+     * Parent directory for {@link #gameSourcesJar}. Vineflower's
+     * {@code ConsoleDecompiler} writes to a destination DIRECTORY and
+     * names the output JAR after the input — the task points Vineflower
+     * at this dir and the resulting file lands at {@link #gameSourcesJar}.
+     */
+    public Path gameSourcesDir(String version) {
+        return root.resolve("sources").resolve(version);
     }
 }
