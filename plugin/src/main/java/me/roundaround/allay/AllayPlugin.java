@@ -110,16 +110,25 @@ public class AllayPlugin implements Plugin<Project> {
             // across loaders AND whose deps don't pin a loader axis
             // (`common`, `observables`, `network`, `config`).
             //
-            // Skip every per-loader configurator — manifest emission, mixin
-            // pipeline, interface injection, run-config registration,
-            // patched game JAR, mod-hosting publish all assume a loader axis
-            // that this mode doesn't have. Apply the loader-agnostic subset
-            // only: java-library + maven-publish (CorePluginsConfigurator),
-            // Mojang JAR resolution onto compileOnly (GameArtifactConfigurator,
-            // explicitly loader-agnostic per its plugin-apply comment),
-            // annotation processing (AnnotationsConfigurator — picks up any
-            // @InjectedInterface in the source), Maven publication wiring
-            // (PublishingConfigurator), and the jar manifest / test fixups
+            // Skip the per-loader-only configurators — manifest emission,
+            // mixin pipeline, interface-injection writer, runConfig
+            // registration, mod-hosting publish, library bundling (consumer
+            // concept, not a library one), constants gen, dev world, cleanup.
+            // Keep the loader-agnostic subset: java-library + maven-publish
+            // (CorePluginsConfigurator), the loader-agnostic half of
+            // CompilationConfigurator (JetBrains annotations + plugin API on
+            // compileOnly, Java release config, Mojang libraries + Maven
+            // Central + optional Maven Local repos — passing
+            // null for activeLoader makes the loader-axis-specific bits in
+            // CompilationConfigurator skip themselves via the
+            // activeLoader != null guards added for TR-003), Mojang library
+            // JAR resolution (GameArtifactConfigurator — explicitly loader-
+            // agnostic per its plugin-apply comment), patched game JAR onto
+            // compileOnly (PatchGameJarConfigurator — loader-agnostic; for
+            // loader-neutral libraries with no @InjectedInterface sources the
+            // patch step is a no-op byte-copy), annotation processing
+            // (AnnotationsConfigurator), Maven publication wiring
+            // (PublishingConfigurator), jar manifest / test fixups
             // (StandardTasksConfigurator).
             //
             // configureForLibrary() / configureForLoaderNeutralLibrary() are
@@ -132,11 +141,13 @@ public class AllayPlugin implements Plugin<Project> {
                     "Allay loader-neutral library mode for this project "
                             + "(loader_neutral=true). Publishes a single loader-neutral JAR; "
                             + "skipping every per-loader configurator (manifest emission, "
-                            + "mixin pipeline, runConfig, patched game JAR, mod-hosting).");
+                            + "mixin pipeline, runConfig, mod-hosting).");
             List<Configurator> neutralConfigurators = List.of(
                     new CorePluginsConfigurator(properties),
+                    new CompilationConfigurator(properties, null),
                     new GameArtifactConfigurator(properties),
                     new AnnotationsConfigurator(properties),
+                    new PatchGameJarConfigurator(properties),
                     new PublishingConfigurator(properties),
                     new StandardTasksConfigurator(properties));
             for (Configurator configurator : neutralConfigurators) {

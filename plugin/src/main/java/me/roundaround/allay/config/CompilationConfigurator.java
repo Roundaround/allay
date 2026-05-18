@@ -34,6 +34,15 @@ import java.util.List;
 public final class CompilationConfigurator implements Configurator {
 
     private final AllayProperties properties;
+    /**
+     * Active loader for this subproject — non-null for per-loader projects,
+     * {@code null} for TR-003 loader-neutral library subprojects (which have
+     * no loader axis). Every loader-axis-dependent code path in this
+     * configurator guards on {@code activeLoader != null}: the loader's
+     * official Maven repo, the ModMenu repo gate, the launcher dependency,
+     * the per-loader installer / userdev libraries, and the per-loader
+     * conditional add-on dependencies all skip when null.
+     */
     private final LoaderProfile activeLoader;
 
     public CompilationConfigurator(AllayProperties properties, LoaderProfile activeLoader) {
@@ -105,11 +114,15 @@ public final class CompilationConfigurator implements Configurator {
 
         // The active loader's official Maven (FabricMC for fabric, NeoForged for neoforge,
         // MinecraftForge for forge, QuiltMC for quilt) — required to resolve the launcher
-        // dep (SPEC §5.2 + §5.3).
-        repositories.maven(repo -> {
-            repo.setName(activeLoader.repoName());
-            repo.setUrl(activeLoader.repoUrl());
-        });
+        // dep (SPEC §5.2 + §5.3). Skipped in TR-003 loader-neutral library mode (no axis
+        // to pick a loader Maven from; the loader-neutral subproject doesn't pull the
+        // launcher dep either).
+        if (activeLoader != null) {
+            repositories.maven(repo -> {
+                repo.setName(activeLoader.repoName());
+                repo.setUrl(activeLoader.repoUrl());
+            });
+        }
 
         // Mojang's library Maven — required for com.mojang:* artifacts that
         // aren't on Central (logging, authlib, datafixerupper, brigadier, …).
@@ -126,7 +139,8 @@ public final class CompilationConfigurator implements Configurator {
         });
 
         // ModMenu only exists on the Fabric-compatible side of the ecosystem.
-        if (properties.modMenuVersion.isPresent() && activeLoader.fabricCompatibleAddons()) {
+        // Loader-neutral subprojects don't pull ModMenu either.
+        if (activeLoader != null && properties.modMenuVersion.isPresent() && activeLoader.fabricCompatibleAddons()) {
             repositories.maven(repo -> {
                 repo.setName(Constants.Repositories.MOD_MENU_NAME);
                 repo.setUrl(Constants.Repositories.MOD_MENU_URL);
@@ -191,6 +205,18 @@ public final class CompilationConfigurator implements Configurator {
     }
 
     private void addConditionalDependencies(Project project, AllayExtension extension) {
+        // TR-003 loader-neutral library mode: no loader axis, no launcher dep,
+        // no per-loader installer / userdev libraries, no per-loader add-ons.
+        // The whole conditional-deps block is loader-axis-dependent — skip
+        // wholesale when activeLoader is null. JetBrains annotations + plugin
+        // API are added unconditionally in addBaseDependencies() (no
+        // loader-axis guard there); those are what loader-neutral subprojects
+        // need plus whatever the GameArtifactConfigurator / PatchGameJar
+        // configurators contribute via the `minecraft` configuration.
+        if (activeLoader == null) {
+            return;
+        }
+
         DependencyHandler dependencies = project.getDependencies();
 
         // The active loader's launcher artifact is always added — it's the entry point
