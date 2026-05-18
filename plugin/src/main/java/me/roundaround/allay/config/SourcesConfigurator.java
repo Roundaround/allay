@@ -156,8 +156,16 @@ public final class SourcesConfigurator implements Configurator {
      */
     private void registerPatchedSourcesTask(
             Project project, TaskProvider<GenGameSourcesTask> genGameSources, String version) {
-        File patchedDir = new File(project.getProjectDir(), ".gradle/allay/sources/" + version);
-        File patchedJar = new File(patchedDir, "client-patched-sources.jar");
+        // SPEC §5.18.2 — naming follows Loom's `<jarbase>-sources.jar`
+        // convention. The compile-classpath JAR is `client.jar`, so the
+        // sources sibling is `client-sources.jar`. The directory is a
+        // per-project shadow of the shared game cache (per-project
+        // because the patches reflect THIS project's @InjectedInterface
+        // + .classtweaker), pre-positioned so AL-015's eventual patched
+        // bytecode JAR can land here alongside as `client.jar` and the
+        // sibling convention becomes a true single-directory pair.
+        File patchedDir = new File(project.getProjectDir(), ".gradle/allay/game/versions/" + version);
+        File patchedJar = new File(patchedDir, "client-sources.jar");
 
         JavaPluginExtension javaExt = project.getExtensions().getByType(JavaPluginExtension.class);
         SourceSet main = javaExt.getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME);

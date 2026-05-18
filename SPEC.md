@@ -1979,12 +1979,44 @@ entries whose class FQN matches any of:
 Output:
 
 ```
-{projectDir}/.gradle/allay/sources/{minecraftVersion}/client-patched-sources.jar
+{projectDir}/.gradle/allay/game/versions/{minecraftVersion}/client-sources.jar
 ```
 
 Per-project — every consumer's `@InjectedInterface` / `.classtweaker`
 set is different, and a multi-loader build genuinely needs one patched
 output per loader subproject.
+
+**File-naming convention.** The output filename mirrors Fabric Loom's
+`<jarbase>-sources.jar` convention. Loom places the decompiled sources
+JAR beside the mapped Minecraft JAR in its per-project cache, named so
+IntelliJ's stock "Choose Sources..." file dialog defaults to it; the
+user clicks once and IntelliJ caches the attachment for subsequent
+sessions. Allay adopts the same convention so consumers don't have to
+learn anything new — and so the same "click once" UX works across
+every IDE that honors the JetBrains/Eclipse `<jar>-sources.jar`
+sibling pattern.
+
+**Per-project game-cache shadow.** The output lives under
+`.gradle/allay/game/versions/{version}/` (a per-project shadow of
+the shared `{gameCache}/versions/{version}/` directory), not under
+a side-bucket like `.gradle/allay/sources/`. This pre-positions the
+naming so AL-015's eventual patched bytecode JAR can land alongside
+as `client.jar` and the `(client.jar, client-sources.jar)` pair
+exists in a single directory — Loom's strict sibling layout. Until
+AL-015 lands, the directory holds only the sources JAR; the compile-
+classpath bytecode JAR continues to come from the shared
+`{gameCache}/versions/{version}/client.jar`.
+
+**Why not an IDE-specific wiring.** Loom deliberately ships zero
+`idea {}` / `eclipse {}` source-attachment code and zero coupling to
+the Minecraft Development IntelliJ plugin (which provides Mixin
+syntax support, run-config helpers, and color refs, but does not
+manage classpath source attachments). The convention IS the
+mechanism, and Allay mirrors that decision — every IDE that imports
+Gradle projects already knows the `-sources.jar` sibling convention
+through stock JetBrains/Eclipse/JDT behavior. Adding Allay-specific
+IDE wiring would buy duplicated functionality at the cost of a
+maintenance surface that breaks with each new IDE version.
 
 The patcher (`JavaSourcePatcher`) is regex-driven, same trade-off
 `SourceFileScanner` takes: surgical line-level rewrites on Vineflower's
@@ -2004,7 +2036,7 @@ Each operation is idempotent — patching twice produces the same output.
 Non-Java entries in the source JAR pass through bit-identically.
 
 A small text report at
-`{projectDir}/.gradle/allay/sources/{minecraftVersion}/report/patched-sources.txt`
+`{projectDir}/.gradle/allay/game/versions/{minecraftVersion}/report/patched-sources.txt`
 records the (target → interfaces) edges and Class Tweaker entries the
 patcher applied, so the consumer can diff it against the source
 manifest.
@@ -2060,7 +2092,7 @@ no-op.
 | `processAnnotations` | Allay | DefaultTask | Scans compiled classes (project + targeted game classes + bundled library JARs) for plugin and loader annotations, writes structured findings to `build/allay/annotations/out.txt`. Depends on `compileJava`. Skipped if all annotation features disabled. |
 | `updateInterfaceInjections` | Allay | DefaultTask | Scans source files for `@InjectedInterface`/`@Mixin` and writes `loom:injected_interfaces` into the source `fabric.mod.json`. Invalidates the patched-game-JAR cache afterwards. Skipped if injected-interface feature disabled. |
 | `genGameSources` | Allay | DefaultTask | Decompiles the Mojang client JAR via Vineflower to `{gameCache}/sources/{version}/client.jar` (AL-011). Hoisted onto the root project; output is shared across every Allay-using project on the machine. Depends on `fetchGameJars` + `resolveGameLibraries`. |
-| `genPatchedGameSources` | Allay | DefaultTask | Takes the raw sources from `genGameSources` and rewrites the entries that match this project's `@InjectedInterface` declarations and `.classtweaker` directives, producing `{projectDir}/.gradle/allay/sources/{version}/client-patched-sources.jar` (AL-012). Per-project — the patch plan derives from this project's own source tree. |
+| `genPatchedGameSources` | Allay | DefaultTask | Takes the raw sources from `genGameSources` and rewrites the entries that match this project's `@InjectedInterface` declarations and `.classtweaker` directives, producing `{projectDir}/.gradle/allay/game/versions/{version}/client-sources.jar` (AL-012). Filename mirrors Loom's `<jarbase>-sources.jar` convention; the directory pre-positions AL-015's eventual patched bytecode JAR (`client.jar`) as a single-directory sibling. Per-project — the patch plan derives from this project's own source tree. |
 | `populateModResources` | Allay | DefaultTask | Reads `processAnnotations` output, merges lang files, regenerates the mod manifest and per-package mixin configs, writes everything under `build/allay/resources/`. Disabled in library mode. Depends on `processAnnotations` when annotations are enabled. |
 | `prepareDevWorld` | Allay | DefaultTask | Initializes `options.txt` and `eula.txt` in the dev working directory. |
 | `cleanGameArtifacts` | Allay | Delete | Deletes Allay's per-Gradle-user-home game cache (manifests, version metadata, game JARs, libraries, asset objects, natives). |

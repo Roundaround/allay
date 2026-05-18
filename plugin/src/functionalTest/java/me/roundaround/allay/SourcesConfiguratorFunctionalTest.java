@@ -120,7 +120,13 @@ class SourcesConfiguratorFunctionalTest {
     }
 
     @Test
-    void patchedSourcesOutputLandsInPerProjectAllayCache() throws IOException {
+    void patchedSourcesOutputFollowsLoomConvention() throws IOException {
+        // SPEC §5.18.2 — output filename mirrors Loom's
+        // `<jarbase>-sources.jar` convention so IntelliJ's
+        // "Choose Sources..." dialog defaults to it. Output lives in
+        // the per-project game-cache shadow so AL-015's eventual
+        // patched bytecode JAR (`client.jar`) can land alongside as a
+        // true single-directory sibling.
         writeBuild("""
                 tasks.register("printPatchedOutput") {
                     val provider = tasks.named("genPatchedGameSources",
@@ -134,9 +140,10 @@ class SourcesConfiguratorFunctionalTest {
         BuildResult result = run("printPatchedOutput");
         String out = result.getOutput();
         assertTrue(out.contains(".gradle" + File.separator + "allay" + File.separator
-                        + "sources" + File.separator + "26.1" + File.separator
-                        + "client-patched-sources.jar"),
-                "patched output under per-project .gradle/allay/sources/{version}/: " + out);
+                        + "game" + File.separator + "versions" + File.separator + "26.1"
+                        + File.separator + "client-sources.jar"),
+                "patched output under per-project .gradle/allay/game/versions/{version}/"
+                        + " with Loom's -sources.jar suffix: " + out);
     }
 
     @Test
