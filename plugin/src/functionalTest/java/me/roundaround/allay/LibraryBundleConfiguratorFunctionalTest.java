@@ -16,13 +16,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Verifies SPEC §5.4 step 1 — library bundle resolution.
  *
- * <p>The {@code {libId}Bundle} configuration must be created at plugin-
- * apply time when the consumer sets the {@code library_id} property
- * (SPEC §3.2), so the consumer's {@code dependencies { fooBundle(...) }}
- * block in the build script body has a configuration to resolve against.
- * The legacy {@code modules}/{@code moduleDependencies} DSL fields still
- * populate the configuration in afterEvaluate (transitional path; will
- * be removed in A5).
+ * <p>AL-002: the bundle configuration is a fixed literal {@code libBundle}
+ * (was {@code {libId}Bundle}). Activation is driven entirely by project
+ * properties — {@code library_id} (identity), {@code library_version}
+ * (BOM coord), and optional {@code library_per_loader} (substitution
+ * rule). The retired {@code library { … }} DSL block has no replacement
+ * at the DSL level; both knobs sit in {@code gradle.properties}
+ * alongside {@code library_id} for the same "must exist before the
+ * build script's {@code dependencies { … }} block evaluates" reason.
  */
 class LibraryBundleConfiguratorFunctionalTest {
     @TempDir
@@ -32,7 +33,7 @@ class LibraryBundleConfiguratorFunctionalTest {
     void noBundleConfigWhenLibraryIdNotSet() throws IOException {
         writeBuild("""
                 tasks.register("printBundle") {
-                    val byName = configurations.findByName("samplelibBundle")
+                    val byName = configurations.findByName("libBundle")
                     doLast { println("BUNDLE: " + (byName?.name ?: "<missing>")) }
                 }
                 """);
@@ -46,13 +47,14 @@ class LibraryBundleConfiguratorFunctionalTest {
     @Test
     void bundleConfigEagerlyCreatedWhenLibraryIdSet() throws IOException {
         // Eager creation gates on the library_id property — the
-        // {libId}Bundle configuration must exist at plugin-apply (before
-        // afterEvaluate) so the consumer's dependencies { fooBundle(...) }
-        // block resolves against an existing configuration.
+        // literal `libBundle` configuration must exist at plugin-apply
+        // (before afterEvaluate) so the consumer's
+        // `dependencies { "libBundle"(...) }` block resolves against an
+        // existing configuration.
         writeBuild("""
                 tasks.register("printBundle") {
-                    val byName = configurations.findByName("samplelibBundle")
-                    val sources = configurations.findByName("samplelibBundleSources")
+                    val byName = configurations.findByName("libBundle")
+                    val sources = configurations.findByName("libBundleSources")
                     doLast {
                         println("BUNDLE: " + (byName?.name ?: "<missing>"))
                         println("SOURCES: " + (sources?.name ?: "<missing>"))
@@ -62,21 +64,21 @@ class LibraryBundleConfiguratorFunctionalTest {
         writeGradleProperties("library_id=me.roundaround:samplelib\n");
 
         String out = run("printBundle").getOutput();
-        assertTrue(out.contains("BUNDLE: samplelibBundle"),
-                "{libId}Bundle eagerly created when library_id is set: " + out);
-        assertTrue(out.contains("SOURCES: samplelibBundleSources"),
+        assertTrue(out.contains("BUNDLE: libBundle"),
+                "libBundle eagerly created when library_id is set: " + out);
+        assertTrue(out.contains("SOURCES: libBundleSources"),
                 "Sources sibling also created eagerly: " + out);
     }
 
     @Test
-    void bundleConfigEvenWhenLibraryDslIsEmpty() throws IOException {
+    void bundleConfigEvenWhenLibraryVersionIsUnset() throws IOException {
         // The configuration exists as soon as library_id is set, even if
-        // library.version / library.modules are unset — those control
-        // whether the legacy population path activates, not whether the
-        // configuration exists.
+        // library_version is unset — library_version controls whether the
+        // BOM platform dep and per-loader substitution activate, not
+        // whether the configuration exists.
         writeBuild("""
                 tasks.register("printBundle") {
-                    val bundle = configurations.findByName("samplelibBundle")!!
+                    val bundle = configurations.findByName("libBundle")!!
                     doLast {
                         println("BUNDLE_PRESENT: " + (bundle != null))
                         println("BUNDLE_DEPS: " + bundle.dependencies.size)
@@ -88,7 +90,7 @@ class LibraryBundleConfiguratorFunctionalTest {
         String out = run("printBundle").getOutput();
         assertTrue(out.contains("BUNDLE_PRESENT: true"));
         assertTrue(out.contains("BUNDLE_DEPS: 0"),
-                "Configuration starts empty — no deps until consumer adds them or legacy path populates: " + out);
+                "Configuration starts empty — no deps until consumer adds them: " + out);
     }
 
     @Test
@@ -100,12 +102,9 @@ class LibraryBundleConfiguratorFunctionalTest {
         writeBuild("""
                 allay {
                     configureForLibrary()
-                    library {
-                        version.set("1.0.0")
-                    }
                 }
                 tasks.register("printBundle") {
-                    val byName = configurations.findByName("samplelibBundle")
+                    val byName = configurations.findByName("libBundle")
                     val deps = byName?.dependencies?.size ?: -1
                     doLast {
                         println("BUNDLE_PRESENT: " + (byName != null))
@@ -113,7 +112,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:samplelib\n");
+        writeGradleProperties("library_id=me.roundaround:samplelib\nlibrary_version=1.0.0\n");
 
         String out = run("printBundle").getOutput();
         assertTrue(out.contains("BUNDLE_PRESENT: true"),
@@ -125,16 +124,11 @@ class LibraryBundleConfiguratorFunctionalTest {
     @Test
     void bomPlatformDepAppearsOnBundleConfigWhenLibraryActive() throws IOException {
         // Allay should add me.roundaround:trove-bom:{V}+{MC} as a platform()
-        // dep on troveBundle so consumer-declared per-module deps stay
-        // version-less. Post-A5, isActive just needs library_id + version.
+        // dep on libBundle so consumer-declared per-module deps stay
+        // version-less. Activation is library_id + library_version both set.
         writeBuild("""
-                allay {
-                    library {
-                        version.set("5.0.0")
-                    }
-                }
                 tasks.register("printPlatformDeps") {
-                    val bundle = configurations.findByName("troveBundle")!!
+                    val bundle = configurations.findByName("libBundle")!!
                     val platforms = bundle.dependencies
                             .filter { it is org.gradle.api.artifacts.MinimalExternalModuleDependency
                                     || (it.name?.endsWith("-bom") ?: false) }
@@ -142,7 +136,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     doLast { platforms.forEach { println("PLATFORM_DEP: " + it) } }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:trove\n");
+        writeGradleProperties("library_id=me.roundaround:trove\nlibrary_version=5.0.0\n");
 
         String out = run("printPlatformDeps").getOutput();
         assertTrue(out.contains("PLATFORM_DEP: me.roundaround:trove-bom:5.0.0+26.1"),
@@ -151,13 +145,13 @@ class LibraryBundleConfiguratorFunctionalTest {
 
     @Test
     void noBomPlatformDepWhenVersionUnset() throws IOException {
-        // Without a version, isActive returns false → no BOM dep, no
-        // perLoader substitution, generateBundleInfo / shadowJar stay
-        // disabled. The {libId}Bundle config still exists from the
-        // library_id property; it just has no platform dep.
+        // Without library_version, hasLibraryBundle() returns false → no
+        // BOM dep, no perLoader substitution, generateBundleInfo /
+        // shadowJar stay disabled. The libBundle config still exists from
+        // the library_id property; it just has no platform dep.
         writeBuild("""
                 tasks.register("printPlatformDeps") {
-                    val bundle = configurations.findByName("troveBundle")!!
+                    val bundle = configurations.findByName("libBundle")!!
                     val deps = bundle.dependencies.map { "${it.group}:${it.name}:${it.version}" }
                     doLast { deps.forEach { println("DEP: " + it) } }
                 }
@@ -166,17 +160,17 @@ class LibraryBundleConfiguratorFunctionalTest {
 
         String out = run("printPlatformDeps").getOutput();
         assertFalse(out.contains("trove-bom"),
-                "No BOM dep when library.version is unset: " + out);
+                "No BOM dep when library_version is unset: " + out);
     }
 
     @Test
     void perLoaderSubstitutionRewritesUnPrefixedConsumerDepToActiveLoaderForm() throws IOException {
         // Set up a fixture maven repo containing ONLY the loader-prefixed
-        // artifact (trove-fabric-core). The legacy modules.set(...) path
-        // pre-prefixes its coord, so it resolves fine. The interesting
-        // dep is the unprefixed consumer-declared one below — without
-        // Allay's perLoader substitution rule, `me.roundaround:trove-core`
-        // wouldn't resolve (the fixture repo has no such artifact).
+        // artifact (trove-fabric-core). The consumer-declared coord
+        // `me.roundaround:trove-core:5.0.0+26.1` wouldn't resolve against
+        // the fixture repo as-is — Allay's perLoader substitution rule
+        // rewrites it to `me.roundaround:trove-fabric-core` at resolution
+        // time, which the fixture repo serves.
         File libDir = new File(projectDir,
                 "fixture-repo/me/roundaround/trove-fabric-core/5.0.0+26.1");
         libDir.mkdirs();
@@ -189,7 +183,7 @@ class LibraryBundleConfiguratorFunctionalTest {
         write(new File(libDir, "trove-fabric-core-5.0.0+26.1.pom"),
                 stubPom("trove-fabric-core", "5.0.0+26.1", "jar"));
 
-        // BOM stub — A2's platform() dep resolves against this.
+        // BOM stub — the platform() dep Allay adds resolves against this.
         File bomDir = new File(projectDir,
                 "fixture-repo/me/roundaround/trove-bom/5.0.0+26.1");
         bomDir.mkdirs();
@@ -198,12 +192,10 @@ class LibraryBundleConfiguratorFunctionalTest {
 
         write(new File(projectDir, "settings.gradle.kts"),
                 "rootProject.name = \"allay-perloader-substitution-test\"\n");
-        // Build script: opt into library bundling via the legacy path
-        // (modules=core + perLoader=true → legacy adds trove-fabric-core
-        // pre-prefixed). Then ALSO add a consumer-declared troveBundle
-        // dep using the unprefixed form. The substitution rule rewrites
-        // it to trove-fabric-core at resolution time — both deps collide
-        // on the same artifact and the fixture repo serves it.
+        // Build script: only carry the consumer-declared libBundle dep
+        // using the unprefixed form. The substitution rule rewrites it to
+        // trove-fabric-core at resolution time — the fixture repo serves
+        // exactly that.
         write(new File(projectDir, "build.gradle.kts"), """
                 plugins {
                     id("me.roundaround.allay")
@@ -216,22 +208,15 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
 
-                allay {
-                    library {
-                        version.set("5.0.0")
-                        perLoader.set(true)
-                    }
-                }
-
                 dependencies {
                     // Loader-portable form. Allay's perLoader substitution
                     // rule rewrites this to me.roundaround:trove-fabric-core
                     // at resolution time.
-                    "troveBundle"("me.roundaround:trove-core:5.0.0+26.1")
+                    "libBundle"("me.roundaround:trove-core:5.0.0+26.1")
                 }
 
                 tasks.register("printResolvedFiles") {
-                    val bundle = configurations.named("troveBundle").get()
+                    val bundle = configurations.named("libBundle").get()
                     doLast {
                         bundle.files.forEach { println("RESOLVED: " + it.name) }
                     }
@@ -244,6 +229,8 @@ class LibraryBundleConfiguratorFunctionalTest {
                 minecraft_version=26.1
                 loader_version=0.16.0
                 library_id=me.roundaround:trove
+                library_version=5.0.0
+                library_per_loader=true
                 """);
 
         String out = run("printResolvedFiles").getOutput();
@@ -255,22 +242,12 @@ class LibraryBundleConfiguratorFunctionalTest {
 
     @Test
     void bundleExtendsCompileAndRuntimeAndTestClasspaths() throws IOException {
-        // A8 step 1: {libId}Bundle must feed compileClasspath + runtimeClasspath
-        // + their test siblings so consumer source that references library
-        // types compiles. Pre-A8, the bundle was a Shadow-only resolution sink;
-        // examplemod's common source set referencing me.roundaround.trove.*
-        // failed compileJava on all three loaders even though the bundle
-        // resolved correctly. The introspection check below is the unit-level
-        // regression marker; the load-bearing end-to-end (a real consumer
-        // build with library-typed source compiling cleanly) is M5.
+        // libBundle must feed compileClasspath + runtimeClasspath + their
+        // test siblings so consumer source that references library types
+        // compiles.
         writeBuild("""
-                allay {
-                    library {
-                        version.set("5.0.0")
-                    }
-                }
                 tasks.register("printExtensions") {
-                    val bundle = configurations.named("troveBundle").get()
+                    val bundle = configurations.named("libBundle").get()
                     val cc = configurations.named("compileClasspath").get()
                     val rc = configurations.named("runtimeClasspath").get()
                     val tcc = configurations.named("testCompileClasspath").get()
@@ -283,41 +260,35 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:trove\n");
+        writeGradleProperties("library_id=me.roundaround:trove\nlibrary_version=5.0.0\n");
 
         String out = run("printExtensions").getOutput();
         assertTrue(out.contains("CC_EXTENDS_BUNDLE: true"),
-                "compileClasspath extendsFrom troveBundle: " + out);
+                "compileClasspath extendsFrom libBundle: " + out);
         assertTrue(out.contains("RC_EXTENDS_BUNDLE: true"),
-                "runtimeClasspath extendsFrom troveBundle: " + out);
+                "runtimeClasspath extendsFrom libBundle: " + out);
         assertTrue(out.contains("TCC_EXTENDS_BUNDLE: true"),
-                "testCompileClasspath extendsFrom troveBundle: " + out);
+                "testCompileClasspath extendsFrom libBundle: " + out);
         assertTrue(out.contains("TRC_EXTENDS_BUNDLE: true"),
-                "testRuntimeClasspath extendsFrom troveBundle: " + out);
+                "testRuntimeClasspath extendsFrom libBundle: " + out);
     }
 
     @Test
     void perLoaderSubstitutionAndBomVersionFillInApplyOnCompileClasspath() throws IOException {
-        // A8 steps 2 + 3: the per-loader substitution rule has to be registered
-        // on every resolution site (not just bundle), AND useTarget(...) needs
-        // a fully-specified G:A:V so version-less consumer coords get the BOM's
-        // own version (library.version + "+" + minecraft_version) filled in.
-        //
-        // Failure modes captured pre-A8:
-        //   - With substitution only on bundle: compileClasspath sees the bare
-        //     coord (rule never fires) → "Could not find me.roundaround:trove-config-gui:"
-        //   - With substitution registered on compileClasspath but useTarget
-        //     called with a 2-segment string: → "Invalid format:
-        //     'me.roundaround:trove-fabric-core'. Group, name and version
-        //     cannot be empty"
+        // The per-loader substitution rule has to be registered on every
+        // resolution site (not just bundle), AND useTarget(...) needs a
+        // fully-specified G:A:V so version-less consumer coords get the
+        // BOM's own version (library_version + "+" + minecraft_version)
+        // filled in.
         //
         // Same fixture shape as
         // perLoaderSubstitutionRewritesUnPrefixedConsumerDepToActiveLoaderForm
-        // (trove-fabric-core JAR + trove-bom POM), but we probe compileClasspath
-        // instead of troveBundle. The lenient artifact view lets non-trove deps
-        // (jetbrains annotations, allay-api, fabric-loader) fail to resolve in
-        // this isolated test env without failing the whole probe — the only
-        // file we care about is the substituted trove artifact.
+        // (trove-fabric-core JAR + trove-bom POM), but we probe
+        // compileClasspath instead of libBundle. The lenient artifact view
+        // lets non-trove deps (jetbrains annotations, allay-api,
+        // fabric-loader) fail to resolve in this isolated test env without
+        // failing the whole probe — the only file we care about is the
+        // substituted trove artifact.
         File libDir = new File(projectDir,
                 "fixture-repo/me/roundaround/trove-fabric-core/5.0.0+26.1");
         libDir.mkdirs();
@@ -350,18 +321,11 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
 
-                allay {
-                    library {
-                        version.set("5.0.0")
-                        perLoader.set(true)
-                    }
-                }
-
                 dependencies {
-                    // Version-less form — the BOM-managed path. A8 step 3 fills
-                    // in 5.0.0+26.1 at substitution time so useTarget(...) sees
-                    // a fully-specified G:A:V.
-                    "troveBundle"("me.roundaround:trove-core")
+                    // Version-less form — the BOM-managed path. Substitution
+                    // fills in 5.0.0+26.1 so useTarget(...) sees a
+                    // fully-specified G:A:V.
+                    "libBundle"("me.roundaround:trove-core")
                 }
 
                 tasks.register("probeCompileClasspath") {
@@ -379,6 +343,8 @@ class LibraryBundleConfiguratorFunctionalTest {
                 minecraft_version=26.1
                 loader_version=0.16.0
                 library_id=me.roundaround:trove
+                library_version=5.0.0
+                library_per_loader=true
                 """);
 
         String out = run("probeCompileClasspath").getOutput();
@@ -410,16 +376,13 @@ class LibraryBundleConfiguratorFunctionalTest {
         writeBuild("""
                 allay {
                     configureForLibrary()
-                    library {
-                        version.set("1.0.0")
-                    }
                 }
                 tasks.register("printState") {
                     val task = tasks.named("generateBundleInfo")
                     doLast { println("ENABLED: " + task.get().enabled) }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:samplelib\n");
+        writeGradleProperties("library_id=me.roundaround:samplelib\nlibrary_version=1.0.0\n");
 
         String out = run("printState").getOutput();
         assertTrue(out.contains("ENABLED: false"),
@@ -428,14 +391,8 @@ class LibraryBundleConfiguratorFunctionalTest {
 
     @Test
     void generateBundleInfoEmitsClassUnderLibraryNamespace() throws IOException {
-        writeBuild("""
-                allay {
-                    library {
-                        version.set("1.0.0")
-                    }
-                }
-                """);
-        writeGradleProperties("library_id=me.roundaround:samplelib\n");
+        writeBuild("");
+        writeGradleProperties("library_id=me.roundaround:samplelib\nlibrary_version=1.0.0\n");
 
         run("generateBundleInfo");
 
@@ -456,14 +413,8 @@ class LibraryBundleConfiguratorFunctionalTest {
 
     @Test
     void generateBundleInfoHonorsAlternativeLibraryIdentity() throws IOException {
-        writeBuild("""
-                allay {
-                    library {
-                        version.set("0.2.0")
-                    }
-                }
-                """);
-        writeGradleProperties("library_id=me.roundaround:trove\n");
+        writeBuild("");
+        writeGradleProperties("library_id=me.roundaround:trove\nlibrary_version=0.2.0\n");
 
         run("generateBundleInfo");
 
@@ -504,9 +455,6 @@ class LibraryBundleConfiguratorFunctionalTest {
         writeBuild("""
                 allay {
                     configureForLibrary()
-                    library {
-                        version.set("1.0.0")
-                    }
                 }
                 tasks.register("printAllStates") {
                     val jar = tasks.named("jar")
@@ -523,7 +471,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:samplelib\n");
+        writeGradleProperties("library_id=me.roundaround:samplelib\nlibrary_version=1.0.0\n");
 
         String out = run("printAllStates").getOutput();
         assertTrue(out.contains("JAR: true"),
@@ -543,16 +491,13 @@ class LibraryBundleConfiguratorFunctionalTest {
         writeBuild("""
                 allay {
                     configureForLibrary()
-                    library {
-                        version.set("1.0.0")
-                    }
                 }
                 tasks.register("printState") {
                     val shadow = tasks.named("shadowJar")
                     doLast { println("SHADOW_ENABLED: " + shadow.get().enabled) }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:samplelib\n");
+        writeGradleProperties("library_id=me.roundaround:samplelib\nlibrary_version=1.0.0\n");
 
         String out = run("printState").getOutput();
         assertTrue(out.contains("SHADOW_ENABLED: false"),
@@ -562,11 +507,6 @@ class LibraryBundleConfiguratorFunctionalTest {
     @Test
     void shadowJarEnabledWhenLibraryActiveAndStandardJarDisabled() throws IOException {
         writeBuild("""
-                allay {
-                    library {
-                        version.set("1.0.0")
-                    }
-                }
                 tasks.register("printState") {
                     val shadow = tasks.named("shadowJar")
                     val jar = tasks.named("jar")
@@ -580,7 +520,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:samplelib\n");
+        writeGradleProperties("library_id=me.roundaround:samplelib\nlibrary_version=1.0.0\n");
 
         String out = run("printState").getOutput();
         assertTrue(out.contains("SHADOW_ENABLED: true"),
@@ -659,17 +599,11 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
 
-                allay {
-                    library {
-                        version.set("1.0.0")
-                    }
-                }
-
                 dependencies {
                     // Consumer-declared module dep — the bundle config's
                     // file list (which shadowJar reads) is populated entirely
-                    // by these declarations post-A5.
-                    "samplelibBundle"("me.roundaround:samplelib-core:1.0.0+26.1")
+                    // by these declarations.
+                    "libBundle"("me.roundaround:samplelib-core:1.0.0+26.1")
                 }
 
                 // Disable upstream tasks that need real game artifacts or
@@ -695,6 +629,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                 minecraft_version=26.1
                 loader_version=0.16.0
                 library_id=me.roundaround:samplelib
+                library_version=1.0.0
                 """);
 
         run("shadowJar");
@@ -811,14 +746,8 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
 
-                allay {
-                    library {
-                        version.set("1.0.0")
-                    }
-                }
-
                 dependencies {
-                    "samplelibBundle"("me.roundaround:samplelib-core:1.0.0+26.1")
+                    "libBundle"("me.roundaround:samplelib-core:1.0.0+26.1")
                 }
 
                 listOf("compileJava", "compileApiJava",
@@ -841,6 +770,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                 minecraft_version=26.1
                 loader_version=0.16.0
                 library_id=me.roundaround:samplelib
+                library_version=1.0.0
                 """);
 
         run("shadowJar");
@@ -950,14 +880,8 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
 
-                allay {
-                    library {
-                        version.set("1.0.0")
-                    }
-                }
-
                 dependencies {
-                    "samplelibBundle"("com.example:samplelib-core:1.0.0+26.1")
+                    "libBundle"("com.example:samplelib-core:1.0.0+26.1")
                 }
 
                 // Keep populateModResources enabled (we WANT it to run
@@ -991,6 +915,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                 minecraft_version=26.1
                 loader_version=0.16.0
                 library_id=com.example:samplelib
+                library_version=1.0.0
                 """);
 
         run("shadowJar");

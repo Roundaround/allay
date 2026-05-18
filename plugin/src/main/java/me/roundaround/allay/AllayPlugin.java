@@ -18,8 +18,6 @@ import me.roundaround.allay.config.ResourcesConfigurator;
 import me.roundaround.allay.config.RunConfigConfigurator;
 import me.roundaround.allay.config.StandardTasksConfigurator;
 import me.roundaround.allay.config.VersionsConfigurator;
-import me.roundaround.allay.dsl.AllayExtension;
-import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Plugin;
@@ -150,15 +148,18 @@ public class AllayPlugin implements Plugin<Project> {
         }
 
         project.afterEvaluate(p -> {
-            AllayExtension ext = p.getExtensions().getByType(AllayExtension.class);
-            LibraryExtension library = ext.getLibrary();
+            // Log the bundled-library identity at the end of apply so the
+            // build output names what's being bundled — "trove v5.0.0+26.1"
+            // when active, "Library (None)" or "trove (None)" when not.
+            // AL-002: identity + version both come from gradle.properties
+            // now (library_id + library_version), no DSL round-trip.
             String libIdProp = properties.libraryId.getOrNull();
             String libIdForLog = (libIdProp != null && !libIdProp.isBlank())
                     ? LibraryIdentity.parse(libIdProp).id()
                     : "Library";
-            if (library.isActive(libIdProp)) {
+            if (properties.hasLibraryBundle()) {
                 p.getLogger().lifecycle("{} v{}", libIdForLog,
-                        library.fullVersion(properties.minecraftVersion.get()));
+                        properties.libraryFullVersion().get());
             } else {
                 p.getLogger().lifecycle("{} (None)", libIdForLog);
             }

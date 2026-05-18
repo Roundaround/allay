@@ -69,7 +69,7 @@ The plugin is organized into independent **configurators**, each with a single `
 
 ## Library bundling has subtle non-obvious behavior
 
-The shared library a consumer opts in to (identified by `library_id={libGroup}:{libId}`, e.g. `me.roundaround:trove`) is **never extracted into the consumer's source set**. It's resolved as a binary JAR onto a `{libId}Bundle` configuration (e.g. `troveBundle`), then transformed at JAR-assembly time:
+The shared library a consumer opts in to (identified by `library_id={libGroup}:{libId}`, e.g. `me.roundaround:trove`) is **never extracted into the consumer's source set**. It's resolved as a binary JAR onto the literal `libBundle` configuration (AL-002 — was `{libId}Bundle`), then transformed at JAR-assembly time:
 
 - Shadow relocates `{libGroup}.{libId}.*` → `{groupId}.{modId}.{libId}.*` (per-consumer privacy).
 - Resource paths `assets/{libId}/` → `assets/{modId}/`.

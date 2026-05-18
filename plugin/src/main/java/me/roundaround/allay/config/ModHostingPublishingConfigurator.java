@@ -4,7 +4,6 @@ import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar;
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.CurseForgeExtension;
-import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.dsl.ModrinthExtension;
 import me.roundaround.allay.dsl.PlatformDependencies;
 import me.roundaround.allay.dsl.ReleaseExtension;
@@ -173,10 +172,9 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         ModrinthExtension modrinth = extension.getModrinth();
         CurseForgeExtension curseforge = extension.getCurseforge();
         ReleaseExtension release = extension.getRelease();
-        LibraryExtension library = extension.getLibrary();
 
         boolean useShadow = !extension.isConfiguredForLibrary()
-                && library.isActive(properties.libraryId.getOrNull());
+                && properties.hasLibraryBundle();
         Provider<RegularFile> primaryJar = useShadow
                 ? project.getTasks().named("shadowJar", ShadowJar.class)
                         .flatMap(ShadowJar::getArchiveFile)

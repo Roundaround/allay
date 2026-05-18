@@ -21,4 +21,4 @@ gradle -p examples/sample-consumer help --configuration-cache --warning-mode=fai
 
 - **`runClient` / `runServer`**: the canonical `JavaExec` form is registered by Allay, but actually launching Minecraft requires a successful Mojang artifact fetch (`fetchVersionMetadata` + `fetchGameJars` + `fetchAssets`) plus a working OpenGL setup on the host. Run from your IDE or via the loader's own dev tooling for now.
 - **Real publish to Modrinth / CurseForge**: requires real `modrinth_token` / `curseforge_token`. The samples set placeholder `projectId` values that won't resolve. Replace with a real project to test workflow 1 + 3.
-- **Real library bundling**: the `library { … }` block in `sample-consumer/build.gradle.kts` is commented out by default. Publish `sample-library` to Maven Local first, then uncomment to drive the bundling pipeline (Phase 11) end-to-end.
+- **Real library bundling**: the `library_id` / `library_version` properties in `sample-consumer/gradle.properties` (AL-002 — was the `library { … }` DSL block) are commented out by default. Publish `sample-library` to Maven Local first, then uncomment to drive the bundling pipeline (Phase 11) end-to-end.

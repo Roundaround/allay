@@ -219,11 +219,11 @@ The configurators in the current implementation are:
   to the main source set via `srcDir(taskProvider)`. The tasks themselves run at
   execution time and write their output files then.
 - **LibraryBundleConfigurator** — when the shared library is requested, declares the
-  binary JAR dependencies on the `{libId}Bundle` configuration that Shadow
-  consumes, and registers task wiring so `processAnnotations` and
-  `populateModResources` see the bundled JARs as inputs. No source or resource files
-  are extracted into the consumer's source set, and no JAR is opened at configuration
-  time.
+  binary JAR dependencies on the literal `libBundle` configuration (AL-002 — was
+  `{libId}Bundle`) that Shadow consumes, and registers task wiring so
+  `processAnnotations` and `populateModResources` see the bundled JARs as inputs.
+  No source or resource files are extracted into the consumer's source set, and no
+  JAR is opened at configuration time.
 
 A re-implementation does not need to preserve this exact decomposition, but the same
 work must happen and the same configuration-time discipline must be respected.
@@ -271,7 +271,9 @@ A subproject without its own `gradle.properties` still sees every root-set value
 | `mod_menu_compile_only` | `false` | When `true`, ModMenu is added as `compileOnly` instead of `implementation`. Only consulted when ModMenu itself is added (see above). |
 | `init_loader_testing` | `false` | When `true`, the loader's JUnit harness is added as a test dependency, the `test` task is configured for JUnit Platform, and the test working dir is set to `run/`. Loader-specific harness: `net.fabricmc:fabric-loader-junit` for `loader=fabric` (and Quilt, which piggybacks on the Fabric harness), `net.neoforged:testframework` for `loader=neoforge`, `net.minecraftforge:testframework` for `loader=forge`. |
 | `qsl_version` | *(unset)* | (Stretch — only relevant when `loader=quilt`.) When set, the Quilt Standard Library is added as an `implementation` dependency. |
-| `library_id` | *(unset)* | When set (e.g. `"me.roundaround:trove"`), the plugin treats this project as a *consumer* of the named bundled library: it creates a `{libId}Bundle` Gradle configuration at plugin-apply time (so the consumer's `dependencies { … }` block can declare module deps directly on it), threads the parsed identity through every place the bundling pipeline emits a name (relocation source, `BundleInfo` FQN, asset namespace, BOM coord), and applies the §5.4 transformation steps to the resolved files. Identity is in `gradle.properties` (not the DSL) because the `{libId}Bundle` configuration must exist before the build script's `dependencies { … }` block evaluates. The DSL block `library { … }` carries Allay-side options (`version`, `perLoader`); see §4.1. Unset = no library bundling. |
+| `library_id` | *(unset)* | When set (e.g. `"me.roundaround:trove"`), the plugin treats this project as a *consumer* of the named bundled library: it creates a `libBundle` Gradle configuration at plugin-apply time (so the consumer's `dependencies { … }` block can declare module deps directly on it), threads the parsed identity through every place the bundling pipeline emits a name (relocation source, `BundleInfo` FQN, asset namespace, BOM coord), and applies the §5.4 transformation steps to the resolved files. Identity is in `gradle.properties` (not the DSL) because the `libBundle` configuration must exist before the build script's `dependencies { … }` block evaluates. Activation pairs with `library_version` (see below) — both must be set for bundling to switch on. Unset = no library bundling. |
+| `library_version` | *(unset)* | Library version (without the `+game-version` suffix). Allay adds `{libGroup}:{libId}-bom:{library_version}+{minecraft_version}` as a `platform(...)` dependency on `libBundle`, so consumer per-module deps don't need versions. A value ending in `-SNAPSHOT` is treated as a snapshot. Required whenever bundling is active (i.e. whenever `library_id` is set and you want the pipeline to actually pull files). AL-002: this property replaces the retired `library { version }` DSL field; it lives alongside `library_id` for the same "must be available before the build script's `dependencies { … }` block evaluates" reason. |
+| `library_per_loader` | `false` | When `true`, Allay registers a dependency-substitution rule on `libBundle` (and the consumer's `compileClasspath` / `runtimeClasspath` / test classpaths that extend from it) that rewrites `{libGroup}:{libId}-{module}` → `{libGroup}:{libId}-{loader}-{module}` at resolution time. Lets consumers in a multi-loader build write loader-portable coords like `"libBundle"("me.roundaround:trove-config-gui")` and have the active loader's variant selected automatically. Leave at `false` for libraries that ship a single-axis layout (`{libId}-{module}`, e.g. a hypothetical library publishing `mylib-core` with no per-loader artifact axis). AL-002: replaces the retired `library { perLoader }` DSL field. |
 | `jetbrains_annotations` | (built-in default) | Override for the JetBrains annotations version on `compileOnly`/`testCompileOnly`. |
 | `allay_plugin_maven_local` | `true` | When `true`, Maven Local is added to the repository chain for the plugin's own group, so locally-published plugin builds are used without a SNAPSHOT promotion. |
 | `allay_plugin_snapshot` | `false` | When `true` *and* `allay_plugin_maven_local` is `false`, the plugin's API jar is resolved at the SNAPSHOT version. |
@@ -406,17 +408,20 @@ wired).
 ```kotlin
 // gradle.properties (consumer)
 //   library_id=me.roundaround:trove
+//   library_version=x.y.z
+//   library_per_loader=true        // optional; defaults to false
+//
+// Library bundling is configured entirely via gradle.properties (AL-002,
+// SPEC §3.2 — `library_id`, `library_version`, `library_per_loader`). The
+// retired `library { … }` DSL block is gone; both knobs now sit alongside
+// `library_id` for the same "must exist before the build script's
+// `dependencies { … }` block runs" reason. The `libBundle` configuration
+// (literal name) is created at plugin-apply and module deps are declared
+// directly on it via standard Gradle dep declarations — see the
+// `dependencies { … }` block further down in this example.
 
 allay {
   configureForLibrary()                  // see §5.4
-
-  library {
-    version = "x.y.z"                    // BOM version: pins {group}:{libId}-bom:{version}+{minecraft_version}
-                                         // as a platform on {libId}Bundle, so module deps below stay version-less
-    perLoader = false                    // default; set true for per-loader artifact axes (rewrites
-                                         //   {group}:{libId}-{module} → {group}:{libId}-{loader}-{module}
-                                         //   on {libId}Bundle via dependency substitution)
-  }
 
   constants {
     setEnabled(false)                    // disable entirely
@@ -458,14 +463,14 @@ allay {
 }
 
 dependencies {
-  // {libId}Bundle is created at plugin-apply when library_id is set.
-  // Module deps are declared directly here as ordinary Maven coords;
-  // transitive deps flow from each module's published POM, and module
-  // versions are pinned by the BOM platform Allay added to the
-  // configuration from library.version. perLoader=true rewrites the
-  // artifactId at resolution time.
-  troveBundle("me.roundaround:trove-config-gui")
-  troveBundle("me.roundaround:trove-network")
+  // `libBundle` (literal name, AL-002) is created at plugin-apply when
+  // `library_id` is set. Module deps are declared directly here as
+  // ordinary Maven coords; transitive deps flow from each module's
+  // published POM, and module versions are pinned by the BOM platform
+  // Allay added to the configuration from `library_version`.
+  // `library_per_loader=true` rewrites the artifactId at resolution time.
+  "libBundle"("me.roundaround:trove-config-gui")
+  "libBundle"("me.roundaround:trove-network")
 }
 ```
 
@@ -474,16 +479,26 @@ dependencies {
 For multi-loader consumer mods, the umbrella project's `build.gradle.kts` can declare a single `allay { … }` block whose values flow into every loader subproject's extension via `Property.convention(parentProvider)`. Each loader subproject's plugin-apply walks `project.getParent()`, looks up the parent's `AllayExtension`, and invokes `child.inheritFrom(parent)` — wiring each managed `Property` to default to the parent's value. The umbrella becomes the single source of truth for keys that are identical across loaders; per-loader build files only carry genuine overrides.
 
 ```kotlin
+// examplemod/gradle.properties  (the umbrella's root file)
+//   group_id=com.example
+//   mod_id=examplemod
+//   mod_version=0.1.0
+//   minecraft_version=26.1
+//   library_id=me.roundaround:trove        // AL-002: was `library { … }`
+//   library_version=5.0.0                  // AL-002: was `library { version }`
+//   library_per_loader=true                // AL-002: was `library { perLoader }`
+//
+// Library bundling is property-driven now; nothing about it lives in the
+// DSL block. Subproject gradle.properties files only carry per-loader keys
+// (loader, loader_version, fabric_version, etc.) — every value above
+// flows down via AllayProperties' subproject-first/root-fallback resolution.
+
 // examplemod/build.gradle.kts  (the umbrella)
 plugins {
   id("me.roundaround.allay")
 }
 
 allay {
-  library {
-    version = "5.0.0"            // inherited by fabric/, neoforge/, forge/
-    perLoader = true
-  }
   modrinth {
     projectId = "examplemod"     // inherited
   }
@@ -518,11 +533,12 @@ allay {
 | Sub-extension | Managed Properties (inherit) |
 |---|---|
 | top-level `allay` | `description`, `authors`, `repository` |
-| `library` | `version`, `perLoader` |
 | `annotations` | `enabled`, `entrypoints.enabled`, `mixins.enabled`, `injectedInterfaces.enabled` |
 | `modrinth` | `projectId`, `dependencies.{required, optional, incompatible, embedded}` |
 | `curseforge` | `projectId`, `dependencies.{required, optional, incompatible, embedded}` |
 | `release` | `descriptionFile`, `changelogFile`, `versionType`, `gameVersions`, `loaders`, `sourcesJar` |
+
+Library bundling is no longer a row in this table — AL-002 retired the `library { … }` DSL block in favor of the `library_id` / `library_version` / `library_per_loader` project properties (SPEC §3.2). Property inheritance is handled at a different layer: `AllayProperties` reads the subproject's own `gradle.properties` first and falls back to the root file via `providers.gradleProperty(...)`, so values set once in the umbrella's `gradle.properties` are visible to every loader subproject automatically. No DSL-level convention wiring needed; no per-subproject re-declaration either.
 
 The top-level `description`/`authors`/`repository` row (AL-001 follow-on): three identity-level mod-metadata properties on `AllayExtension` itself, written into the per-loader manifest by the patcher (`description` → `fabric.mod.json` `description` / `[[mods]].description`; `authors` → `fabric.mod.json` `authors` array vs. `[[mods]].authors` comma-joined string; `repository` → `contact.sources` on Fabric / `[[mods]].sourceURL` on NeoForge / Forge). The shape difference for `authors` is deliberate: the loaders' schemas store the field differently, and Allay's `ListProperty<String>` is the cross-loader source of truth; the FabricManifestPatcher emits a JSON array and the TomlManifestPatcher joins with `", "`. An authored manifest field always wins over the DSL value (matches the "consumer's choices win" tie-breaking the patcher uses for every other field) — useful for Fabric's richer `[{name, contact}]` object form that the flat `ListProperty<String>` can't express.
 
@@ -533,55 +549,74 @@ The following do NOT inherit and must still be re-declared on each loader subpro
 - `constants { put(…) }` — `ConstantsExtension` uses a plain `LinkedHashMap` for the user values. **AL-035 changed the surrounding plumbing rather than promoting the Map itself**: under an umbrella, the umbrella's `generateConstants` task emits a *shared* `Constants.java` into a common source dir that every loader subproject's main source set picks up via `srcDir(umbrellaGenerate)` (the same shape consumers use for hand-written shared code). The map is still per-extension; the inheritance is at the source-set / generated-file layer, not at the DSL level. Per-loader subprojects can still declare their own `constants { … }` block for loader-specific values; the umbrella's and each loader's outputs go to **different files**. The `className` Property on `ConstantsExtension` controls the generated class's simple name (managed Property — explicit `.set(…)` overrides take effect, but the default is *not* inherited from the umbrella because the per-loader and umbrella defaults intentionally differ — see §4.2). Naming clashes — umbrella and loader resolving to the same class FQN — fail at code-gen time with an explicit message; the defaults never collide, only explicit overrides can.
 - `configureForLibrary()` — intentionally per-project (this project IS the library), not a shared knob.
 
-The `library { … }` block (`version`, `perLoader`) inherits via the standard managed-Property route, BUT its long-term existence is itself under review: workspace `TASKS.md` **AL-002** (the `troveBundle` → generic `libBundle` rename) carries an open sub-question on whether to retire the `library { … }` DSL block entirely in favor of expressing both knobs directly through vanilla Gradle `dependencies { libBundle(platform("…:lib-bom:…")) }` declarations. Decide during the AL-002 design pass.
+The `library { … }` DSL block was retired by AL-002 — `library_id`, `library_version`, and `library_per_loader` are project properties now (§3.2). The retired block carried only `version` and `perLoader`, which were always natural fits alongside the already-property-driven `library_id` (which had to be a property to exist before the build script's `dependencies { … }` block evaluates). With the DSL block gone, the bundle configuration is also a fixed literal `libBundle` (was `{libId}Bundle`); see §4.1.
 
 **Override semantics.** A loader subproject's local `someProperty.set(…)` always beats the inherited convention — standard Gradle `Property` semantics. The umbrella's value is a *default*, not a binding override.
 
 **Lazy evaluation.** Convention inheritance captures the parent's `Provider`, not the eagerly-resolved value. If the umbrella's `allay { … }` block evaluates *after* a subproject's plugin applies (e.g. through `subprojects { … }`-driven ordering), the convention still resolves correctly because Gradle queries the `Provider` lazily at access time.
 
-### 4.1. `library`
+### 4.1. Library bundling — property-driven (AL-002)
 
-Allay-side knobs for the bundled-library pipeline. Activation is gated on the
-`library_id` property (§3.2): when the property is unset, the plugin treats the
-project as not consuming a library and the `library { … }` block is inert; when
-the property is set (e.g. `library_id=me.roundaround:trove`) the plugin creates
-the `{libId}Bundle` Gradle configuration eagerly at plugin-apply, threads the
-parsed identity through every place the bundling pipeline emits a name (relocation
-source, generated `BundleInfo` FQN, asset namespace, BOM coord), generates the
-library's contract class into the consumer's source set, and arranges for the
-library package to be relocated into a per-consumer private package at JAR time
-(see §5.4 and §5.9).
+Library bundling is configured entirely via `gradle.properties` — there is no
+DSL block. Three properties (all in §3.2):
 
-The consumer declares per-module deps with ordinary Maven coordinates on the
-`{libId}Bundle` configuration in the standard `dependencies { }` block; Allay
-does not introspect a hand-written module list. Inter-module dependencies are
-not declared here either — they flow from the published POMs the library itself
-ships (which are the source of truth for the library's own internal graph).
-`{libId}Bundle` is created with `transitive = true` so the closure resolves
-naturally; the library is responsible for keeping the wrong things off the POM
-(loader / game / shared-mixin deps via `compileOnly(...)`, inter-module deps
-via `api(...)`).
+- `library_id` — the published `{group}:{id}` of the library to bundle (e.g.
+  `me.roundaround:trove`). Identity field; controls every name the bundling
+  pipeline emits (relocation source, generated `BundleInfo` FQN, asset
+  namespace, BOM coord).
+- `library_version` — library version (without the `+game-version` suffix).
+  Allay adds `{libGroup}:{libId}-bom:{library_version}+{minecraft_version}`
+  as a `platform(...)` dep on `libBundle`, so consumer per-module deps stay
+  version-less. Required whenever bundling is active.
+- `library_per_loader` (default `false`) — when `true`, Allay registers a
+  *dependency substitution* rule on `libBundle` (and on the
+  `compileClasspath` / `runtimeClasspath` / test classpaths that extend from
+  it) rewriting `{libGroup}:{libId}-{module}` →
+  `{libGroup}:{libId}-{loader}-{module}` at resolution time. Lets consumers
+  write loader-portable coords like
+  `"libBundle"("me.roundaround:trove-config-gui")` in a multi-loader build
+  and have the active loader's variant resolved automatically.
 
-DSL knobs:
+Activation predicate: `library_id` AND `library_version` both set (non-blank).
+Either property alone is inert — naming a library without a version doesn't
+form a BOM coordinate, and naming a version without an id has nothing to
+identify.
 
-- `version` — library version (without game-version suffix). Allay adds
-  `{libGroup}:{libId}-bom:{version}+{minecraftVersion}` as a `platform(...)`
-  dependency on `{libId}Bundle`, so the consumer's per-module deps in
-  `dependencies { }` don't need to spell out a version. Versions ending in
-  `-SNAPSHOT` are treated as snapshots when forming the BOM coord. Required
-  whenever bundling is active (i.e. whenever `library_id` is set).
-- `perLoader` — when `true`, Allay registers a *dependency substitution* rule
-  on `{libId}Bundle` rewriting `{libGroup}:{libId}-{module}` →
-  `{libGroup}:{libId}-{loader}-{module}` at resolution time. Consumers can
-  therefore write loader-portable coords like
-  `troveBundle("me.roundaround:trove-config-gui")` in a multi-loader build and
-  the active loader's variant is selected automatically. Default `false` — for
-  libraries that ship a single-axis layout (`{libId}-{module}`, e.g. a hypothetical
-  library publishing `mylib-core` with no per-loader artifact axis).
+The bundle Gradle configuration is the literal name `libBundle` (AL-002 —
+was `{libId}Bundle`; the per-id derivation made the build-script ergonomics
+depend on knowing the library's id, and a future multi-library bundling
+story would have needed a fresh name anyway). The consumer declares
+per-module deps on `libBundle` in the standard `dependencies { … }` block:
+
+```kotlin
+// build.gradle.kts
+dependencies {
+    "libBundle"("me.roundaround:trove-config-gui")
+    "libBundle"("me.roundaround:trove-network")
+}
+```
+
+Inter-module dependencies aren't spelled out here — they flow from the
+published POMs the library itself ships (which are the source of truth for
+the library's own internal graph). `libBundle` is created with
+`transitive = true` so the closure resolves naturally; the library is
+responsible for keeping the wrong things off the POM (loader / game /
+shared-mixin deps via `compileOnly(...)`, inter-module deps via `api(...)`).
+
+Auto-detection of "extras" — AL-002's "any Java library" promise. The
+populate-time extractors (lang merge, mixin config extract + rewrite, class
+tweaker merge) and the annotation-scanner's library JAR walk all key off
+path-based presence checks (e.g. `assets/{libNamespace}/lang/` directory
+exists, the loader's manifest exists in the JAR, the `{libNamespace}.classtweaker`
+entry exists). A bundled plain-Java library that ships none of those
+contributes nothing at those paths; the extractors are no-ops and the
+operation reduces to Shadow's relocate + path rewrite + BOM-driven
+transitive resolution. The "full fold" path (Trove today, RoundaLib
+historically) just happens to add the lang / mixin / class-tweaker /
+interface-injection files on top.
 
 Repository selection for the library is the consumer's responsibility — same
-as any other Gradle dependency. Allay no longer offers a `local` flag for
-pinning the library to Maven Local. A consumer iterating against a locally-
+as any other Gradle dependency. A consumer iterating against a locally-
 published library writes the standard Gradle `exclusiveContent` block:
 
 ```kotlin
@@ -595,8 +630,7 @@ repositories {
 
 This pins `me.roundaround:trove-*` to mavenLocal (so the local copy always
 wins over any cached or remote one) without letting mavenLocal shadow
-unrelated deps. The retired `library.local = true` flag registered the same
-shape internally. Keeping the carve-out at the consumer level keeps Allay
+unrelated deps. Keeping the carve-out at the consumer level keeps Allay
 out of the repository-resolution layer entirely — it's never going to know
 better than the consumer where the library lives.
 
@@ -608,11 +642,11 @@ for every name the bundling pipeline emits:
 | `libGroup` | Substring before the `:` in `library_id` (e.g. `me.roundaround`) |
 | `libId` | Substring after the `:` (e.g. `trove`) |
 | `libPackagePrefix` | `{libGroup}.{libId}` (e.g. `me.roundaround.trove`) |
-| `bundleConfigurationName` | `{libId}Bundle` (e.g. `troveBundle`) |
-| `bomCoordinate` | `{libGroup}:{libId}-bom:{version}+{minecraftVersion}` |
+| Bundle configuration name | Literal `libBundle` (AL-002 — was `{libId}Bundle`) |
+| `bomCoordinate` | `{libGroup}:{libId}-bom:{library_version}+{minecraft_version}` |
 | `bundleInfoClass` | `{libPackagePrefix}.gen.BundleInfo` |
 | `assetNamespace` | `{libId}` → produces `assets/{libId}/` paths |
-| `moduleArtifactId(module)` | `{libId}-{module}`, or rewritten to `{libId}-{loader}-{module}` by the dependency-substitution rule when `perLoader=true` |
+| `moduleArtifactId(module)` | `{libId}-{module}`, or rewritten to `{libId}-{loader}-{module}` by the dependency-substitution rule when `library_per_loader=true` |
 
 ### 4.2. `constants`
 
@@ -857,7 +891,7 @@ is rerouted onto `compileOnly` + `testCompileOnly` + `testRuntimeOnly` instead. 
 - `compileOnly` keeps the dep on `compileClasspath` (so the library compiles against
   the loader / userdev / Fabric API / etc.) but excludes it from the published POM
   — exactly the hygiene a shared library needs so a downstream consumer's
-  `{libId}Bundle` resolution closure doesn't accidentally pull in the library's
+  `libBundle` resolution closure doesn't accidentally pull in the library's
   loader deps as transitives.
 - `testCompileOnly` + `testRuntimeOnly` restore compile + runtime visibility for
   the library's own tests; test configurations don't propagate to the published
@@ -889,28 +923,29 @@ The boundary between Allay's responsibilities and the library's is sharp:
   `{libGroup}:{libId}-bom:{version}+{minecraftVersion}` artifact whose
   `<dependencyManagement>` pins every `(loader, module)` pair at the same version, so
   consumers don't need to repeat the version per dep.
-- **Allay** creates the `{libId}Bundle` Gradle configuration eagerly at plugin-apply
+- **Allay** creates the literal `libBundle` Gradle configuration eagerly at plugin-apply
   (gated on the `library_id` property — see §3.2) so the consumer can declare module
   deps directly on it in the standard `dependencies { … }` block, applies the §5.4
   transformations to whatever JARs Gradle resolves on that configuration, and threads
   the parsed identity through every name the bundling pipeline emits.
-- **The consumer** sets `library_id` in `gradle.properties`, sets `library.version` in
-  the `allay { }` DSL (which Allay turns into a BOM platform on `{libId}Bundle`), and
-  declares per-module deps as ordinary Maven coords on `{libId}Bundle`. The consumer
-  never restates the library's internal module graph — that lives in the published POMs.
+- **The consumer** sets `library_id`, `library_version`, and optionally
+  `library_per_loader=true` in `gradle.properties` (§3.2), then declares per-module
+  deps as ordinary Maven coords on `libBundle`. Allay turns `library_version` into a
+  BOM platform on `libBundle`; the consumer never restates the library's internal
+  module graph — that lives in the published POMs.
 
-When `library_id` is set for a *consumer* project:
+When `library_id` AND `library_version` are both set for a *consumer* project:
 
 1. **Configuration registration.** At plugin-apply time the plugin creates the
-   `{libId}Bundle` Gradle configuration (e.g. `troveBundle`),
+   literal `libBundle` Gradle configuration (AL-002 — was `{libId}Bundle`),
    `transitive = true`, `canBeConsumed = false`, `canBeResolved = true`. The
-   sources-classifier sibling `{libId}BundleSources` is registered alongside it for
+   sources-classifier sibling `libBundleSources` is registered alongside it for
    IDE source-attach but is **not** added to any source set. After-evaluate, Allay
-   adds two things to `{libId}Bundle`:
-   - A `platform({libGroup}:{libId}-bom:{version}+{minecraftVersion})` dependency,
-     so per-module deps the consumer declares without versions resolve through the
-     BOM's `<dependencyManagement>`.
-   - A *dependency-substitution* rule (when `library.perLoader = true`) rewriting
+   adds two things to `libBundle`:
+   - A `platform({libGroup}:{libId}-bom:{library_version}+{minecraft_version})`
+     dependency, so per-module deps the consumer declares without versions resolve
+     through the BOM's `<dependencyManagement>`.
+   - A *dependency-substitution* rule (when `library_per_loader=true`) rewriting
      `{libGroup}:{libId}-{module}` → `{libGroup}:{libId}-{loader}-{module}` at
      resolution time, so consumer-side coords stay loader-portable.
 
@@ -920,7 +955,7 @@ When `library_id` is set for a *consumer* project:
    library: it's just a Gradle dep on a Gradle configuration, and the same
    resolution chain serves it as any other dep.
 
-   The consumer's per-module deps live in the standard `dependencies { troveBundle(...) }`
+   The consumer's per-module deps live in the standard `dependencies { "libBundle"(...) }`
    block. Transitive resolution closes over the library's own inter-module graph from
    the published POMs (the library's `api(...)` declarations); loader / game /
    shared-mixin deps stay out of that closure because the library declares them via
@@ -1104,7 +1139,7 @@ ASM. The scan covers two corpora:
    mappings-namespace selection step here, and the class names recorded by the
    project-class scan can be matched against the game JAR's class names directly.
 3. **Bundled library classes.** When the library is active (AL-018), every JAR on the
-   `{libId}Bundle` configuration is scanned in a separate scanner instance, and only
+   `libBundle` configuration is scanned in a separate scanner instance, and only
    the resolved `@InjectedInterface` map (interface FQN → target class FQNs, resolved
    through `@Mixin` classes within the same library JAR that implement the
    interface) is merged into the consumer's `ScanResult`. The library's own
@@ -1243,8 +1278,8 @@ artifact directly with no remap step.
 ### 5.9. Shaded JAR (Relocation)
 
 Required only when the consumer project bundles the library. The standard `jar` task is
-**disabled**, replaced by a relocating shadow-jar task that consumes the
-`{libId}Bundle` configuration and:
+**disabled**, replaced by a relocating shadow-jar task that consumes the literal
+`libBundle` configuration (AL-002 — was `{libId}Bundle`) and:
 
 - **Includes** every library JAR's `.class` files and non-excluded resources.
 - **Relocates** `{libPackagePrefix}.*` → `{groupId}.{modId}.{libId}.*` in `.class`
@@ -1865,8 +1900,10 @@ tweaker file. To avoid shipping a dead resource, Allay excludes
 
 #### 5.17.5. Library merging
 
-When the consumer's project bundles a library via `library {}`, Allay walks
-each bundled JAR for `{libNamespace}.classtweaker` (the library's class
+When the consumer's project bundles a library via the `library_id` /
+`library_version` properties (AL-002 — replaces the retired `library {}`
+DSL block), Allay walks each bundled JAR for `{libNamespace}.classtweaker`
+(the library's class
 tweaker source). Library entries are parsed and unioned with the consumer's
 class tweaker model; the union is translated (or copied through for Fabric /
 Quilt) to the consumer's loader-native output. The merged file replaces both
@@ -1980,7 +2017,7 @@ The plugin also **reconfigures** these standard tasks:
 |---|---|
 | `processResources` | Adds `populateModResources`'s output as an input source, with `INCLUDE` duplicates strategy. |
 | `jar` | Includes the root `LICENSE` file as `LICENSE_{modId}`; sets `Allay-Plugin-Version` in the manifest. **Disabled** when the shaded JAR is active. |
-| `shadowJar` | Disabled in library mode or when no library is bundled. Otherwise: bundles the `{libId}Bundle` configuration; relocates `{libGroup}.{libId}` → `{groupId}.{modId}.{libId}`; rewrites resource paths `assets/{libId}/` → `assets/{modId}/`; excludes library lang files, library mixin configs, library FMJ, and the library's stub `BundleInfo.class`; rewrites text content of remaining mixin/FMJ resources to use the relocated package; merges service files; sets classifier `""`; includes consumer LICENSE; sets the manifest plugin-version attribute. |
+| `shadowJar` | Disabled in library mode or when no library is bundled. Otherwise: bundles the literal `libBundle` configuration (AL-002); relocates `{libGroup}.{libId}` → `{groupId}.{modId}.{libId}`; rewrites resource paths `assets/{libId}/` → `assets/{modId}/`; excludes library lang files, library mixin configs, library FMJ, and the library's stub `BundleInfo.class`; rewrites text content of remaining mixin/FMJ resources to use the relocated package; merges service files; sets classifier `""`; includes consumer LICENSE; sets the manifest plugin-version attribute. |
 | `assemble` | Depends on the shaded JAR when bundling is active. |
 | `compileJava` | Depends on `generateConstants` and (when applicable) `generateBundleInfo` via lazy `srcDir` wiring. |
 | `test` | Configured for JUnit Platform with working dir `run/`, when loader testing is enabled. |

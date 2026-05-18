@@ -19,6 +19,18 @@ import javax.inject.Inject;
  * multi-loader consumer used to hand-author across
  * {@code fabric.mod.json} / {@code neoforge.mods.toml} / {@code mods.toml}.
  *
+ * <p>AL-002 retired the {@code library { … }} sub-block in favor of the
+ * {@code library_id} / {@code library_version} / {@code library_per_loader}
+ * project properties (SPEC §3.2). The activation predicate now lives on
+ * {@link me.roundaround.allay.AllayProperties#hasLibraryBundle()} and the
+ * bundle configuration is the literal {@code libBundle} (was
+ * {@code {libId}Bundle}). The DSL block went away because both knobs were
+ * naturally expressible alongside {@code library_id} — which already had to
+ * be a property to exist at plugin-apply (before the build script's
+ * {@code dependencies { … }} block runs) — and the library sub-block was the
+ * last place {@code AllayExtension} aggregated a state field that
+ * configurators read at task time.
+ *
  * <p>Sub-extensions are constructed via {@link ObjectFactory#newInstance}
  * so each one participates in Gradle's managed-type machinery (Property
  * injection, configuration-cache serialization, etc.). The three
@@ -32,7 +44,6 @@ import javax.inject.Inject;
  */
 public abstract class AllayExtension {
 
-    private final LibraryExtension library;
     private final ConstantsExtension constants;
     private final AnnotationsExtension annotations;
     private final ModrinthExtension modrinth;
@@ -47,7 +58,6 @@ public abstract class AllayExtension {
 
     @Inject
     public AllayExtension(ObjectFactory objects) {
-        this.library = objects.newInstance(LibraryExtension.class);
         this.constants = objects.newInstance(ConstantsExtension.class);
         this.annotations = objects.newInstance(AnnotationsExtension.class);
         this.modrinth = objects.newInstance(ModrinthExtension.class);
@@ -72,10 +82,6 @@ public abstract class AllayExtension {
 
     public boolean isConfiguredForLibrary() {
         return configuredForLibrary;
-    }
-
-    public LibraryExtension getLibrary() {
-        return library;
     }
 
     public ConstantsExtension getConstants() {
@@ -137,10 +143,6 @@ public abstract class AllayExtension {
         return repository;
     }
 
-    public void library(Action<? super LibraryExtension> action) {
-        action.execute(library);
-    }
-
     public void constants(Action<? super ConstantsExtension> action) {
         action.execute(constants);
     }
@@ -169,30 +171,36 @@ public abstract class AllayExtension {
      * without re-declaration. Each subproject can still override any
      * field by calling {@code .set(...)} directly.
      *
-     * <p>Managed-type sub-extensions ({@link LibraryExtension},
-     * {@link AnnotationsExtension}, {@link ModrinthExtension},
-     * {@link CurseForgeExtension}, {@link ReleaseExtension}) participate
-     * here, plus the three top-level identity Properties
-     * ({@link #getDescription()}, {@link #getAuthors()},
-     * {@link #getRepository()}). {@link ConstantsExtension}'s
-     * {@code values} Map is still non-managed and does NOT flow through
-     * this method — under AL-035 the umbrella's user-values reach loader
-     * subprojects via a different route (the umbrella's
-     * {@code generateConstants} writes a shared {@code Constants.java}
-     * that each loader subproject's main source set picks up via
-     * {@code srcDir(umbrellaGenerate)}), so DSL-level inheritance of the
-     * Map would be a redundant second channel. The managed
-     * {@code className} Property on {@code ConstantsExtension} isn't
-     * inherited either — its defaults intentionally differ between
+     * <p>Managed-type sub-extensions ({@link AnnotationsExtension},
+     * {@link ModrinthExtension}, {@link CurseForgeExtension},
+     * {@link ReleaseExtension}) participate here, plus the three
+     * top-level identity Properties ({@link #getDescription()},
+     * {@link #getAuthors()}, {@link #getRepository()}).
+     * {@link ConstantsExtension}'s {@code values} Map is still
+     * non-managed and does NOT flow through this method — under AL-035
+     * the umbrella's user-values reach loader subprojects via a different
+     * route (the umbrella's {@code generateConstants} writes a shared
+     * {@code Constants.java} that each loader subproject's main source
+     * set picks up via {@code srcDir(umbrellaGenerate)}), so DSL-level
+     * inheritance of the Map would be a redundant second channel. The
+     * managed {@code className} Property on {@code ConstantsExtension}
+     * isn't inherited either — its defaults intentionally differ between
      * umbrella ({@code "Constants"}) and per-loader
      * ({@code "{LoaderPascalCase}Constants"}) so the two outputs never
      * collide in the shared {@code generated} package.
+     *
+     * <p>AL-002 retired the {@code library { … }} sub-block; library
+     * bundling configuration now lives entirely in
+     * {@code gradle.properties} ({@code library_id},
+     * {@code library_version}, {@code library_per_loader}), which the
+     * existing root → subproject {@code AllayProperties} resolution path
+     * already hoists for multi-loader umbrellas (no DSL-level inheritance
+     * needed).
      *
      * <p>{@link #configureForLibrary()} also does not inherit: it's a
      * per-project "this project IS the library" flag, not a shared knob.
      */
     public void inheritFrom(AllayExtension parent) {
-        library.inheritFrom(parent.getLibrary());
         annotations.inheritFrom(parent.getAnnotations());
         modrinth.inheritFrom(parent.getModrinth());
         curseforge.inheritFrom(parent.getCurseforge());

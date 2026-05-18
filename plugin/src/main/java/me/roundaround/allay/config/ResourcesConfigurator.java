@@ -4,7 +4,6 @@ import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayVersion;
 import me.roundaround.allay.annotations.ProcessAnnotationsTask;
 import me.roundaround.allay.dsl.AllayExtension;
-import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
 import me.roundaround.allay.resources.PopulateModResourcesTask;
 import me.roundaround.allay.runs.LoaderProfile;
@@ -163,7 +162,7 @@ public final class ResourcesConfigurator implements Configurator {
     }
 
     /**
-     * If the consumer opted into a library, find the {@code {libId}Bundle}
+     * If the consumer opted into a library, find the {@code libBundle}
      * configuration registered by {@link LibraryBundleConfigurator} and feed
      * it onto the populate task as {@code libraryBundleJars}. Both
      * configurators run in {@code afterEvaluate}; relying on configuration
@@ -177,21 +176,19 @@ public final class ResourcesConfigurator implements Configurator {
             AllayExtension extension,
             TaskProvider<PopulateModResourcesTask> populate,
             AllayProperties properties) {
-        LibraryExtension library = extension.getLibrary();
-        String libraryId = properties.libraryId.getOrNull();
-        if (libraryId == null || libraryId.isBlank() || !library.isActive(libraryId)) {
+        if (!properties.hasLibraryBundle()) {
             return;
         }
-        LibraryIdentity identity = LibraryIdentity.parse(libraryId);
-        Configuration bundle = project.getConfigurations().findByName(identity.bundleConfigurationName());
+        LibraryIdentity identity = LibraryIdentity.parse(properties.libraryId.get());
+        Configuration bundle = project.getConfigurations().findByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
         if (bundle == null) {
             // LibraryBundleConfigurator skipped registration — should not happen
-            // when library.isActive() is true and we're not in library mode, but
+            // when hasLibraryBundle() is true and we're not in library mode, but
             // a defensive log keeps a future regression visible without crashing.
             project.getLogger().warn(
-                    "Allay: library is active but bundle configuration '{}' is missing — "
+                    "Allay: library bundling is active but '{}' configuration is missing — "
                             + "library lang merge will skip.",
-                    identity.bundleConfigurationName());
+                    LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
             return;
         }
         FileCollection bundleFiles = bundle;

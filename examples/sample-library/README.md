@@ -1,6 +1,6 @@
 # sample-library
 
-Demonstrates Allay's library mode (SPEC §4.5 / §11f). `configureForLibrary()` flips the project into "this project IS the library" mode, which disables `populateModResources`, `generateConstants`, `generateBundleInfo`, and the relocating shadow JAR. The library publishes a normal `jar` as its primary artifact — consumers bundle it via [`sample-consumer`](../sample-consumer/)'s `library { coordinates.set("com.example:samplelib") }` block.
+Demonstrates Allay's library mode (SPEC §4.5 / §11f). `configureForLibrary()` flips the project into "this project IS the library" mode, which disables `populateModResources`, `generateConstants`, `generateBundleInfo`, and the relocating shadow JAR. The library publishes a normal `jar` as its primary artifact — consumers bundle it by setting `library_id=com.example:samplelib` + `library_version=…` in [`sample-consumer`](../sample-consumer/)'s `gradle.properties` (AL-002 — was a DSL block).
 
 ## Running it
 

@@ -64,6 +64,8 @@ public final class AllayProperties {
     public final Provider<Boolean> initLoaderTesting;
     public final Provider<String> qslVersion;
     public final Provider<String> libraryId;
+    public final Provider<String> libraryVersion;
+    public final Provider<Boolean> libraryPerLoader;
     public final Provider<String> jetbrainsAnnotations;
     public final Provider<Boolean> allayPluginMavenLocal;
     public final Provider<Boolean> allayPluginSnapshot;
@@ -108,6 +110,8 @@ public final class AllayProperties {
         this.initLoaderTesting = property("init_loader_testing").map(Boolean::parseBoolean).orElse(false);
         this.qslVersion = property("qsl_version");
         this.libraryId = property("library_id");
+        this.libraryVersion = property("library_version");
+        this.libraryPerLoader = property("library_per_loader").map(Boolean::parseBoolean).orElse(false);
         this.jetbrainsAnnotations = property("jetbrains_annotations");
         this.allayPluginMavenLocal = property("allay_plugin_maven_local").map(Boolean::parseBoolean).orElse(true);
         this.allayPluginSnapshot = property("allay_plugin_snapshot").map(Boolean::parseBoolean).orElse(false);
@@ -167,6 +171,40 @@ public final class AllayProperties {
                             + String.join(", ", missing) + "."
                             + " See SPEC.md §3.1 for the required property surface.");
         }
+    }
+
+    /**
+     * AL-002: library bundling is active when both {@code library_id} and
+     * {@code library_version} are set (non-blank). The two properties form
+     * the gate together — {@code library_id} alone names a library Allay
+     * could bundle, but without {@code library_version} the BOM coordinate
+     * can't be formed and no relocation source / asset namespace makes
+     * sense. Activation lives here on {@link AllayProperties} rather than
+     * a DSL extension so {@link me.roundaround.allay.config.LibraryBundleConfigurator}
+     * and its callers ({@link me.roundaround.allay.config.ResourcesConfigurator},
+     * {@link me.roundaround.allay.config.AnnotationsConfigurator},
+     * {@link me.roundaround.allay.config.CleanupConfigurator},
+     * {@link me.roundaround.allay.config.PublishingConfigurator},
+     * {@link me.roundaround.allay.config.ModHostingPublishingConfigurator})
+     * share one source of truth without round-tripping through the
+     * extension.
+     */
+    public boolean hasLibraryBundle() {
+        String libId = libraryId.getOrNull();
+        String libVersion = libraryVersion.getOrNull();
+        return libId != null && !libId.isBlank()
+                && libVersion != null && !libVersion.isBlank();
+    }
+
+    /**
+     * AL-002: the library's full coordinate suffix
+     * ({@code {libraryVersion}+{minecraftVersion}}), mirroring
+     * {@link #fullVersion()}'s project-version shape. Used to form the
+     * BOM platform dep added to the {@code libBundle} configuration and
+     * to log the bundled library identity at apply time.
+     */
+    public Provider<String> libraryFullVersion() {
+        return libraryVersion.zip(minecraftVersion, (v, mc) -> v + "+" + mc);
     }
 
     /**

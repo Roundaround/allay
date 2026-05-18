@@ -20,7 +20,7 @@ class LibraryBundleConfiguratorPerLoaderRewriteTest {
 
     @Test
     void rewritesUnPrefixedModuleToActiveLoaderForm() {
-        // Consumer wrote `troveBundle("me.roundaround:trove-config-gui")`;
+        // Consumer wrote `"libBundle"("me.roundaround:trove-config-gui")`;
         // the rule rewrites to the loader-axis variant.
         assertEquals("trove-fabric-config-gui",
                 computePerLoaderRewrite(LIB_GROUP, "trove-config-gui", LIB_GROUP, LIB_ID, "fabric"));

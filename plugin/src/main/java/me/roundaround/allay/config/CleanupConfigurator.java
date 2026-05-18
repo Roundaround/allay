@@ -1,8 +1,6 @@
 package me.roundaround.allay.config;
 
 import me.roundaround.allay.Constants;
-import me.roundaround.allay.dsl.AllayExtension;
-import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
 import org.gradle.api.Project;
 import org.gradle.api.tasks.Delete;
@@ -82,18 +80,18 @@ public final class CleanupConfigurator implements Configurator {
 
         // Plus the active library's full group dir, when one's configured.
         // The library is parameterized via the library_id property — any
-        // group:id pair the consumer chooses. Read the property at task time
-        // to avoid stashing a stale value.
+        // group:id pair the consumer chooses. AL-002: activation now also
+        // requires library_version (since the retired library {} DSL block
+        // owned the version field). Read both at task time so changes after
+        // configurator-apply still take effect.
         Object libraryIdRaw = project.findProperty("library_id");
-        AllayExtension extension = project.getExtensions().findByType(AllayExtension.class);
+        Object libraryVersionRaw = project.findProperty("library_version");
         if (libraryIdRaw instanceof String libraryId
                 && !libraryId.isBlank()
-                && extension != null) {
-            LibraryExtension library = extension.getLibrary();
-            if (library != null && library.isActive(libraryId)) {
-                String libGroup = LibraryIdentity.parse(libraryId).group();
-                targets.add(modulesCacheRoot.resolve(libGroup).toFile());
-            }
+                && libraryVersionRaw instanceof String libraryVersion
+                && !libraryVersion.isBlank()) {
+            String libGroup = LibraryIdentity.parse(libraryId).group();
+            targets.add(modulesCacheRoot.resolve(libGroup).toFile());
         }
         return targets;
     }

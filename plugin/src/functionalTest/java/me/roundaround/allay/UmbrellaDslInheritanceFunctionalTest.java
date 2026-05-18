@@ -52,18 +52,15 @@ class UmbrellaDslInheritanceFunctionalTest {
                 minecraft_version=26.1
                 """);
         // Umbrella's allay {} block: shared modrinth.projectId + release.versionType +
-        // library.version + release.sourcesJar. None of these are re-declared on
-        // either loader subproject below.
+        // release.sourcesJar. None of these are re-declared on either loader
+        // subproject below. (AL-002: library bundling no longer flows through
+        // the DSL — see the property-driven path tested separately.)
         write(new File(projectDir, "build.gradle.kts"), """
                 plugins {
                     id("me.roundaround.allay")
                 }
 
                 allay {
-                    library {
-                        version = "5.0.0"
-                        perLoader = true
-                    }
                     modrinth {
                         projectId = "umbrella-mod-slug"
                     }
@@ -89,14 +86,10 @@ class UmbrellaDslInheritanceFunctionalTest {
                 // should come from the umbrella's inheritance.
                 tasks.register("printDsl") {
                     val ext = project.extensions.getByType(me.roundaround.allay.dsl.AllayExtension::class.java)
-                    val libVersion = ext.library.version.get()
-                    val perLoader = ext.library.perLoader.get()
                     val modrinthId = ext.modrinth.projectId.get()
                     val versionType = ext.release.versionType.get()
                     val sourcesJar = ext.release.sourcesJar.get()
                     doLast {
-                        println("FABRIC_LIB_VERSION: " + libVersion)
-                        println("FABRIC_PER_LOADER: " + perLoader)
                         println("FABRIC_MODRINTH_ID: " + modrinthId)
                         println("FABRIC_VERSION_TYPE: " + versionType)
                         println("FABRIC_SOURCES_JAR: " + sourcesJar)
@@ -118,11 +111,9 @@ class UmbrellaDslInheritanceFunctionalTest {
                 // NeoForge mirrors Fabric — same inheritance, no local overrides.
                 tasks.register("printDsl") {
                     val ext = project.extensions.getByType(me.roundaround.allay.dsl.AllayExtension::class.java)
-                    val libVersion = ext.library.version.get()
                     val modrinthId = ext.modrinth.projectId.get()
                     val versionType = ext.release.versionType.get()
                     doLast {
-                        println("NEOFORGE_LIB_VERSION: " + libVersion)
                         println("NEOFORGE_MODRINTH_ID: " + modrinthId)
                         println("NEOFORGE_VERSION_TYPE: " + versionType)
                     }
@@ -132,10 +123,6 @@ class UmbrellaDslInheritanceFunctionalTest {
         String out = run(":fabric:printDsl", ":neoforge:printDsl").getOutput();
 
         // Fabric subproject sees every umbrella-declared value.
-        assertTrue(out.contains("FABRIC_LIB_VERSION: 5.0.0"),
-                "library.version inherits from umbrella: " + out);
-        assertTrue(out.contains("FABRIC_PER_LOADER: true"),
-                "library.perLoader inherits from umbrella: " + out);
         assertTrue(out.contains("FABRIC_MODRINTH_ID: umbrella-mod-slug"),
                 "modrinth.projectId inherits from umbrella: " + out);
         assertTrue(out.contains("FABRIC_VERSION_TYPE: beta"),
@@ -145,8 +132,6 @@ class UmbrellaDslInheritanceFunctionalTest {
 
         // NeoForge sees the same inherited values — convention wiring isn't
         // single-shot, every subproject independently inherits.
-        assertTrue(out.contains("NEOFORGE_LIB_VERSION: 5.0.0"),
-                "library.version inherits on the second subproject too: " + out);
         assertTrue(out.contains("NEOFORGE_MODRINTH_ID: umbrella-mod-slug"),
                 "modrinth.projectId inherits on the second subproject too: " + out);
         assertTrue(out.contains("NEOFORGE_VERSION_TYPE: beta"),

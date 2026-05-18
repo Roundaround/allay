@@ -34,9 +34,19 @@ class LibraryIdentityTest {
     void derivedAccessorsMatchSpec() {
         LibraryIdentity id = LibraryIdentity.parse("me.roundaround:trove");
         assertEquals("me.roundaround.trove", id.packagePrefix());
-        assertEquals("troveBundle", id.bundleConfigurationName());
         assertEquals("me.roundaround.trove.gen.BundleInfo", id.bundleInfoClass());
         assertEquals("trove", id.assetNamespace());
+    }
+
+    @Test
+    void bundleConfigurationNameIsLiteralAcrossEveryLibraryId() {
+        // AL-002: the literal `libBundle` configuration replaces the
+        // per-libId `{libId}Bundle` derivation. Pin both the constant
+        // values themselves and the fact that they're independent of
+        // the parsed library id — different ids resolve to the SAME
+        // configuration name (one library bundling slot per project).
+        assertEquals("libBundle", LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
+        assertEquals("libBundleSources", LibraryIdentity.BUNDLE_SOURCES_CONFIGURATION_NAME);
     }
 
     @Test

@@ -26,20 +26,16 @@ class AllayDslFunctionalTest {
     @Test
     void fullDslEvaluatesUnderConfigurationCache() throws IOException {
         writeSettings();
-        writeGradleProperties("library_id=me.roundaround:samplelib\n");
+        // AL-002: library bundling moved to gradle.properties entirely
+        // (`library_id`, `library_version`, `library_per_loader`). The
+        // retired `library { … }` DSL block went away.
+        writeGradleProperties("library_id=me.roundaround:samplelib\nlibrary_version=1.0.0\nlibrary_per_loader=false\n");
         write(new File(projectDir, "build.gradle.kts"), """
                 plugins {
                     id("me.roundaround.allay")
                 }
 
                 allay {
-                    library {
-                        // Library identity is set via the `library_id` property
-                        // (see writeGradleProperties below) — not the DSL.
-                        version = "1.0.0"
-                        perLoader = false
-                    }
-
                     constants {
                         put("FOO", 42)
                         put("BAR", "hello")

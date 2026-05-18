@@ -3,7 +3,6 @@ package me.roundaround.allay.config;
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.annotations.ProcessAnnotationsTask;
 import me.roundaround.allay.dsl.AllayExtension;
-import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
 import me.roundaround.allay.game.FetchGameJarsTask;
 import org.gradle.api.Project;
@@ -27,8 +26,8 @@ import org.gradle.api.tasks.TaskProvider;
  * toggle.
  *
  * <p>AL-018: when the consumer opts into a bundled library, the
- * {@code {libId}Bundle} configuration's resolved files are wired onto
- * the task as {@code libraryBundleJars} so the scanner can fold the
+ * {@code libBundle} configuration's resolved files are wired onto the
+ * task as {@code libraryBundleJars} so the scanner can fold the
  * library's interface-injection metadata into the consumer's manifest.
  * Same afterEvaluate dance + configuration lookup pattern that
  * {@link ResourcesConfigurator#wireLibraryBundleJars} uses for lang-merge
@@ -86,15 +85,15 @@ public final class AnnotationsConfigurator implements Configurator {
     }
 
     /**
-     * AL-018: feed the {@code {libId}Bundle} configuration's resolved
-     * JARs onto {@code processAnnotations} so the scanner picks up the
+     * AL-018: feed the {@code libBundle} configuration's resolved JARs
+     * onto {@code processAnnotations} so the scanner picks up the
      * library's interface-injection declarations. No-op when:
      * <ul>
-     *   <li>the project doesn't have a {@code library_id} set,</li>
-     *   <li>{@link LibraryExtension#isActive} returns false (no version,
-     *       or library mode is on — a library project doesn't bundle
+     *   <li>{@link AllayProperties#hasLibraryBundle()} returns false
+     *       ({@code library_id} or {@code library_version} unset),</li>
+     *   <li>this project IS the library (a library project doesn't bundle
      *       itself), or</li>
-     *   <li>the {@code {libId}Bundle} configuration is missing (would be
+     *   <li>the {@code libBundle} configuration is missing (would be
      *       a programmer error in {@link LibraryBundleConfigurator}, not
      *       a user-actionable error — log and skip).</li>
      * </ul>
@@ -103,21 +102,22 @@ public final class AnnotationsConfigurator implements Configurator {
             Project project,
             AllayExtension extension,
             TaskProvider<ProcessAnnotationsTask> processAnnotations) {
-        LibraryExtension library = extension.getLibrary();
-        String libraryId = properties.libraryId.getOrNull();
-        if (libraryId == null || libraryId.isBlank() || !library.isActive(libraryId)) {
+        if (!properties.hasLibraryBundle()) {
             return;
         }
         if (extension.isConfiguredForLibrary()) {
             return;
         }
-        LibraryIdentity identity = LibraryIdentity.parse(libraryId);
-        Configuration bundle = project.getConfigurations().findByName(identity.bundleConfigurationName());
+        // LibraryIdentity.parse is still used elsewhere; calling it once
+        // here keeps the validation path consistent even though the
+        // bundle config name is now a constant.
+        LibraryIdentity.parse(properties.libraryId.get());
+        Configuration bundle = project.getConfigurations().findByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
         if (bundle == null) {
             project.getLogger().warn(
-                    "Allay AL-018: library is active but bundle configuration '{}' is missing — "
+                    "Allay AL-018: library bundling is active but '{}' configuration is missing — "
                             + "library interface-injection scan will skip.",
-                    identity.bundleConfigurationName());
+                    LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
             return;
         }
         FileCollection bundleFiles = bundle;

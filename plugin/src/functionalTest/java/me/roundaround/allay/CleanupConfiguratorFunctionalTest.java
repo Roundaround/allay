@@ -90,11 +90,6 @@ class CleanupConfiguratorFunctionalTest {
     @Test
     void deleteCachedPluginTargetsIncludeLibraryGroupWhenLibraryActive() throws IOException {
         writeBuild("""
-                allay {
-                    library {
-                        version.set("1.0.0")
-                    }
-                }
                 tasks.register("printTargets") {
                     val task = tasks.named<Delete>("deleteCachedPlugin")
                     val targets = task.get().delete.flatMap { d ->
@@ -114,7 +109,9 @@ class CleanupConfiguratorFunctionalTest {
                     doLast { targets.forEach { println("TARGET: " + it) } }
                 }
                 """,
-                "library_id=me.example.somelibgroup:somelib\n");
+                // AL-002: bundling activation needs both library_id AND
+                // library_version. deletionTargets reads both at task time.
+                "library_id=me.example.somelibgroup:somelib\nlibrary_version=1.0.0\n");
 
         String out = run("printTargets").getOutput();
         assertTrue(out.contains("me.example.somelibgroup"),

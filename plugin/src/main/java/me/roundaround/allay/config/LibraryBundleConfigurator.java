@@ -4,7 +4,6 @@ import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar;
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayVersion;
 import me.roundaround.allay.dsl.AllayExtension;
-import me.roundaround.allay.dsl.LibraryExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
 import me.roundaround.allay.library.GenerateBundleInfoTask;
 import me.roundaround.allay.runs.LoaderProfile;
@@ -36,17 +35,23 @@ import java.util.stream.Stream;
 /**
  * Registers the library bundle configurations (SPEC §5.4 step 1).
  *
- * <p>For an opted-in library (non-blank {@code version} + non-empty
- * {@code modules} on {@link LibraryExtension}), this configurator creates:
+ * <p>AL-002 simplification: bundling activation comes entirely from
+ * {@code gradle.properties} via {@link AllayProperties#hasLibraryBundle()}
+ * — the consumer sets {@code library_id} + {@code library_version}
+ * (optional {@code library_per_loader=true}) and the rest follows. The
+ * retired {@code library { … }} DSL block has no replacement at the DSL
+ * level; both knobs now sit alongside {@code library_id} (which had to
+ * be a property anyway so the bundle configuration could exist before
+ * the build script's {@code dependencies { … }} block evaluates).
+ *
+ * <p>For an opted-in library, this configurator creates:
  *
  * <ul>
- *   <li>{@code {libId}Bundle} — the binary-JAR feed Shadow consumes.
- *       Non-transitive (the library's own module graph closure was already
- *       computed by {@link LibraryExtension#expandedModuleIds()}; pulling
- *       transitives would drag in the library's own dependencies, which
- *       are owned by the consumer's normal {@code implementation}
- *       configuration).</li>
- *   <li>{@code {libId}BundleSources} — the {@code :sources}-classifier
+ *   <li>{@code libBundle} — literal name (AL-002, was {@code {libId}Bundle}).
+ *       The binary-JAR feed Shadow consumes. Transitive so per-module deps
+ *       declared on it close over the library's published inter-module
+ *       graph via each module's POM.</li>
+ *   <li>{@code libBundleSources} — the {@code :sources}-classifier
  *       sibling, kept on a separate configuration so the IDE can attach
  *       sources without ever leaking the source files into a source set
  *       (SPEC §5.4: "library is never extracted into the consumer's
@@ -55,9 +60,10 @@ import java.util.stream.Stream;
  *
  * <p>Both configurations are non-visible — they're internal plumbing the
  * Shadow JAR pipeline reads from, not something the consumer should depend
- * on directly. Per-module dependencies are added via
- * {@link LibraryExtension#resolvedArtifactIds(String)}, which folds in the
- * {@code perLoader} flag and the transitive module-dep expansion.
+ * on directly. The shaped {@code libBundle} configuration name is exposed
+ * as {@link LibraryIdentity#BUNDLE_CONFIGURATION_NAME} so build scripts
+ * (and Kotlin DSL accessor codegen) can spell out
+ * {@code "libBundle"("g:a")} without knowing the library's id.
  */
 public final class LibraryBundleConfigurator implements Configurator {
 
@@ -84,9 +90,9 @@ public final class LibraryBundleConfigurator implements Configurator {
         project.getPluginManager().apply("com.gradleup.shadow");
 
         // Library identity comes from the `library_id` project property
-        // (SPEC §3.2) — the {libId}Bundle Gradle configuration must exist
-        // by the time the consumer's `dependencies { … }` block runs, so
-        // we resolve identity here at apply time. When the property is
+        // (SPEC §3.2) — the libBundle Gradle configuration must exist by
+        // the time the consumer's `dependencies { … }` block runs, so we
+        // resolve identity here at apply time. When the property is
         // absent, this project isn't a library consumer and the bundle
         // configurations + generateBundleInfo task are still registered
         // (so build scripts can reference them) but stay empty / disabled.
@@ -116,11 +122,11 @@ public final class LibraryBundleConfigurator implements Configurator {
                 });
 
         // Eager configuration creation: when library_id is set, register
-        // {libId}Bundle and {libId}BundleSources NOW so the consumer's
-        // `dependencies { fooBundle(...) }` block in the build script
-        // resolves against an existing configuration. Population (legacy
-        // modules path or consumer-declared deps) feeds the same config
-        // via standard Gradle dependency-declaration channels.
+        // libBundle and libBundleSources NOW so the consumer's
+        // `dependencies { "libBundle"(...) }` block in the build script
+        // resolves against an existing configuration. Population (via
+        // consumer-declared deps on the configuration) feeds the same
+        // config through standard Gradle dependency-declaration channels.
         if (identity != null) {
             registerBundleConfigurations(project, identity);
         }
@@ -136,24 +142,21 @@ public final class LibraryBundleConfigurator implements Configurator {
         // settled.
         registerShadowJarConfigurationAction(project, extension, identity);
 
-        // Library DSL is populated from the consumer's allay { library { ... } }
-        // block, which only runs after plugin-apply. Defer dep-population
-        // and source-set wiring to afterEvaluate so we read the final
-        // library state.
+        // Most wiring (BOM platform dep, per-loader substitution, source-set
+        // wiring, assemble hookup) needs the final extension state — defer
+        // to afterEvaluate so configureForLibrary() / library properties
+        // are settled.
         project.afterEvaluate(p -> {
-            LibraryExtension library = extension.getLibrary();
-            String libraryId = properties.libraryId.getOrNull();
-
-            if (identity == null || !library.isActive(libraryId) || extension.isConfiguredForLibrary()) {
+            if (identity == null || !properties.hasLibraryBundle() || extension.isConfiguredForLibrary()) {
                 // No bundling needed — either library_id is unset, the
-                // consumer didn't fill in version/modules, or this project
-                // IS the library (it doesn't bundle itself).
+                // consumer didn't set library_version, or this project IS
+                // the library (it doesn't bundle itself).
                 generateBundleInfo.configure(t -> t.setEnabled(false));
                 return;
             }
 
-            addBomPlatformDep(p, library, identity);
-            registerPerLoaderSubstitution(p, library, identity, activeLoader.id(),
+            addBomPlatformDep(p, identity);
+            registerPerLoaderSubstitution(p, identity, activeLoader.id(),
                     properties.minecraftVersion.get());
             wireBundleInfoIntoSourceSet(p, generateBundleInfo);
             wireShadowJarOutputIntoAssemble(p);
@@ -170,22 +173,19 @@ public final class LibraryBundleConfigurator implements Configurator {
     /**
      * Register the shadowJar configuration action and the dependent jar/
      * assemble rewiring. All of this runs at task realization time, so
-     * library DSL state is read lazily inside the action body — by the
-     * time the action runs, the consumer's library {} block has been
-     * evaluated.
+     * library state is read lazily inside the action body — by the time
+     * the action runs, the consumer's properties have been resolved.
      */
     private void registerShadowJarConfigurationAction(
             Project project, AllayExtension extension, LibraryIdentity identity) {
         project.getTasks().named("shadowJar", ShadowJar.class, task -> {
-            LibraryExtension library = extension.getLibrary();
-            String libraryId = properties.libraryId.getOrNull();
-            if (identity == null || !library.isActive(libraryId) || extension.isConfiguredForLibrary()) {
+            if (identity == null || !properties.hasLibraryBundle() || extension.isConfiguredForLibrary()) {
                 // Bundling not active: shadowJar stays registered (so build scripts
                 // that reference it don't fail) but produces nothing.
                 task.setEnabled(false);
                 return;
             }
-            applyShadowJarConfiguration(project, task, library, identity);
+            applyShadowJarConfiguration(project, task, identity);
         });
 
         // Disable the standard jar when bundling is active — its output would
@@ -193,9 +193,7 @@ public final class LibraryBundleConfigurator implements Configurator {
         // be ambiguous. Read library state lazily for the same reason.
         project.getTasks().named("jar", Jar.class, task -> {
             AllayExtension ext = project.getExtensions().getByType(AllayExtension.class);
-            LibraryExtension library = ext.getLibrary();
-            String libraryId = properties.libraryId.getOrNull();
-            if (identity != null && library.isActive(libraryId) && !ext.isConfiguredForLibrary()) {
+            if (identity != null && properties.hasLibraryBundle() && !ext.isConfiguredForLibrary()) {
                 task.setEnabled(false);
             }
         });
@@ -207,21 +205,21 @@ public final class LibraryBundleConfigurator implements Configurator {
     }
 
     /**
-     * Eager step: create the {@code {libId}Bundle} and
-     * {@code {libId}BundleSources} configurations from the
-     * property-derived identity. Runs at plugin-apply time so the
-     * consumer's {@code dependencies { fooBundle(...) }} block in the
-     * build script body has a configuration to resolve against. The
-     * configurations start empty; population comes entirely from the
-     * consumer's dep declarations on those configurations, with the
-     * library's inter-module graph closed transitively through the
-     * published POMs (SPEC §5.4, Trove SPEC §3.4).
+     * Eager step: create the {@code libBundle} and {@code libBundleSources}
+     * configurations from the property-derived identity. Runs at
+     * plugin-apply time so the consumer's
+     * {@code dependencies { "libBundle"(...) }} block in the build script
+     * body has a configuration to resolve against. The configurations
+     * start empty; population comes entirely from the consumer's dep
+     * declarations on those configurations, with the library's
+     * inter-module graph closed transitively through the published POMs
+     * (SPEC §5.4, Trove SPEC §3.4).
      */
     private static void registerBundleConfigurations(Project project, LibraryIdentity identity) {
         ConfigurationContainer configurations = project.getConfigurations();
 
-        String bundleName = identity.bundleConfigurationName();
-        String sourcesName = bundleName + "Sources";
+        String bundleName = LibraryIdentity.BUNDLE_CONFIGURATION_NAME;
+        String sourcesName = LibraryIdentity.BUNDLE_SOURCES_CONFIGURATION_NAME;
 
         // Single-config bucket form: accepts dependency declarations AND
         // can be resolved into files (the Shadow JAR pulls files off this
@@ -234,8 +232,7 @@ public final class LibraryBundleConfigurator implements Configurator {
         // in each module's POM). Library POMs MUST keep loader / game /
         // shared-mixin deps on compileOnly so they stay out of the POM —
         // see Allay SPEC §5.4 and Trove SPEC §3.4 for the load-bearing
-        // rules. A6 (the library-mode compileOnly scope fix) enforces
-        // this from Allay's side when the library is built with Allay.
+        // rules.
         configurations.create(bundleName, c -> {
             c.setTransitive(true);
             c.setCanBeConsumed(false);
@@ -258,10 +255,8 @@ public final class LibraryBundleConfigurator implements Configurator {
         });
 
         // Wire the bundle into the consumer's compile and runtime classpaths.
-        // Without this, consumer source that references library types
-        // (the whole point of bundling) doesn't compile — A5 dropped the
-        // legacy `populateBundleConfigurations` path that handled this
-        // implicitly, and the redesign left the classpath wiring out.
+        // Without this, consumer source that references library types (the
+        // whole point of bundling) doesn't compile.
         //
         // Why compile + runtime + test variants:
         //   - compileClasspath: consumer source references library types
@@ -276,12 +271,6 @@ public final class LibraryBundleConfigurator implements Configurator {
         // extendsFrom on a `canBeResolved=true` configuration is a
         // dual-role pattern — bundle is both the dependency bucket the
         // consumer declares deps on AND the resolvable Shadow reads from.
-        // Splitting into a `{libId}BundleDeps` (bucket) + `{libId}Bundle`
-        // (resolvable that extends the bucket) would be more idiomatic
-        // but changes the consumer DSL (`troveBundle("...")` becomes
-        // `troveBundleDeps("...")` or similar). The dual-role form works
-        // and preserves the public-facing config name. The library DSL
-        // is locked at A5; restructuring is post-v5.
         configurations.named("compileClasspath", c -> c.extendsFrom(configurations.getByName(bundleName)));
         configurations.named("runtimeClasspath", c -> c.extendsFrom(configurations.getByName(bundleName)));
         configurations.named("testCompileClasspath", c -> c.extendsFrom(configurations.getByName(bundleName)));
@@ -341,36 +330,36 @@ public final class LibraryBundleConfigurator implements Configurator {
     }
 
     /**
-     * Register a dependency-substitution rule on {@code {libId}Bundle}
-     * (SPEC §4.1) that rewrites consumer-declared module deps to the
-     * active loader's variant when {@code library.perLoader = true}.
-     * Lets consumers in a multi-loader build write loader-portable coords
-     * like {@code troveBundle("me.roundaround:trove-config-gui")} and
-     * have the right artifact resolved automatically.
+     * Register a dependency-substitution rule on {@code libBundle} (SPEC §4.0)
+     * that rewrites consumer-declared module deps to the active loader's
+     * variant when {@code library_per_loader=true}. Lets consumers in a
+     * multi-loader build write loader-portable coords like
+     * {@code "libBundle"("me.roundaround:trove-config-gui")} and have the
+     * right artifact resolved automatically.
      *
      * <p>The substitution rule is the single source of truth for loader-
      * axis selection. The skip rules in {@link #computePerLoaderRewrite}
      * (BOM artifact, already-prefixed coords, foreign groups) keep the
      * rewrite idempotent and confined to the library's own modules.
      */
-    private static void registerPerLoaderSubstitution(
-            Project project, LibraryExtension library, LibraryIdentity identity,
-            String loaderId, String minecraftVersion) {
-        if (!library.getPerLoader().getOrElse(false)) {
+    private void registerPerLoaderSubstitution(
+            Project project, LibraryIdentity identity, String loaderId, String minecraftVersion) {
+        if (!properties.libraryPerLoader.getOrElse(false)) {
             return;
         }
         String libGroup = identity.group();
         String libId = identity.id();
-        String bundleName = identity.bundleConfigurationName();
-        // Per the BOM contract (Allay SPEC §4.1, Trove SPEC §3.4 / T3):
+        String bundleName = LibraryIdentity.BUNDLE_CONFIGURATION_NAME;
+        // Per the BOM contract (Allay SPEC §4.0, Trove SPEC §3.4 / T3):
         // every artifact pinned in {libId}-bom:V+MC carries the same version
         // (V+MC). Gradle's useTarget(...) requires a fully-specified G:A:V,
-        // so when the consumer's coord is bare (e.g. `troveBundle("...trove-config-gui")`
-        // — the version-less form the BOM is meant to support) we fill in
-        // the BOM's version. The BOM itself still gets resolved (via the
-        // platform() dep added by addBomPlatformDep), but the substituted
-        // target now passes Gradle's coord-format validation.
-        String libraryVersion = library.getVersion().get();
+        // so when the consumer's coord is bare (e.g.
+        // `"libBundle"("...trove-config-gui")` — the version-less form the
+        // BOM is meant to support) we fill in the BOM's version. The BOM
+        // itself still gets resolved (via the platform() dep added by
+        // addBomPlatformDep), but the substituted target now passes
+        // Gradle's coord-format validation.
+        String libraryVersion = properties.libraryVersion.get();
         String bomManagedVersion = libraryVersion + "+" + minecraftVersion;
 
         // Dependency-substitution rules are per-configuration. Bundle gets the
@@ -400,34 +389,33 @@ public final class LibraryBundleConfigurator implements Configurator {
                         // the consumer's coord is bare (BOM-managed version,
                         // the documented path), fill in the BOM's version —
                         // every artifact in {libId}-bom shares it by
-                        // construction (Trove T3 / Allay SPEC §4.1).
+                        // construction (Trove T3 / Allay SPEC §4.0).
                         String version = (ms.getVersion() == null || ms.getVersion().isEmpty())
                                 ? bomManagedVersion
                                 : ms.getVersion();
                         sub.useTarget(libGroup + ":" + newModule + ":" + version,
-                                "Allay perLoader: rewrite to active loader '" + loaderId + "'");
+                                "Allay library_per_loader: rewrite to active loader '" + loaderId + "'");
                     }));
         }
     }
 
     /**
      * Add {@code {libGroup}:{libId}-bom:{version}+{minecraftVersion}}
-     * as a {@code platform(...)} dependency on {@code {libId}Bundle}
-     * (SPEC §4.1, §5.4). The BOM's {@code <dependencyManagement>} pins
-     * every {@code (loader, module)} pair at the release version, so
+     * as a {@code platform(...)} dependency on {@code libBundle} (SPEC
+     * §4.0, §5.4). The BOM's {@code <dependencyManagement>} pins every
+     * {@code (loader, module)} pair at the release version, so
      * consumer-declared module deps on the configuration don't need to
-     * spell out a version. Skipped when {@code library.version} is
-     * unset / blank — without a version, there's no BOM coord to form.
+     * spell out a version. Skipped when {@code library_version} is unset
+     * / blank — without a version, there's no BOM coord to form.
      */
-    private void addBomPlatformDep(
-            Project project, LibraryExtension library, LibraryIdentity identity) {
-        String version = library.getVersion().getOrNull();
+    private void addBomPlatformDep(Project project, LibraryIdentity identity) {
+        String version = properties.libraryVersion.getOrNull();
         if (version == null || version.isBlank()) {
             return;
         }
         DependencyHandler dependencies = project.getDependencies();
         String bomCoord = identity.bomCoordinate(version, properties.minecraftVersion.get());
-        dependencies.add(identity.bundleConfigurationName(), dependencies.platform(bomCoord));
+        dependencies.add(LibraryIdentity.BUNDLE_CONFIGURATION_NAME, dependencies.platform(bomCoord));
     }
 
     private static void wireBundleInfoIntoSourceSet(
@@ -443,7 +431,7 @@ public final class LibraryBundleConfigurator implements Configurator {
      * and configure {@code shadowJar} for the SPEC §5.9 contract:
      *
      * <ul>
-     *   <li>Pull files off {@code {libId}Bundle} (binary JARs, never sources).</li>
+     *   <li>Pull files off {@code libBundle} (binary JARs, never sources).</li>
      *   <li>Relocate {@code {libGroup}.{libId}} → {@code {groupId}.{modId}.{libId}}.
      *       Shadow rewrites bytecode references; the {@code doLast} hook below
      *       handles the JSON resource files Shadow doesn't touch.</li>
@@ -467,11 +455,24 @@ public final class LibraryBundleConfigurator implements Configurator {
      *       {@code *.mixins.json} and the consumer's mod manifest.</li>
      * </ul>
      *
+     * <p>AL-002 note on "extras" auto-detection: every exclude / rewrite
+     * below is path-keyed (e.g. {@code assets/{libNamespace}/lang/**}),
+     * so a bundled library that doesn't ship lang files / mixin configs /
+     * class tweakers contributes nothing at those paths and the exclude
+     * is silently a no-op. The {@code populateModResources}-side
+     * extractors ({@link me.roundaround.allay.resources.LibraryLangExtractor},
+     * {@link me.roundaround.allay.resources.LibraryMixinExtractor},
+     * {@link me.roundaround.allay.resources.LibraryClassTweakerExtractor})
+     * are equally no-op when the corresponding JAR entry is absent. The
+     * net effect: bundling a plain Java library degrades to
+     * {@code implementation} + Shadow-relocate, which is the AL-002
+     * "any Java library" promise.
+     *
      * <p>Standard {@code jar} disabled, {@code assemble} routed through
      * {@code shadowJar}.
      */
     private void applyShadowJarConfiguration(
-            Project project, ShadowJar task, LibraryExtension library, LibraryIdentity identity) {
+            Project project, ShadowJar task, LibraryIdentity identity) {
         String groupId = properties.groupId.get();
         String modId = properties.modId.get();
         String modManifestPath = activeLoader.modManifestPath();
@@ -481,7 +482,7 @@ public final class LibraryBundleConfigurator implements Configurator {
         String allayVersion = AllayVersion.read();
 
         Configuration bundle = project.getConfigurations()
-                .getByName(identity.bundleConfigurationName());
+                .getByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
 
         // Source: bundle config (the binary library JARs) plus the consumer's
         // own compiled output (inherited via the Jar parent's main-source-set

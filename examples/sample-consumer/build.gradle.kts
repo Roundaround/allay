@@ -1,31 +1,28 @@
 // Sample consumer mod that exercises the broad Allay DSL surface (SPEC §4).
 // Demonstrates: the annotations system, mod-hosting platform configuration,
-// constants, release metadata. Library-bundling is shown in the commented
-// `library { … }` block — uncomment once you've published a real library to
-// Maven Local under those coordinates.
+// constants, release metadata. Library-bundling is property-driven now
+// (AL-002 — was a `library { … }` DSL block); see gradle.properties for the
+// commented-out `library_id` / `library_version` lines that activate it.
 
 plugins {
     id("me.roundaround.allay")
 }
 
 allay {
-    // -- Library bundling (commented out by default; needs a real library
-    //    artifact published to mavenLocal or the Roundaround Maven). To
-    //    activate, set `library_id=com.example:samplelib` in this
-    //    consumer's gradle.properties — Allay creates the `samplelibBundle`
-    //    configuration at plugin-apply from that property — then add
-    //    module deps as standard Gradle dep declarations:
+    // -- Library bundling moved to gradle.properties (AL-002). Set
+    //    `library_id=com.example:samplelib` + `library_version=0.1.0` in
+    //    gradle.properties to opt in; Allay then creates the literal
+    //    `libBundle` Gradle configuration at plugin-apply (was previously
+    //    `samplelibBundle`). Add module deps as standard Gradle dep
+    //    declarations:
     //
     //      dependencies {
-    //          "samplelibBundle"("com.example:samplelib-core")
+    //          "libBundle"("com.example:samplelib-core")
     //      }
     //
-    //    The `library.version` below pins the BOM; per-module deps stay
-    //    version-less. Transitive closure across modules flows from each
-    //    module's published POM.
-    // library {
-    //     version.set("0.1.0")
-    // }
+    //    `library_version` pins the BOM; per-module deps stay version-less.
+    //    Transitive closure across modules flows from each module's
+    //    published POM.
 
     // Constants generation (SPEC §5.7) — emits {groupId}.{modId-as-dots}.generated.Constants.
     // Enabled implicitly when any value is registered; setEnabled(false) suppresses it.

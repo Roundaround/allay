@@ -112,7 +112,7 @@ class ResourcesConfiguratorFunctionalTest {
         write(new File(projectDir, "settings.gradle.kts"),
                 "rootProject.name = \"allay-lib-lang-test\"\n");
         // Don't opt into the real library — that would force resolution of the
-        // {libId}Bundle config against a Maven repo that doesn't have our fixture.
+        // `libBundle` config (AL-002) against a Maven repo that doesn't have our fixture.
         // Instead, leave the consumer in non-bundling mode and manually populate
         // the task's libraryBundleJars + libraryAssetNamespace inputs with the
         // fixture JAR. This exercises the same code path PopulateModResourcesTask
