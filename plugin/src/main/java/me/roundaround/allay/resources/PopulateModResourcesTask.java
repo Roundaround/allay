@@ -2,12 +2,15 @@ package me.roundaround.allay.resources;
 
 import com.google.gson.Gson;
 import me.roundaround.allay.annotations.ScanResult;
+import me.roundaround.allay.dsl.BundledLibraryArtifact;
+import me.roundaround.allay.dsl.LibraryIdentity;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
+import org.gradle.api.provider.SetProperty;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputDirectory;
 import org.gradle.api.tasks.InputFile;
@@ -18,10 +21,12 @@ import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -78,49 +83,56 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     public abstract ConfigurableFileCollection getAdditionalResourcesDirs();
 
     /**
-     * Resolved JARs from the {@code {libId}Bundle} configuration. Used to
-     * extract per-library {@code assets/{libId}/lang/} files and merge them
-     * into the consumer's lang output (SPEC §5.4 step 4). Empty when no
-     * library is opted in. Library lang files are also implicitly excluded
-     * from the Shadow JAR output by Phase 11e — this task is the canonical
-     * carrier of merged lang content.
+     * Resolved JARs from the {@code libBundle} configuration. Used to
+     * extract per-library {@code assets/{libNamespace}/lang/} files +
+     * mixin configs + class tweakers and merge them into the consumer's
+     * outputs. Empty when no library is opted in. These JARs are also
+     * excluded from the Shadow JAR output's same-named entries — this
+     * task is the canonical carrier of the merged consumer-namespaced
+     * versions.
+     *
+     * <p>Per-library identity (asset namespace, package prefix) is derived
+     * from {@link #getLibraryArtifacts()} below at task execution time;
+     * the bare JAR files don't carry the {@code group:id} metadata needed.
      */
     @InputFiles
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getLibraryBundleJars();
 
     /**
-     * Asset namespace under which the library publishes resources, e.g.
-     * {@code "roundalib"} or {@code "trove"}. Drives the
-     * {@code assets/{libNamespace}/lang/} extraction path. Empty when no
-     * library is opted in (the lang-extraction step short-circuits).
+     * Per-artifact {@code (group, artifactId, file)} snapshots derived
+     * from the {@code libBundle} configuration's resolution. Each unique
+     * {@code (group, libraryShortName)} pair (where {@code libraryShortName}
+     * is the artifact id collapsed to its first dash-segment) defines one
+     * {@link LibraryIdentity} whose {@link LibraryIdentity#assetNamespace()
+     * assetNamespace} + {@link LibraryIdentity#packagePrefix() packagePrefix}
+     * drive the per-library lang / mixin / class-tweaker extraction loop
+     * below.
+     *
+     * <p>{@link BundledLibraryArtifact} is the CC-friendly stand-in for
+     * Gradle's own {@code ResolvedArtifactResult}, which the configuration
+     * cache refuses to serialize.
      */
     @Input
-    @Optional
-    public abstract Property<String> getLibraryAssetNamespace();
+    public abstract SetProperty<BundledLibraryArtifact> getLibraryArtifacts();
 
     /**
-     * The library's own root package — e.g. {@code "me.roundaround.roundalib"}
-     * — derived from {@link me.roundaround.allay.dsl.LibraryIdentity#packagePrefix()}.
-     * Drives the rewrite of each library mixin config's {@code package} field
-     * so it points at the post-Shadow-relocation namespace
-     * ({@link #getRelocatedLibraryPackagePrefix()}). Empty when no library
-     * is opted in (the mixin-extraction step short-circuits).
+     * Test fallback — a single-library {@code group:libraryShortName}
+     * pair to apply when {@link #getLibraryArtifacts()} is empty. The
+     * normal configurator wiring always sets {@code libraryArtifacts}
+     * (populated from {@code libBundle}'s resolved artifacts); this
+     * fallback exists so functional tests that bypass real Gradle
+     * resolution — by setting {@code libraryBundleJars} from
+     * {@code files(...)} — can still exercise the per-library extraction
+     * code paths.
+     *
+     * <p>Set both halves together via {@code libraryFallbackGroup.set(...)}
+     * + {@code libraryFallbackShortName.set(...)}; either alone is
+     * inert. {@code @Optional} so production builds (where
+     * {@code libraryArtifacts} is the primary path) leave them unset.
      */
-    @Input
-    @Optional
-    public abstract Property<String> getLibraryPackagePrefix();
-
-    /**
-     * The post-Shadow target package — {@code {groupId}.{modId}.{libId}}.
-     * Each library mixin config's {@code package} field is rewritten from
-     * {@link #getLibraryPackagePrefix()} to this value so the rewritten
-     * config matches the relocated bytecode the Shadow JAR will produce in
-     * Phase 11e.
-     */
-    @Input
-    @Optional
-    public abstract Property<String> getRelocatedLibraryPackagePrefix();
+    @Input @Optional public abstract Property<String> getLibraryFallbackGroup();
+    @Input @Optional public abstract Property<String> getLibraryFallbackShortName();
 
     @Input
     public abstract Property<String> getGroupId();
@@ -242,10 +254,15 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
         LibraryLangExtractor.deleteRecursively(libraryLangExtract);
 
         List<Path> langSources = new ArrayList<>();
-        if (!getLibraryBundleJars().isEmpty() && getLibraryAssetNamespace().isPresent()) {
+        Map<LibraryIdentity, List<File>> libraryGroups = groupJarsByLibrary();
+        for (Map.Entry<LibraryIdentity, List<File>> entry : libraryGroups.entrySet()) {
+            // Each library walks its own assets/{libNamespace}/lang/* tree.
+            // Multi-library lang files merge into the same consumer output;
+            // collisions resolve via LangFileMerger's "last write wins"
+            // semantics, which the loop order below makes deterministic.
             langSources.addAll(LibraryLangExtractor.extract(
-                    getLibraryBundleJars(),
-                    getLibraryAssetNamespace().get(),
+                    entry.getValue(),
+                    entry.getKey().assetNamespace(),
                     libraryLangExtract));
         }
         if (resourcesDir != null) {
@@ -278,20 +295,22 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
                 modId, scanResult.mixins(), resourcesDir, outputDir));
 
         // Step 3b: extract + rewrite library mixin configs (SPEC §5.4 step 5).
-        // Walk each bundle JAR, parse the active loader's manifest to find the
-        // mixin config references, read each one, rewrite its `package` field to
-        // the post-Shadow-relocation target, write into outputDir with the
-        // {modId}. filename prefix, and add the new filenames to the list passed
-        // to the manifest patcher so the consumer manifest references them too.
-        if (!getLibraryBundleJars().isEmpty()
-                && getLibraryPackagePrefix().isPresent()
-                && getRelocatedLibraryPackagePrefix().isPresent()) {
+        // Once per library: parse the active loader's manifest to find the
+        // mixin config references, read each one, rewrite its `package` field
+        // from the library's own prefix to the post-Shadow-relocation target
+        // ({groupId}.{modId}.{libId}), write into outputDir with the {modId}.
+        // filename prefix, and add the new filenames to the list passed to
+        // the manifest patcher so the consumer manifest references them too.
+        String groupId = getGroupId().get();
+        for (Map.Entry<LibraryIdentity, List<File>> entry : libraryGroups.entrySet()) {
+            LibraryIdentity identity = entry.getKey();
+            String relocatedPrefix = groupId + "." + modId + "." + identity.id();
             List<String> libraryMixinFilenames = LibraryMixinExtractor.extract(
-                    getLibraryBundleJars(),
+                    entry.getValue(),
                     getLoaderId().get(),
                     getModManifestPath().get(),
-                    getLibraryPackagePrefix().get(),
-                    getRelocatedLibraryPackagePrefix().get(),
+                    identity.packagePrefix(),
+                    relocatedPrefix,
                     modId,
                     outputDir);
             mixinConfigFilenames.addAll(libraryMixinFilenames);
@@ -403,6 +422,40 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     }
 
     /**
+     * Group {@link #getLibraryBundleJars()} files by the {@link LibraryIdentity}
+     * derived from the matching {@link #getLibraryArtifacts()}. Returns an
+     * empty map when {@code libBundle} has no resolved artifacts.
+     *
+     * <p>The identity collapse rule matches
+     * {@link LibraryBundleConfigurator#collapseToLibraryShortName}: an artifact
+     * id like {@code trove-fabric-core} collapses to library short name
+     * {@code trove}, so {@code trove-fabric-core.jar} and
+     * {@code trove-fabric-gui.jar} share the same {@code LibraryIdentity}
+     * and get scanned for assets / mixin configs / class tweakers under the
+     * same namespace ({@code trove}).
+     */
+    private Map<LibraryIdentity, List<File>> groupJarsByLibrary() {
+        Map<LibraryIdentity, List<File>> grouped = new LinkedHashMap<>();
+        var artifacts = getLibraryArtifacts().getOrElse(java.util.Set.of());
+        for (BundledLibraryArtifact artifact : artifacts) {
+            LibraryIdentity identity = artifact.identity();
+            grouped.computeIfAbsent(identity, k -> new ArrayList<>()).add(artifact.file());
+        }
+        // Test fallback path — see getLibraryFallbackGroup() javadoc.
+        if (grouped.isEmpty()
+                && getLibraryFallbackGroup().isPresent()
+                && getLibraryFallbackShortName().isPresent()
+                && !getLibraryBundleJars().isEmpty()) {
+            LibraryIdentity fallback = new LibraryIdentity(
+                    getLibraryFallbackGroup().get(),
+                    getLibraryFallbackShortName().get());
+            List<File> jars = new ArrayList<>(getLibraryBundleJars().getFiles());
+            grouped.put(fallback, jars);
+        }
+        return grouped;
+    }
+
+    /**
      * SPEC §5.17 steps 1, 2, and 5: read the consumer's class tweaker
      * source (always {@code {modId}.classtweaker} under
      * {@code src/main/resources/}), parse library class tweakers from
@@ -441,14 +494,15 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
             return;
         }
 
-        // Library class tweakers, if any (bundle JARs + libNamespace
-        // both required — same precondition the library-mixin extractor
-        // uses).
+        // Library class tweakers, if any — one extraction pass per
+        // library, walking each library's own {libNamespace}.classtweaker
+        // entry. Empty libBundle → empty groups → empty list.
         List<me.roundaround.allay.classtweaker.ClassTweaker> librarySources = new ArrayList<>();
-        if (!getLibraryBundleJars().isEmpty() && getLibraryAssetNamespace().isPresent()) {
+        Map<LibraryIdentity, List<File>> ctLibraryGroups = groupJarsByLibrary();
+        for (Map.Entry<LibraryIdentity, List<File>> entry : ctLibraryGroups.entrySet()) {
             librarySources.addAll(LibraryClassTweakerExtractor.extract(
-                    getLibraryBundleJars(),
-                    getLibraryAssetNamespace().get()));
+                    entry.getValue(),
+                    entry.getKey().assetNamespace()));
         }
 
         Path source = resourcesDir == null ? null : resourcesDir.resolve(sourcePath);

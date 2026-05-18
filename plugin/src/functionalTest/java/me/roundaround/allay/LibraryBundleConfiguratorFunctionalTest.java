@@ -14,230 +14,70 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies SPEC §5.4 step 1 — library bundle resolution.
- *
- * <p>AL-002: the bundle configuration is a fixed literal {@code libBundle}
- * (was {@code {libId}Bundle}). Activation is driven entirely by project
- * properties — {@code library_id} (identity), {@code library_version}
- * (BOM coord), and optional {@code library_per_loader} (substitution
- * rule). The retired {@code library { … }} DSL block has no replacement
- * at the DSL level; both knobs sit in {@code gradle.properties}
- * alongside {@code library_id} for the same "must exist before the
- * build script's {@code dependencies { … }} block evaluates" reason.
+ * Verifies the {@code libBundle} configuration's contract — phase 2 of
+ * AL-002: no DSL block, no project properties, no perLoader substitution
+ * rule. Bundling activation is "any dep declared on libBundle"; per-library
+ * identity (which drives Shadow relocation, asset namespace rewriting,
+ * mixin extraction, etc.) is derived from each resolved artifact's
+ * {@code ModuleVersionIdentifier} at task execution time.
  */
 class LibraryBundleConfiguratorFunctionalTest {
     @TempDir
     File projectDir;
 
     @Test
-    void noBundleConfigWhenLibraryIdNotSet() throws IOException {
+    void libBundleAlwaysCreatedRegardlessOfDeps() throws IOException {
+        // libBundle is registered at plugin-apply time — no gating on
+        // properties or DSL state. An empty configuration just resolves
+        // to an empty file list at JAR time and the Shadow task degrades
+        // to a plain copy.
         writeBuild("""
                 tasks.register("printBundle") {
-                    val byName = configurations.findByName("libBundle")
-                    doLast { println("BUNDLE: " + (byName?.name ?: "<missing>")) }
+                    val bundle = configurations.findByName("libBundle")
+                    val sources = configurations.findByName("libBundleSources")
+                    doLast {
+                        println("BUNDLE: " + (bundle?.name ?: "<missing>"))
+                        println("SOURCES: " + (sources?.name ?: "<missing>"))
+                        println("BUNDLE_DEPS: " + (bundle?.dependencies?.size ?: -1))
+                    }
                 }
                 """);
         writeGradleProperties("");
 
         String out = run("printBundle").getOutput();
-        assertTrue(out.contains("BUNDLE: <missing>"),
-                "No bundle config created when library_id is unset: " + out);
-    }
-
-    @Test
-    void bundleConfigEagerlyCreatedWhenLibraryIdSet() throws IOException {
-        // Eager creation gates on the library_id property — the
-        // literal `libBundle` configuration must exist at plugin-apply
-        // (before afterEvaluate) so the consumer's
-        // `dependencies { "libBundle"(...) }` block resolves against an
-        // existing configuration.
-        writeBuild("""
-                tasks.register("printBundle") {
-                    val byName = configurations.findByName("libBundle")
-                    val sources = configurations.findByName("libBundleSources")
-                    doLast {
-                        println("BUNDLE: " + (byName?.name ?: "<missing>"))
-                        println("SOURCES: " + (sources?.name ?: "<missing>"))
-                    }
-                }
-                """);
-        writeGradleProperties("library_id=me.roundaround:samplelib\n");
-
-        String out = run("printBundle").getOutput();
         assertTrue(out.contains("BUNDLE: libBundle"),
-                "libBundle eagerly created when library_id is set: " + out);
+                "libBundle created at plugin-apply: " + out);
         assertTrue(out.contains("SOURCES: libBundleSources"),
-                "Sources sibling also created eagerly: " + out);
-    }
-
-    @Test
-    void bundleConfigEvenWhenLibraryVersionIsUnset() throws IOException {
-        // The configuration exists as soon as library_id is set, even if
-        // library_version is unset — library_version controls whether the
-        // BOM platform dep and per-loader substitution activate, not
-        // whether the configuration exists.
-        writeBuild("""
-                tasks.register("printBundle") {
-                    val bundle = configurations.findByName("libBundle")!!
-                    doLast {
-                        println("BUNDLE_PRESENT: " + (bundle != null))
-                        println("BUNDLE_DEPS: " + bundle.dependencies.size)
-                    }
-                }
-                """);
-        writeGradleProperties("library_id=me.roundaround:samplelib\n");
-
-        String out = run("printBundle").getOutput();
-        assertTrue(out.contains("BUNDLE_PRESENT: true"));
+                "Sources sibling created at plugin-apply: " + out);
         assertTrue(out.contains("BUNDLE_DEPS: 0"),
-                "Configuration starts empty — no deps until consumer adds them: " + out);
+                "No deps until consumer adds them: " + out);
     }
 
     @Test
-    void noBundleConfigInLibraryMode() throws IOException {
-        // Configuration is still eagerly created (the project sets
-        // library_id), but the BOM platform dep and per-loader
-        // substitution are skipped in configureForLibrary() mode — the
-        // project IS the library, it doesn't bundle itself.
+    void consumerDeclaredLibBundleDepsLandOnTheConfiguration() throws IOException {
         writeBuild("""
-                allay {
-                    configureForLibrary()
-                }
-                tasks.register("printBundle") {
-                    val byName = configurations.findByName("libBundle")
-                    val deps = byName?.dependencies?.size ?: -1
-                    doLast {
-                        println("BUNDLE_PRESENT: " + (byName != null))
-                        println("BUNDLE_DEPS: " + deps)
-                    }
-                }
-                """);
-        writeGradleProperties("library_id=me.roundaround:samplelib\nlibrary_version=1.0.0\n");
-
-        String out = run("printBundle").getOutput();
-        assertTrue(out.contains("BUNDLE_PRESENT: true"),
-                "Eager creation runs regardless of library mode: " + out);
-        assertTrue(out.contains("BUNDLE_DEPS: 0"),
-                "library-mode projects don't bundle themselves — no BOM, no consumer deps: " + out);
-    }
-
-    @Test
-    void bomPlatformDepAppearsOnBundleConfigWhenLibraryActive() throws IOException {
-        // Allay should add me.roundaround:trove-bom:{V}+{MC} as a platform()
-        // dep on libBundle so consumer-declared per-module deps stay
-        // version-less. Activation is library_id + library_version both set.
-        writeBuild("""
-                tasks.register("printPlatformDeps") {
-                    val bundle = configurations.findByName("libBundle")!!
-                    val platforms = bundle.dependencies
-                            .filter { it is org.gradle.api.artifacts.MinimalExternalModuleDependency
-                                    || (it.name?.endsWith("-bom") ?: false) }
-                            .map { "${it.group}:${it.name}:${it.version}" }
-                    doLast { platforms.forEach { println("PLATFORM_DEP: " + it) } }
-                }
-                """);
-        writeGradleProperties("library_id=me.roundaround:trove\nlibrary_version=5.0.0\n");
-
-        String out = run("printPlatformDeps").getOutput();
-        assertTrue(out.contains("PLATFORM_DEP: me.roundaround:trove-bom:5.0.0+26.1"),
-                "BOM platform dep added with {libId}-bom:{version}+{mc} coord: " + out);
-    }
-
-    @Test
-    void noBomPlatformDepWhenVersionUnset() throws IOException {
-        // Without library_version, hasLibraryBundle() returns false → no
-        // BOM dep, no perLoader substitution, generateBundleInfo /
-        // shadowJar stay disabled. The libBundle config still exists from
-        // the library_id property; it just has no platform dep.
-        writeBuild("""
-                tasks.register("printPlatformDeps") {
-                    val bundle = configurations.findByName("libBundle")!!
-                    val deps = bundle.dependencies.map { "${it.group}:${it.name}:${it.version}" }
-                    doLast { deps.forEach { println("DEP: " + it) } }
-                }
-                """);
-        writeGradleProperties("library_id=me.roundaround:trove\n");
-
-        String out = run("printPlatformDeps").getOutput();
-        assertFalse(out.contains("trove-bom"),
-                "No BOM dep when library_version is unset: " + out);
-    }
-
-    @Test
-    void perLoaderSubstitutionRewritesUnPrefixedConsumerDepToActiveLoaderForm() throws IOException {
-        // Set up a fixture maven repo containing ONLY the loader-prefixed
-        // artifact (trove-fabric-core). The consumer-declared coord
-        // `me.roundaround:trove-core:5.0.0+26.1` wouldn't resolve against
-        // the fixture repo as-is — Allay's perLoader substitution rule
-        // rewrites it to `me.roundaround:trove-fabric-core` at resolution
-        // time, which the fixture repo serves.
-        File libDir = new File(projectDir,
-                "fixture-repo/me/roundaround/trove-fabric-core/5.0.0+26.1");
-        libDir.mkdirs();
-        File libJar = new File(libDir, "trove-fabric-core-5.0.0+26.1.jar");
-        try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
-             var jos = new java.util.jar.JarOutputStream(os)) {
-            putEntry(jos, "me/roundaround/trove/core/Marker.class",
-                    synthesizeEmptyClass("me/roundaround/trove/core/Marker"));
-        }
-        write(new File(libDir, "trove-fabric-core-5.0.0+26.1.pom"),
-                stubPom("trove-fabric-core", "5.0.0+26.1", "jar"));
-
-        // BOM stub — the platform() dep Allay adds resolves against this.
-        File bomDir = new File(projectDir,
-                "fixture-repo/me/roundaround/trove-bom/5.0.0+26.1");
-        bomDir.mkdirs();
-        write(new File(bomDir, "trove-bom-5.0.0+26.1.pom"),
-                stubBomPom("trove", "5.0.0+26.1"));
-
-        write(new File(projectDir, "settings.gradle.kts"),
-                "rootProject.name = \"allay-perloader-substitution-test\"\n");
-        // Build script: only carry the consumer-declared libBundle dep
-        // using the unprefixed form. The substitution rule rewrites it to
-        // trove-fabric-core at resolution time — the fixture repo serves
-        // exactly that.
-        write(new File(projectDir, "build.gradle.kts"), """
-                plugins {
-                    id("me.roundaround.allay")
-                }
-
-                repositories {
-                    maven {
-                        name = "fixture"
-                        url = uri(file("fixture-repo"))
-                    }
-                }
-
                 dependencies {
-                    // Loader-portable form. Allay's perLoader substitution
-                    // rule rewrites this to me.roundaround:trove-fabric-core
-                    // at resolution time.
-                    "libBundle"("me.roundaround:trove-core:5.0.0+26.1")
+                    "libBundle"("me.roundaround:samplelib:1.0.0")
+                    "libBundle"("me.roundaround:trove-fabric-core:5.0.0+26.1")
                 }
-
-                tasks.register("printResolvedFiles") {
+                tasks.register("printDeps") {
                     val bundle = configurations.named("libBundle").get()
+                    val deps = bundle.dependencies.map { "${it.group}:${it.name}:${it.version}" }
                     doLast {
-                        bundle.files.forEach { println("RESOLVED: " + it.name) }
+                        println("BUNDLE_DEP_COUNT: " + deps.size)
+                        deps.forEach { println("BUNDLE_DEP: " + it) }
                     }
                 }
                 """);
-        write(new File(projectDir, "gradle.properties"), """
-                group_id=com.example
-                mod_id=testmod
-                mod_version=0.1.0
-                minecraft_version=26.1
-                loader_version=0.16.0
-                library_id=me.roundaround:trove
-                library_version=5.0.0
-                library_per_loader=true
-                """);
+        writeGradleProperties("");
 
-        String out = run("printResolvedFiles").getOutput();
-        assertTrue(out.contains("RESOLVED: trove-fabric-core-5.0.0+26.1.jar"),
-                "Substitution rule rewrote trove-core → trove-fabric-core at resolution: " + out);
-        assertFalse(out.contains("RESOLVED: trove-core-5.0.0+26.1.jar"),
-                "Unprefixed form does not appear post-substitution: " + out);
+        String out = run("printDeps").getOutput();
+        assertTrue(out.contains("BUNDLE_DEP_COUNT: 2"),
+                "Both declared deps land on libBundle: " + out);
+        assertTrue(out.contains("BUNDLE_DEP: me.roundaround:samplelib:1.0.0"),
+                "First dep: " + out);
+        assertTrue(out.contains("BUNDLE_DEP: me.roundaround:trove-fabric-core:5.0.0+26.1"),
+                "Second dep: " + out);
     }
 
     @Test
@@ -260,119 +100,17 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:trove\nlibrary_version=5.0.0\n");
-
-        String out = run("printExtensions").getOutput();
-        assertTrue(out.contains("CC_EXTENDS_BUNDLE: true"),
-                "compileClasspath extendsFrom libBundle: " + out);
-        assertTrue(out.contains("RC_EXTENDS_BUNDLE: true"),
-                "runtimeClasspath extendsFrom libBundle: " + out);
-        assertTrue(out.contains("TCC_EXTENDS_BUNDLE: true"),
-                "testCompileClasspath extendsFrom libBundle: " + out);
-        assertTrue(out.contains("TRC_EXTENDS_BUNDLE: true"),
-                "testRuntimeClasspath extendsFrom libBundle: " + out);
-    }
-
-    @Test
-    void perLoaderSubstitutionAndBomVersionFillInApplyOnCompileClasspath() throws IOException {
-        // The per-loader substitution rule has to be registered on every
-        // resolution site (not just bundle), AND useTarget(...) needs a
-        // fully-specified G:A:V so version-less consumer coords get the
-        // BOM's own version (library_version + "+" + minecraft_version)
-        // filled in.
-        //
-        // Same fixture shape as
-        // perLoaderSubstitutionRewritesUnPrefixedConsumerDepToActiveLoaderForm
-        // (trove-fabric-core JAR + trove-bom POM), but we probe
-        // compileClasspath instead of libBundle. The lenient artifact view
-        // lets non-trove deps (jetbrains annotations, allay-api,
-        // fabric-loader) fail to resolve in this isolated test env without
-        // failing the whole probe — the only file we care about is the
-        // substituted trove artifact.
-        File libDir = new File(projectDir,
-                "fixture-repo/me/roundaround/trove-fabric-core/5.0.0+26.1");
-        libDir.mkdirs();
-        File libJar = new File(libDir, "trove-fabric-core-5.0.0+26.1.jar");
-        try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
-             var jos = new java.util.jar.JarOutputStream(os)) {
-            putEntry(jos, "me/roundaround/trove/core/Marker.class",
-                    synthesizeEmptyClass("me/roundaround/trove/core/Marker"));
-        }
-        write(new File(libDir, "trove-fabric-core-5.0.0+26.1.pom"),
-                stubPom("trove-fabric-core", "5.0.0+26.1", "jar"));
-
-        File bomDir = new File(projectDir,
-                "fixture-repo/me/roundaround/trove-bom/5.0.0+26.1");
-        bomDir.mkdirs();
-        write(new File(bomDir, "trove-bom-5.0.0+26.1.pom"),
-                stubBomPom("trove", "5.0.0+26.1"));
-
-        write(new File(projectDir, "settings.gradle.kts"),
-                "rootProject.name = \"allay-cc-substitution-test\"\n");
-        write(new File(projectDir, "build.gradle.kts"), """
-                plugins {
-                    id("me.roundaround.allay")
-                }
-
-                repositories {
-                    maven {
-                        name = "fixture"
-                        url = uri(file("fixture-repo"))
-                    }
-                }
-
-                dependencies {
-                    // Version-less form — the BOM-managed path. Substitution
-                    // fills in 5.0.0+26.1 so useTarget(...) sees a
-                    // fully-specified G:A:V.
-                    "libBundle"("me.roundaround:trove-core")
-                }
-
-                tasks.register("probeCompileClasspath") {
-                    val view = configurations.named("compileClasspath").get()
-                            .incoming.artifactView { lenient(true) }.files
-                    doLast {
-                        view.forEach { println("CC_FILE: " + it.name) }
-                    }
-                }
-                """);
-        write(new File(projectDir, "gradle.properties"), """
-                group_id=com.example
-                mod_id=testmod
-                mod_version=0.1.0
-                minecraft_version=26.1
-                loader_version=0.16.0
-                library_id=me.roundaround:trove
-                library_version=5.0.0
-                library_per_loader=true
-                """);
-
-        String out = run("probeCompileClasspath").getOutput();
-        assertTrue(out.contains("CC_FILE: trove-fabric-core-5.0.0+26.1.jar"),
-                "compileClasspath resolves the substituted + BOM-versioned trove-fabric-core artifact: " + out);
-        assertFalse(out.contains("CC_FILE: trove-core-5.0.0+26.1.jar"),
-                "Unprefixed form does not appear post-substitution on compileClasspath: " + out);
-        assertFalse(out.contains("CC_FILE: trove-core-.jar"),
-                "Version-less artifact name does not appear (BOM-managed version filled in): " + out);
-    }
-
-    @Test
-    void generateBundleInfoTaskAlwaysRegisteredButDisabledWhenLibraryInactive() throws IOException {
-        writeBuild("""
-                tasks.register("printState") {
-                    val task = tasks.named("generateBundleInfo")
-                    doLast { println("ENABLED: " + task.get().enabled) }
-                }
-                """);
         writeGradleProperties("");
 
-        String out = run("printState").getOutput();
-        assertTrue(out.contains("ENABLED: false"),
-                "generateBundleInfo registered but disabled when library_id is unset: " + out);
+        String out = run("printExtensions").getOutput();
+        assertTrue(out.contains("CC_EXTENDS_BUNDLE: true"));
+        assertTrue(out.contains("RC_EXTENDS_BUNDLE: true"));
+        assertTrue(out.contains("TCC_EXTENDS_BUNDLE: true"));
+        assertTrue(out.contains("TRC_EXTENDS_BUNDLE: true"));
     }
 
     @Test
-    void generateBundleInfoTaskDisabledInLibraryMode() throws IOException {
+    void generateBundleInfoTaskAlwaysRegisteredButDisabledInLibraryMode() throws IOException {
         writeBuild("""
                 allay {
                     configureForLibrary()
@@ -382,7 +120,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                     doLast { println("ENABLED: " + task.get().enabled) }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:samplelib\nlibrary_version=1.0.0\n");
+        writeGradleProperties("");
 
         String out = run("printState").getOutput();
         assertTrue(out.contains("ENABLED: false"),
@@ -390,45 +128,10 @@ class LibraryBundleConfiguratorFunctionalTest {
     }
 
     @Test
-    void generateBundleInfoEmitsClassUnderLibraryNamespace() throws IOException {
-        writeBuild("");
-        writeGradleProperties("library_id=me.roundaround:samplelib\nlibrary_version=1.0.0\n");
-
-        run("generateBundleInfo");
-
-        File generated = new File(projectDir,
-                "build/generated/sources/java/bundle-info/me/roundaround/samplelib/gen/BundleInfo.java");
-        assertTrue(generated.exists(),
-                "BundleInfo.java written under the LIBRARY namespace, not the consumer's. "
-                        + "Path = " + generated);
-
-        String content = java.nio.file.Files.readString(generated.toPath());
-        assertTrue(content.contains("package me.roundaround.samplelib.gen;"),
-                "package matches library namespace: " + content);
-        assertTrue(content.contains("MOD_ID = \"testmod\""),
-                "consumer's mod_id injected into the library namespace: " + content);
-        assertTrue(content.contains("FULL_VERSION = \"0.1.0+26.1\""),
-                "FULL_VERSION uses {modVersion}+{minecraftVersion} layout: " + content);
-    }
-
-    @Test
-    void generateBundleInfoHonorsAlternativeLibraryIdentity() throws IOException {
-        writeBuild("");
-        writeGradleProperties("library_id=me.roundaround:trove\nlibrary_version=0.2.0\n");
-
-        run("generateBundleInfo");
-
-        File generated = new File(projectDir,
-                "build/generated/sources/java/bundle-info/me/roundaround/trove/gen/BundleInfo.java");
-        assertTrue(generated.exists(),
-                "Trove namespace honored: " + generated);
-    }
-
-    @Test
-    void shadowJarRegisteredButDisabledWhenLibraryInactive() throws IOException {
-        // Shadow is applied at plugin-apply time so build scripts can reference
-        // shadowJar via tasks.named at config time. When bundling isn't active,
-        // the task is registered but disabled — produces nothing on assemble.
+    void shadowJarRegisteredButDisabledWhenNoLibBundleDeps() throws IOException {
+        // shadowJar is registered at plugin-apply (so build scripts can
+        // configure it via tasks.named). With no libBundle deps it's
+        // disabled — no point shading an empty bundle.
         writeBuild("""
                 tasks.register("printState") {
                     val shadow = tasks.named("shadowJar")
@@ -441,17 +144,13 @@ class LibraryBundleConfiguratorFunctionalTest {
         writeGradleProperties("");
 
         String out = run("printState").getOutput();
-        assertTrue(out.contains("SHADOW_PRESENT: true"),
-                "shadowJar registered (Shadow applied at plugin-apply): " + out);
+        assertTrue(out.contains("SHADOW_PRESENT: true"));
         assertTrue(out.contains("SHADOW_ENABLED: false"),
-                "shadowJar disabled when library_id unset: " + out);
+                "shadowJar disabled when libBundle is empty: " + out);
     }
 
     @Test
     void libraryModeKeepsStandardJarEnabledAndDisablesEverythingBundlingSpecific() throws IOException {
-        // SPEC §4.5 / Phase 11f: when configureForLibrary() is set, the project
-        // IS the library — standard `jar` stays enabled (the library publishes
-        // a normal JAR), and every bundling-specific task is disabled.
         writeBuild("""
                 allay {
                     configureForLibrary()
@@ -471,42 +170,22 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:samplelib\nlibrary_version=1.0.0\n");
+        writeGradleProperties("");
 
         String out = run("printAllStates").getOutput();
-        assertTrue(out.contains("JAR: true"),
-                "Standard jar STAYS enabled in library mode (library publishes a normal jar): " + out);
-        assertTrue(out.contains("SHADOW: false"),
-                "shadowJar disabled in library mode (the project IS the library — doesn't bundle itself): " + out);
-        assertTrue(out.contains("GEN_BUNDLE_INFO: false"),
-                "generateBundleInfo disabled in library mode (library doesn't generate per-consumer info): " + out);
-        assertTrue(out.contains("POPULATE: false"),
-                "populateModResources disabled in library mode (library ships hand-authored resources): " + out);
-        assertTrue(out.contains("GEN_CONSTANTS: false"),
-                "generateConstants disabled in library mode (library uses its own runtime info): " + out);
+        assertTrue(out.contains("JAR: true"));
+        assertTrue(out.contains("SHADOW: false"));
+        assertTrue(out.contains("GEN_BUNDLE_INFO: false"));
+        assertTrue(out.contains("POPULATE: false"));
+        assertTrue(out.contains("GEN_CONSTANTS: false"));
     }
 
     @Test
-    void shadowJarDisabledInLibraryMode() throws IOException {
+    void shadowJarEnabledAndStandardJarDisabledWhenLibBundleHasDeps() throws IOException {
         writeBuild("""
-                allay {
-                    configureForLibrary()
+                dependencies {
+                    "libBundle"("me.roundaround:samplelib:1.0.0")
                 }
-                tasks.register("printState") {
-                    val shadow = tasks.named("shadowJar")
-                    doLast { println("SHADOW_ENABLED: " + shadow.get().enabled) }
-                }
-                """);
-        writeGradleProperties("library_id=me.roundaround:samplelib\nlibrary_version=1.0.0\n");
-
-        String out = run("printState").getOutput();
-        assertTrue(out.contains("SHADOW_ENABLED: false"),
-                "library-mode projects don't bundle themselves — shadowJar disabled: " + out);
-    }
-
-    @Test
-    void shadowJarEnabledWhenLibraryActiveAndStandardJarDisabled() throws IOException {
-        writeBuild("""
                 tasks.register("printState") {
                     val shadow = tasks.named("shadowJar")
                     val jar = tasks.named("jar")
@@ -520,17 +199,15 @@ class LibraryBundleConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("library_id=me.roundaround:samplelib\nlibrary_version=1.0.0\n");
+        writeGradleProperties("");
 
         String out = run("printState").getOutput();
         assertTrue(out.contains("SHADOW_ENABLED: true"),
-                "shadowJar enabled when library is active: " + out);
+                "shadowJar enabled when libBundle has any dep: " + out);
         assertTrue(out.contains("SHADOW_CLASSIFIER: \n") || out.contains("SHADOW_CLASSIFIER: "),
                 "shadowJar's archive classifier is empty (it IS the canonical artifact): " + out);
-        assertFalse(out.contains("SHADOW_CLASSIFIER: shadow"),
-                "Default Shadow classifier 'shadow' overridden: " + out);
-        assertFalse(out.contains("SHADOW_CLASSIFIER: all"),
-                "Default Shadow classifier 'all' overridden: " + out);
+        assertFalse(out.contains("SHADOW_CLASSIFIER: shadow"));
+        assertFalse(out.contains("SHADOW_CLASSIFIER: all"));
         assertTrue(out.contains("JAR_ENABLED: false"),
                 "Standard jar disabled when shadowJar takes over: " + out);
         assertTrue(out.contains("ASSEMBLE_DEPS: ") && out.contains("shadowJar"),
@@ -538,56 +215,36 @@ class LibraryBundleConfiguratorFunctionalTest {
     }
 
     @Test
-    void shadowJarRelocatesLibraryClassesAndExcludesLangPlusManifest() throws IOException {
-        // Build a fixture library JAR carrying:
-        //   - A trivial library .class under the library namespace
-        //   - assets/samplelib/lang/en_us.json (must be excluded — already merged)
-        //   - core.mixins.json (must be excluded — already extracted by 11d)
-        //   - fabric.mod.json (must be excluded — consumer's is canonical)
-        //   - me/roundaround/samplelib/gen/BundleInfo.class (must be excluded — replaced)
-        //
-        // Maven layout (rather than flatDir) so a stub BOM POM can be served
-        // alongside the JAR — Allay adds the BOM as a platform() dep on the
-        // bundle config, and platform() resolution requires a real POM.
-        File libDir = new File(projectDir, "fixture-repo/me/roundaround/samplelib-core/1.0.0+26.1");
-        libDir.mkdirs();
-        File libJar = new File(libDir, "samplelib-core-1.0.0+26.1.jar");
-        try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
+    void multiLibraryBundleFromMultipleGroupsResolvesPerLibraryIdentities() throws IOException {
+        // Stand up a fixture maven repo with two unrelated tiny JARs from
+        // different groups, both on libBundle. The shadowJar's doFirst
+        // walks resolved artifacts and registers one Shadow relocation
+        // per library identity — the test just verifies both JARs land
+        // in the resolved file list (full end-to-end shading is the
+        // examplemod/trove-bundle-test path).
+        File libA = new File(projectDir, "fixture-repo/com/example/liba/1.0/liba-1.0.jar");
+        libA.getParentFile().mkdirs();
+        try (var os = java.nio.file.Files.newOutputStream(libA.toPath());
              var jos = new java.util.jar.JarOutputStream(os)) {
-            // Real .class file synthesis with ASM — Shadow rejects fake CAFEBABE
-            // magic at parse time when applying relocations.
-            putEntry(jos, "me/roundaround/samplelib/core/Foo.class",
-                    synthesizeEmptyClass("me/roundaround/samplelib/core/Foo"));
-            putEntry(jos, "me/roundaround/samplelib/gen/BundleInfo.class",
-                    synthesizeEmptyClass("me/roundaround/samplelib/gen/BundleInfo"));
-            putEntry(jos, "assets/samplelib/lang/en_us.json", "{\"library.entry\": \"v\"}");
-            putEntry(jos, "assets/samplelib/textures/icon.png", new byte[]{1, 2, 3});
-            putEntry(jos, "core.mixins.json",
-                    "{\"package\": \"me.roundaround.samplelib.core.mixin\"}");
-            putEntry(jos, "fabric.mod.json", "{\"id\": \"samplelib\"}");
-            putEntry(jos, "META-INF/services/com.example.Service",
-                    "me.roundaround.samplelib.core.FooImpl");
+            jos.putNextEntry(new java.util.jar.JarEntry("com/example/liba/Marker.class"));
+            jos.write(synthesizeEmptyClass("com/example/liba/Marker"));
+            jos.closeEntry();
         }
-        write(new File(libDir, "samplelib-core-1.0.0+26.1.pom"), stubPom("samplelib-core", "1.0.0+26.1", "jar"));
+        write(new File(libA.getParentFile(), "liba-1.0.pom"), stubPom("com.example", "liba", "1.0"));
 
-        // Stub BOM POM — pom-only artifact pinning the module version.
-        File bomDir = new File(projectDir, "fixture-repo/me/roundaround/samplelib-bom/1.0.0+26.1");
-        bomDir.mkdirs();
-        write(new File(bomDir, "samplelib-bom-1.0.0+26.1.pom"), stubBomPom("samplelib", "1.0.0+26.1"));
+        File libB = new File(projectDir, "fixture-repo/org/sample/libb/2.0/libb-2.0.jar");
+        libB.getParentFile().mkdirs();
+        try (var os = java.nio.file.Files.newOutputStream(libB.toPath());
+             var jos = new java.util.jar.JarOutputStream(os)) {
+            jos.putNextEntry(new java.util.jar.JarEntry("org/sample/libb/Marker.class"));
+            jos.write(synthesizeEmptyClass("org/sample/libb/Marker"));
+            jos.closeEntry();
+        }
+        write(new File(libB.getParentFile(), "libb-2.0.pom"), stubPom("org.sample", "libb", "2.0"));
 
         write(new File(projectDir, "settings.gradle.kts"),
-                "rootProject.name = \"allay-shadow-test\"\n");
-        // Provide a consumer-authored fabric.mod.json in src/main/resources
-        // so the consumer-vs-library "first-seen wins" duplicate strategy
-        // has both sides to choose between.
-        File resourcesDir = new File(projectDir, "src/main/resources");
-        resourcesDir.mkdirs();
-        write(new File(resourcesDir, "fabric.mod.json"),
-                "{\"id\": \"testmod\", \"schemaVersion\": 1}");
-
+                "rootProject.name = \"allay-multi-library-test\"\n");
         write(new File(projectDir, "build.gradle.kts"), """
-                import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
-
                 plugins {
                     id("me.roundaround.allay")
                 }
@@ -600,26 +257,15 @@ class LibraryBundleConfiguratorFunctionalTest {
                 }
 
                 dependencies {
-                    // Consumer-declared module dep — the bundle config's
-                    // file list (which shadowJar reads) is populated entirely
-                    // by these declarations.
-                    "libBundle"("me.roundaround:samplelib-core:1.0.0+26.1")
+                    "libBundle"("com.example:liba:1.0")
+                    "libBundle"("org.sample:libb:2.0")
                 }
 
-                // Disable upstream tasks that need real game artifacts or
-                // compilation, but keep processResources enabled so the
-                // consumer-side fabric.mod.json reaches shadowJar.
-                listOf("compileJava", "compileApiJava",
-                       "processAnnotations", "populateModResources",
-                       "fetchVersionManifest", "fetchVersionMetadata",
-                       "fetchGameJars", "fetchAssetIndex", "fetchAssets",
-                       "extractNatives", "resolveGameLibraries",
-                       "generateConstants", "generateBundleInfo").forEach { name ->
-                    tasks.findByName(name)?.enabled = false
-                }
-
-                tasks.named<ShadowJar>("shadowJar") {
-                    setDependsOn(setOf("processResources"))
+                tasks.register("printResolvedFiles") {
+                    val files = configurations.named("libBundle").get().files
+                    doLast {
+                        files.forEach { println("RESOLVED: " + it.name) }
+                    }
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """
@@ -628,390 +274,28 @@ class LibraryBundleConfiguratorFunctionalTest {
                 mod_version=0.1.0
                 minecraft_version=26.1
                 loader_version=0.16.0
-                library_id=me.roundaround:samplelib
-                library_version=1.0.0
                 """);
 
-        run("shadowJar");
-
-        File shadedJar = new File(projectDir, "build/libs/testmod-0.1.0+26.1.jar");
-        assertTrue(shadedJar.exists(),
-                "shadowJar produced the canonical primary artifact (no classifier): " + shadedJar);
-
-        try (java.util.jar.JarFile jar = new java.util.jar.JarFile(shadedJar)) {
-            // Dump everything for context if any assertion below fails.
-            StringBuilder allEntries = new StringBuilder();
-            jar.stream().forEach(e -> allEntries.append("  ").append(e.getName()).append("\n"));
-
-            // RELOCATED: library .class file moved to the consumer's namespace.
-            assertTrue(jar.getEntry("com/example/testmod/samplelib/core/Foo.class") != null,
-                    "Library .class relocated to {groupId}.{modId}.{libId} namespace.\nEntries:\n" + allEntries);
-            assertTrue(jar.getEntry("me/roundaround/samplelib/core/Foo.class") == null,
-                    "Original library .class no longer present at the unrelocated path");
-
-            // EXCLUDED: library lang file (already merged via populateModResources).
-            assertTrue(jar.getEntry("assets/samplelib/lang/en_us.json") == null,
-                    "Library lang file excluded from shadowJar output");
-            // EXCLUDED: library mixin config.
-            assertTrue(jar.getEntry("core.mixins.json") == null,
-                    "Library mixin config excluded from shadowJar output");
-            // KEPT: consumer's fabric.mod.json wins on first-add.
-            String fmj = new String(jar.getInputStream(jar.getEntry("fabric.mod.json"))
-                    .readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            assertTrue(fmj.contains("\"id\": \"testmod\""),
-                    "Consumer fabric.mod.json wins on duplicate path: " + fmj);
-            assertFalse(fmj.contains("\"id\": \"samplelib\""),
-                    "Library fabric.mod.json was duplicate and got excluded: " + fmj);
-            // KEPT: relocated BundleInfo.
-            assertTrue(jar.getEntry("me/roundaround/samplelib/gen/BundleInfo.class") == null,
-                    "Library BundleInfo at unrelocated path no longer present");
-            assertTrue(jar.getEntry("com/example/testmod/samplelib/gen/BundleInfo.class") != null,
-                    "Library BundleInfo (only copy in this fixture) survives at the relocated FQN");
-
-            // RESOURCE PATH REWRITE: assets/samplelib/textures/* → assets/testmod/textures/*
-            assertTrue(jar.getEntry("assets/testmod/textures/icon.png") != null,
-                    "Library asset path rewritten to consumer's namespace.\nEntries:\n" + allEntries);
-            assertTrue(jar.getEntry("assets/samplelib/textures/icon.png") == null,
-                    "Original library asset path no longer present");
-
-            // mergeServiceFiles preserved + relocated content.
-            String svc = new String(jar.getInputStream(jar.getEntry(
-                    "META-INF/services/com.example.Service")).readAllBytes(),
-                    java.nio.charset.StandardCharsets.UTF_8).trim();
-            assertTrue(svc.contains("com.example.testmod.samplelib.core.FooImpl"),
-                    "META-INF/services entry rewritten to relocated FQN: " + svc);
-
-            // Allay-Plugin-Version manifest attribute set.
-            String mf = new String(jar.getInputStream(jar.getEntry("META-INF/MANIFEST.MF"))
-                    .readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            assertTrue(mf.contains("Allay-Plugin-Version:"),
-                    "Allay-Plugin-Version attribute set on shadowJar: " + mf);
-        }
+        String out = run("printResolvedFiles").getOutput();
+        assertTrue(out.contains("RESOLVED: liba-1.0.jar"),
+                "First library resolved: " + out);
+        assertTrue(out.contains("RESOLVED: libb-2.0.jar"),
+                "Second library resolved: " + out);
     }
 
-    @Test
-    void shadowJarExcludesLibraryClassTweakerOriginalsWhileKeepingConsumerMergedOutput() throws IOException {
-        // SPEC §5.17.5: library `{libNamespace}.classtweaker` files have
-        // already been merged into the consumer's class tweaker by
-        // populateModResources. The Shadow JAR must strip the library
-        // originals so the final JAR contains only the consumer's merged
-        // copy. Same Spec-predicate shape as the *.mixins.json exclude.
-        //
-        // This test is targeted at the Shadow exclude rule in
-        // LibraryBundleConfigurator — it bypasses populateModResources
-        // (which would also write its own consumer-side class tweaker;
-        // we provide that file via src/main/resources/ instead) and runs
-        // shadowJar in isolation. The exclude operates on the bundle's
-        // file stream regardless of whether populate or processResources
-        // produced the consumer side.
-        File libDir = new File(projectDir, "fixture-repo/me/roundaround/samplelib-core/1.0.0+26.1");
-        libDir.mkdirs();
-        File libJar = new File(libDir, "samplelib-core-1.0.0+26.1.jar");
-        try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
-             var jos = new java.util.jar.JarOutputStream(os)) {
-            putEntry(jos, "me/roundaround/samplelib/core/Foo.class",
-                    synthesizeEmptyClass("me/roundaround/samplelib/core/Foo"));
-            putEntry(jos, "samplelib.classtweaker",
-                    "classTweaker v1 official\naccessible class net/example/Lib\n");
-        }
-        write(new File(libDir, "samplelib-core-1.0.0+26.1.pom"),
-                stubPom("samplelib-core", "1.0.0+26.1", "jar"));
-
-        File bomDir = new File(projectDir, "fixture-repo/me/roundaround/samplelib-bom/1.0.0+26.1");
-        bomDir.mkdirs();
-        write(new File(bomDir, "samplelib-bom-1.0.0+26.1.pom"),
-                stubBomPom("samplelib", "1.0.0+26.1"));
-
-        write(new File(projectDir, "settings.gradle.kts"),
-                "rootProject.name = \"allay-shadow-ct-exclude-test\"\n");
-        // Provide a consumer-authored .classtweaker so the {modId}.
-        // prefix path is populated and the predicate has a "keep" case
-        // to exercise alongside the "strip" case.
-        File resourcesDir = new File(projectDir, "src/main/resources");
-        resourcesDir.mkdirs();
-        write(new File(resourcesDir, "testmod.classtweaker"),
-                "classTweaker v1 official\naccessible class net/example/Consumer\n");
-
-        write(new File(projectDir, "build.gradle.kts"), """
-                import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
-
-                plugins {
-                    id("me.roundaround.allay")
-                }
-
-                repositories {
-                    maven {
-                        name = "fixture"
-                        url = uri(file("fixture-repo"))
-                    }
-                }
-
-                dependencies {
-                    "libBundle"("me.roundaround:samplelib-core:1.0.0+26.1")
-                }
-
-                listOf("compileJava", "compileApiJava",
-                       "processAnnotations", "populateModResources",
-                       "fetchVersionManifest", "fetchVersionMetadata",
-                       "fetchGameJars", "fetchAssetIndex", "fetchAssets",
-                       "extractNatives", "resolveGameLibraries",
-                       "generateConstants", "generateBundleInfo").forEach { name ->
-                    tasks.findByName(name)?.enabled = false
-                }
-
-                tasks.named<ShadowJar>("shadowJar") {
-                    setDependsOn(setOf("processResources"))
-                }
-                """);
-        write(new File(projectDir, "gradle.properties"), """
-                group_id=com.example
-                mod_id=testmod
-                mod_version=0.1.0
-                minecraft_version=26.1
-                loader_version=0.16.0
-                library_id=me.roundaround:samplelib
-                library_version=1.0.0
-                """);
-
-        run("shadowJar");
-
-        File shadedJar = new File(projectDir, "build/libs/testmod-0.1.0+26.1.jar");
-        assertTrue(shadedJar.exists(), "shadowJar produced primary artifact: " + shadedJar);
-
-        try (java.util.jar.JarFile jar = new java.util.jar.JarFile(shadedJar)) {
-            StringBuilder allEntries = new StringBuilder();
-            jar.stream().forEach(e -> allEntries.append("  ").append(e.getName()).append("\n"));
-
-            // The library's class tweaker (libNamespace-prefixed) is stripped.
-            assertTrue(jar.getEntry("samplelib.classtweaker") == null,
-                    "Library classtweaker excluded from shadowJar output.\nEntries:\n" + allEntries);
-            // The consumer's class tweaker ({modId}.-prefixed) survives.
-            assertTrue(jar.getEntry("testmod.classtweaker") != null,
-                    "Consumer classtweaker survives the exclude.\nEntries:\n" + allEntries);
-        }
-    }
-
-    @Test
-    void endToEndConsumerBundlesLibraryClassTweakerMergesAndPatchesManifestAndStripsLibraryOriginal()
-            throws IOException {
-        // SPEC §5.17 P20.7 acceptance test — exercises the FULL
-        // pipeline end-to-end on a Fabric consumer bundling a library:
-        //
-        // 1. populateModResources runs:
-        //    - parses consumer `sampleconsumer.classtweaker`
-        //    - parses library `samplelib.classtweaker` from the bundle JAR
-        //    - unions (consumer wins on collisions)
-        //    - writes merged `sampleconsumer.classtweaker` to populate output
-        //    - patches the consumer's fabric.mod.json to add the
-        //      `accessWidener` field
-        // 2. processResources folds populate output (including the
-        //    merged class tweaker + patched manifest) into the resources
-        //    that shadowJar consumes.
-        // 3. shadowJar runs:
-        //    - bundles the library's classes + resources
-        //    - excludes library `samplelib.classtweaker` per SPEC §5.17.5
-        //
-        // The shaded JAR asserted at the end has:
-        //   - one `sampleconsumer.classtweaker` containing BOTH consumer and
-        //     library entries
-        //   - fabric.mod.json with `"accessWidener": "sampleconsumer.classtweaker"`
-        //   - NO `samplelib.classtweaker`
-        File libDir = new File(projectDir, "fixture-repo/com/example/samplelib-core/1.0.0+26.1");
-        libDir.mkdirs();
-        File libJar = new File(libDir, "samplelib-core-1.0.0+26.1.jar");
-        try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
-             var jos = new java.util.jar.JarOutputStream(os)) {
-            putEntry(jos, "com/example/samplelib/Foo.class",
-                    synthesizeEmptyClass("com/example/samplelib/Foo"));
-            putEntry(jos, "samplelib.classtweaker",
-                    "classTweaker v1 official\nextendable class net/example/Library\n");
-            putEntry(jos, "fabric.mod.json", "{\"id\": \"samplelib\"}");
-        }
-        write(new File(libDir, "samplelib-core-1.0.0+26.1.pom"),
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                        + "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n"
-                        + "    <modelVersion>4.0.0</modelVersion>\n"
-                        + "    <groupId>com.example</groupId>\n"
-                        + "    <artifactId>samplelib-core</artifactId>\n"
-                        + "    <version>1.0.0+26.1</version>\n"
-                        + "    <packaging>jar</packaging>\n"
-                        + "</project>\n");
-
-        File bomDir = new File(projectDir, "fixture-repo/com/example/samplelib-bom/1.0.0+26.1");
-        bomDir.mkdirs();
-        write(new File(bomDir, "samplelib-bom-1.0.0+26.1.pom"),
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                        + "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n"
-                        + "    <modelVersion>4.0.0</modelVersion>\n"
-                        + "    <groupId>com.example</groupId>\n"
-                        + "    <artifactId>samplelib-bom</artifactId>\n"
-                        + "    <version>1.0.0+26.1</version>\n"
-                        + "    <packaging>pom</packaging>\n"
-                        + "    <dependencyManagement><dependencies/></dependencyManagement>\n"
-                        + "</project>\n");
-
-        write(new File(projectDir, "settings.gradle.kts"),
-                "rootProject.name = \"allay-ct-e2e-test\"\n");
-
-        File resourcesDir = new File(projectDir, "src/main/resources");
-        resourcesDir.mkdirs();
-        write(new File(resourcesDir, "sampleconsumer.classtweaker"),
-                "classTweaker v1 official\naccessible class net/example/Consumer\n");
-        write(new File(resourcesDir, "fabric.mod.json"),
-                "{\"id\": \"sampleconsumer\", \"schemaVersion\": 1}");
-
-        // Stub scan-result so populate's manifest patcher runs without
-        // needing processAnnotations to have produced one.
-        write(new File(projectDir, "stub-scan.json"),
-                "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
-
-        write(new File(projectDir, "build.gradle.kts"), """
-                import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
-                import me.roundaround.allay.resources.PopulateModResourcesTask
-
-                plugins {
-                    id("me.roundaround.allay")
-                }
-
-                repositories {
-                    maven {
-                        name = "fixture"
-                        url = uri(file("fixture-repo"))
-                    }
-                }
-
-                dependencies {
-                    "libBundle"("com.example:samplelib-core:1.0.0+26.1")
-                }
-
-                // Keep populateModResources enabled (we WANT it to run
-                // the merge), but bypass its compileJava-tied deps and
-                // feed it the stub scan result instead.
-                tasks.named<PopulateModResourcesTask>("populateModResources") {
-                    setDependsOn(emptySet<Any>())
-                    scanResultFile.set(file("stub-scan.json"))
-                }
-
-                // Disable the network-dependent / compile-dependent
-                // tasks. Keep populateModResources and processResources
-                // alive — both are load-bearing for this end-to-end check.
-                listOf("compileJava", "compileApiJava",
-                       "processAnnotations",
-                       "fetchVersionManifest", "fetchVersionMetadata",
-                       "fetchGameJars", "fetchAssetIndex", "fetchAssets",
-                       "extractNatives", "resolveGameLibraries",
-                       "generateConstants", "generateBundleInfo").forEach { name ->
-                    tasks.findByName(name)?.enabled = false
-                }
-
-                tasks.named<ShadowJar>("shadowJar") {
-                    setDependsOn(setOf("processResources"))
-                }
-                """);
-        write(new File(projectDir, "gradle.properties"), """
-                group_id=com.example
-                mod_id=sampleconsumer
-                mod_version=0.1.0
-                minecraft_version=26.1
-                loader_version=0.16.0
-                library_id=com.example:samplelib
-                library_version=1.0.0
-                """);
-
-        run("shadowJar");
-
-        File shadedJar = new File(projectDir, "build/libs/sampleconsumer-0.1.0+26.1.jar");
-        assertTrue(shadedJar.exists(), "shadowJar produced primary artifact: " + shadedJar);
-
-        try (java.util.jar.JarFile jar = new java.util.jar.JarFile(shadedJar)) {
-            StringBuilder allEntries = new StringBuilder();
-            jar.stream().forEach(e -> allEntries.append("  ").append(e.getName()).append("\n"));
-
-            // 1. Library original stripped.
-            assertTrue(jar.getEntry("samplelib.classtweaker") == null,
-                    "Library .classtweaker excluded from shadowJar.\nEntries:\n" + allEntries);
-
-            // 2. Consumer-namespaced merged class tweaker present, with
-            //    both consumer and library entries.
-            java.util.zip.ZipEntry ctEntry = jar.getEntry("sampleconsumer.classtweaker");
-            assertTrue(ctEntry != null,
-                    "Merged consumer class tweaker present.\nEntries:\n" + allEntries);
-            String ct = new String(jar.getInputStream(ctEntry).readAllBytes(),
-                    java.nio.charset.StandardCharsets.UTF_8);
-            assertTrue(ct.startsWith("classTweaker v1 official"),
-                    "Merged class tweaker has the canonical header: " + ct);
-            assertTrue(ct.contains("accessible class net/example/Consumer"),
-                    "Consumer entry survives merge: " + ct);
-            assertTrue(ct.contains("extendable class net/example/Library"),
-                    "Library entry merged into consumer output: " + ct);
-
-            // 3. fabric.mod.json patched to point at the class tweaker.
-            String fmj = new String(jar.getInputStream(jar.getEntry("fabric.mod.json"))
-                    .readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            assertTrue(fmj.contains("\"accessWidener\": \"sampleconsumer.classtweaker\""),
-                    "fabric.mod.json references the merged class tweaker: " + fmj);
-        }
-    }
-
-    private static void putEntry(java.util.jar.JarOutputStream jos, String name, String content)
-            throws IOException {
-        jos.putNextEntry(new java.util.jar.JarEntry(name));
-        jos.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        jos.closeEntry();
-    }
-
-    private static void putEntry(java.util.jar.JarOutputStream jos, String name, byte[] content)
-            throws IOException {
-        jos.putNextEntry(new java.util.jar.JarEntry(name));
-        jos.write(content);
-        jos.closeEntry();
-    }
-
-    /**
-     * Minimal stub Maven POM for a JAR-packaged module artifact in the
-     * {@code me.roundaround} group. Just enough metadata for Gradle to
-     * resolve the dependency without complaining about a missing POM.
-     */
-    private static String stubPom(String artifactId, String version, String packaging) {
+    private static String stubPom(String group, String artifactId, String version) {
         return """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <project xmlns="http://maven.apache.org/POM/4.0.0">
                     <modelVersion>4.0.0</modelVersion>
-                    <groupId>me.roundaround</groupId>
+                    <groupId>%s</groupId>
                     <artifactId>%s</artifactId>
                     <version>%s</version>
-                    <packaging>%s</packaging>
+                    <packaging>jar</packaging>
                 </project>
-                """.formatted(artifactId, version, packaging);
+                """.formatted(group, artifactId, version);
     }
 
-    /**
-     * Minimal stub BOM POM (pom-only artifact, no JAR). Allay adds the BOM
-     * as a {@code platform(...)} dep on the bundle config, so the file
-     * MUST be a real Maven POM that Gradle can parse — flatDir won't do.
-     */
-    private static String stubBomPom(String libId, String version) {
-        // dependencyManagement is intentionally empty here — the test
-        // doesn't exercise version pinning, just ensures the BOM artifact
-        // resolves so the platform() dep doesn't fail.
-        return """
-                <?xml version="1.0" encoding="UTF-8"?>
-                <project xmlns="http://maven.apache.org/POM/4.0.0">
-                    <modelVersion>4.0.0</modelVersion>
-                    <groupId>me.roundaround</groupId>
-                    <artifactId>%s-bom</artifactId>
-                    <version>%s</version>
-                    <packaging>pom</packaging>
-                    <dependencyManagement>
-                        <dependencies/>
-                    </dependencyManagement>
-                </project>
-                """.formatted(libId, version);
-    }
-
-    /**
-     * Build a minimal but PARSE-VALID class file for the given internal name.
-     */
     private static byte[] synthesizeEmptyClass(String internalName) {
         org.objectweb.asm.ClassWriter cw =
                 new org.objectweb.asm.ClassWriter(org.objectweb.asm.ClassWriter.COMPUTE_MAXS);

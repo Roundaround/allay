@@ -88,8 +88,14 @@ class CleanupConfiguratorFunctionalTest {
     }
 
     @Test
-    void deleteCachedPluginTargetsIncludeLibraryGroupWhenLibraryActive() throws IOException {
+    void deleteCachedPluginTargetsIncludeEveryLibraryGroupWithDeclaredDeps() throws IOException {
         writeBuild("""
+                dependencies {
+                    // Two libraries from different groups — both group dirs
+                    // should appear in the deletion target list.
+                    "libBundle"("me.example.somelibgroup:somelib:1.0.0")
+                    "libBundle"("com.other.publisher:otherlib:2.0.0")
+                }
                 tasks.register("printTargets") {
                     val task = tasks.named<Delete>("deleteCachedPlugin")
                     val targets = task.get().delete.flatMap { d ->
@@ -108,14 +114,13 @@ class CleanupConfiguratorFunctionalTest {
                     }.map { it.toString() }
                     doLast { targets.forEach { println("TARGET: " + it) } }
                 }
-                """,
-                // AL-002: bundling activation needs both library_id AND
-                // library_version. deletionTargets reads both at task time.
-                "library_id=me.example.somelibgroup:somelib\nlibrary_version=1.0.0\n");
+                """);
 
         String out = run("printTargets").getOutput();
         assertTrue(out.contains("me.example.somelibgroup"),
-                "Library group dir included when library is opted in: " + out);
+                "First library group dir included: " + out);
+        assertTrue(out.contains("com.other.publisher"),
+                "Second library group dir included: " + out);
     }
 
     private BuildResult run(String... args) {

@@ -1,7 +1,6 @@
 package me.roundaround.allay.config;
 
 import me.roundaround.allay.Constants;
-import me.roundaround.allay.dsl.LibraryIdentity;
 import org.gradle.api.Project;
 import org.gradle.api.tasks.Delete;
 
@@ -62,12 +61,14 @@ public final class CleanupConfigurator implements Configurator {
     }
 
     /**
-     * Compute the set of cache paths to delete. Always includes
-     * Allay's own group ({@code me.roundaround/allay/}); also includes
-     * the library's group directory when a library is active. Computed
-     * at task-execution time via a {@code Provider} so the consumer
-     * configuring {@code library_id} (in gradle.properties) after this
-     * configurator runs is reflected.
+     * Compute the set of cache paths to delete. Includes Allay's own
+     * artifact dir, plus the group dirs of every library currently on
+     * {@code libBundle}. Computed at task-execution time so dep changes
+     * between builds are reflected.
+     *
+     * <p>Library groups are read from the configuration's declared deps
+     * (NOT resolved) — that's enough for the cache-path computation
+     * since each dep's coordinate carries its group as a string.
      */
     private static List<File> deletionTargets(Project project, Path modulesCacheRoot) {
         List<File> targets = new ArrayList<>();
@@ -78,20 +79,20 @@ public final class CleanupConfigurator implements Configurator {
         targets.add(modulesCacheRoot
                 .resolve(Constants.GROUP).resolve(Constants.ARTIFACT).toFile());
 
-        // Plus the active library's full group dir, when one's configured.
-        // The library is parameterized via the library_id property — any
-        // group:id pair the consumer chooses. AL-002: activation now also
-        // requires library_version (since the retired library {} DSL block
-        // owned the version field). Read both at task time so changes after
-        // configurator-apply still take effect.
-        Object libraryIdRaw = project.findProperty("library_id");
-        Object libraryVersionRaw = project.findProperty("library_version");
-        if (libraryIdRaw instanceof String libraryId
-                && !libraryId.isBlank()
-                && libraryVersionRaw instanceof String libraryVersion
-                && !libraryVersion.isBlank()) {
-            String libGroup = LibraryIdentity.parse(libraryId).group();
-            targets.add(modulesCacheRoot.resolve(libGroup).toFile());
+        var bundle = project.getConfigurations().findByName(
+                me.roundaround.allay.dsl.LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
+        if (bundle != null) {
+            // Use a Set to dedupe — multiple deps from the same group
+            // would otherwise add the same path twice.
+            java.util.Set<String> uniqueGroups = new java.util.LinkedHashSet<>();
+            for (var dep : bundle.getDependencies()) {
+                if (dep.getGroup() != null && !dep.getGroup().isBlank()) {
+                    uniqueGroups.add(dep.getGroup());
+                }
+            }
+            for (String group : uniqueGroups) {
+                targets.add(modulesCacheRoot.resolve(group).toFile());
+            }
         }
         return targets;
     }

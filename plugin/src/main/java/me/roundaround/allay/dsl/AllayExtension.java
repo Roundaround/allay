@@ -19,17 +19,13 @@ import javax.inject.Inject;
  * multi-loader consumer used to hand-author across
  * {@code fabric.mod.json} / {@code neoforge.mods.toml} / {@code mods.toml}.
  *
- * <p>AL-002 retired the {@code library { … }} sub-block in favor of the
- * {@code library_id} / {@code library_version} / {@code library_per_loader}
- * project properties (SPEC §3.2). The activation predicate now lives on
- * {@link me.roundaround.allay.AllayProperties#hasLibraryBundle()} and the
- * bundle configuration is the literal {@code libBundle} (was
- * {@code {libId}Bundle}). The DSL block went away because both knobs were
- * naturally expressible alongside {@code library_id} — which already had to
- * be a property to exist at plugin-apply (before the build script's
- * {@code dependencies { … }} block runs) — and the library sub-block was the
- * last place {@code AllayExtension} aggregated a state field that
- * configurators read at task time.
+ * <p>AL-002 retired the {@code library { … }} sub-block entirely. Library
+ * bundling is now consumer-driven through standard Gradle dependency
+ * declarations on the literal {@code libBundle} configuration (created by
+ * {@link me.roundaround.allay.config.LibraryBundleConfigurator}); per-library
+ * identity is derived from each resolved artifact's
+ * {@link org.gradle.api.artifacts.ModuleVersionIdentifier} at task time.
+ * No project properties, no DSL block.
  *
  * <p>Sub-extensions are constructed via {@link ObjectFactory#newInstance}
  * so each one participates in Gradle's managed-type machinery (Property
@@ -190,12 +186,8 @@ public abstract class AllayExtension {
      * collide in the shared {@code generated} package.
      *
      * <p>AL-002 retired the {@code library { … }} sub-block; library
-     * bundling configuration now lives entirely in
-     * {@code gradle.properties} ({@code library_id},
-     * {@code library_version}, {@code library_per_loader}), which the
-     * existing root → subproject {@code AllayProperties} resolution path
-     * already hoists for multi-loader umbrellas (no DSL-level inheritance
-     * needed).
+     * bundling has no DSL or property surface. Consumers declare deps
+     * on the {@code libBundle} configuration directly.
      *
      * <p>{@link #configureForLibrary()} also does not inherit: it's a
      * per-project "this project IS the library" flag, not a shared knob.

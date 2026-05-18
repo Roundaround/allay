@@ -174,7 +174,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         ReleaseExtension release = extension.getRelease();
 
         boolean useShadow = !extension.isConfiguredForLibrary()
-                && properties.hasLibraryBundle();
+                && LibraryBundleConfigurator.hasLibraryDeps(project);
         Provider<RegularFile> primaryJar = useShadow
                 ? project.getTasks().named("shadowJar", ShadowJar.class)
                         .flatMap(ShadowJar::getArchiveFile)

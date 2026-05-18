@@ -133,7 +133,7 @@ public final class PublishingConfigurator implements Configurator {
         AllayExtension extension = project.getExtensions().getByType(AllayExtension.class);
 
         boolean useShadow = !extension.isConfiguredForLibrary()
-                && properties.hasLibraryBundle();
+                && LibraryBundleConfigurator.hasLibraryDeps(project);
 
         publishing.getPublications().named(PUBLICATION_NAME, MavenPublication.class, publication -> {
             if (useShadow) {

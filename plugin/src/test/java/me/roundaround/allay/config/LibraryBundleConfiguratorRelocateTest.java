@@ -1,5 +1,6 @@
 package me.roundaround.allay.config;
 
+import me.roundaround.allay.dsl.LibraryIdentity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -10,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.util.List;
 import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -18,38 +20,39 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Direct test of {@link LibraryBundleConfigurator#relocateJsonResources} —
+ * Direct test of {@link LibraryBundleConfigurator#rewriteLibraryResources} —
  * the {@code doLast} hook that Shadow's bytecode-only relocation can't
  * cover. Builds fixture JARs in a temp dir and asserts that the rewrite
  * touches the right files (and only those).
+ *
+ * <p>Phase 2 (AL-002): per-library identity is passed in as a
+ * {@link LibraryIdentity} collection so the rewriter can apply the
+ * package-prefix substitution once per bundled library — each test below
+ * uses a single-element list for a {@code samplelib}-only consumer.
  */
 class LibraryBundleConfiguratorRelocateTest {
 
     @TempDir
     File tempDir;
 
+    private static final LibraryIdentity SAMPLELIB =
+            new LibraryIdentity("me.roundaround", "samplelib");
+
     @Test
     void rewritesPackagePrefixInMixinsJsonAndConsumerManifest() throws IOException {
         File jar = new File(tempDir, "shaded.jar");
         writeJar(jar, Map.of(
-                // Consumer's fabric.mod.json — references the relocated package.
                 "fabric.mod.json", """
                         {"id":"testmod","mixins":["testmod.samplelib.core.mixins.json"]}
                         """,
-                // A bundled mixin config that still mentions the unrelocated namespace.
                 "testmod.samplelib.core.mixins.json", """
                         {"package":"me.roundaround.samplelib.core.mixin","mixins":["FooMixin"]}
                         """,
-                // META-INF stays untouched (the doLast only walks JAR-root .mixins.json
-                // entries and the consumer manifest path; META-INF is out of scope).
                 "META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nAllay-Plugin-Version: 0.1.0\n\n"
         ));
 
-        LibraryBundleConfigurator.relocateJsonResources(
-                jar,
-                "fabric.mod.json",
-                "me.roundaround.samplelib",
-                "com.example.testmod.samplelib");
+        LibraryBundleConfigurator.rewriteLibraryResources(
+                jar, "fabric.mod.json", "com.example", "testmod", List.of(SAMPLELIB));
 
         try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
             String mixinAfter = Files.readString(fs.getPath("/testmod.samplelib.core.mixins.json"));
@@ -57,8 +60,6 @@ class LibraryBundleConfiguratorRelocateTest {
                     "mixin config package rewritten: " + mixinAfter);
 
             String manifestAfter = Files.readString(fs.getPath("/fabric.mod.json"));
-            // Manifest only contained the renamed config filename (not the package
-            // string itself), so the relocation pass leaves it byte-for-byte equal.
             assertEquals("""
                     {"id":"testmod","mixins":["testmod.samplelib.core.mixins.json"]}
                     """.trim(), manifestAfter.trim(),
@@ -76,7 +77,6 @@ class LibraryBundleConfiguratorRelocateTest {
         writeJar(jar, Map.of(
                 "META-INF/neoforge.mods.toml", """
                         modLoader = "javafml"
-                        # Reference to a module under the library's pre-relocation namespace.
                         [[mixins]]
                         config = "me.roundaround.samplelib.core.mixin.config"
                         """,
@@ -85,11 +85,8 @@ class LibraryBundleConfiguratorRelocateTest {
                         """
         ));
 
-        LibraryBundleConfigurator.relocateJsonResources(
-                jar,
-                "META-INF/neoforge.mods.toml",
-                "me.roundaround.samplelib",
-                "com.example.testmod.samplelib");
+        LibraryBundleConfigurator.rewriteLibraryResources(
+                jar, "META-INF/neoforge.mods.toml", "com.example", "testmod", List.of(SAMPLELIB));
 
         try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
             String tomlAfter = Files.readString(fs.getPath("/META-INF/neoforge.mods.toml"));
@@ -100,7 +97,6 @@ class LibraryBundleConfiguratorRelocateTest {
 
     @Test
     void absentManifestIsNotAnError() throws IOException {
-        // Sources JAR analog: no consumer manifest, just a couple of .mixins.json.
         File jar = new File(tempDir, "shaded-sources.jar");
         writeJar(jar, Map.of(
                 "testmod.samplelib.core.mixins.json", """
@@ -108,11 +104,8 @@ class LibraryBundleConfiguratorRelocateTest {
                         """
         ));
 
-        LibraryBundleConfigurator.relocateJsonResources(
-                jar,
-                "fabric.mod.json",
-                "me.roundaround.samplelib",
-                "com.example.testmod.samplelib");
+        LibraryBundleConfigurator.rewriteLibraryResources(
+                jar, "fabric.mod.json", "com.example", "testmod", List.of(SAMPLELIB));
 
         try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
             String mixinAfter = Files.readString(fs.getPath("/testmod.samplelib.core.mixins.json"));
@@ -123,9 +116,6 @@ class LibraryBundleConfiguratorRelocateTest {
 
     @Test
     void rewritesSlashedFqnInFabricInjectedInterfacesMap() throws IOException {
-        // AL-018: Fabric's loom:injected_interfaces uses slashed FQNs.
-        // The relocation pass must rewrite the slashed form so library
-        // interfaces (which were relocated by Shadow) still resolve.
         File jar = new File(tempDir, "shaded-fabric-iface.jar");
         writeJar(jar, Map.of(
                 "fabric.mod.json", """
@@ -142,11 +132,8 @@ class LibraryBundleConfiguratorRelocateTest {
                         """
         ));
 
-        LibraryBundleConfigurator.relocateJsonResources(
-                jar,
-                "fabric.mod.json",
-                "me.roundaround.samplelib",
-                "com.example.testmod.samplelib");
+        LibraryBundleConfigurator.rewriteLibraryResources(
+                jar, "fabric.mod.json", "com.example", "testmod", List.of(SAMPLELIB));
 
         try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
             String manifestAfter = Files.readString(fs.getPath("/fabric.mod.json"));
@@ -162,10 +149,6 @@ class LibraryBundleConfiguratorRelocateTest {
 
     @Test
     void rewritesSlashedFqnInTomlSidecarInjectedInterfacesJson() throws IOException {
-        // AL-018: NeoForge / Forge ship the interface-injection map as a
-        // sidecar JSON at META-INF/interface_injections.json (referenced
-        // from the [[mods]] entry). The doLast hook walks that sidecar
-        // explicitly so the slashed FQNs relocate alongside.
         File jar = new File(tempDir, "shaded-toml-iface.jar");
         writeJar(jar, Map.of(
                 "META-INF/neoforge.mods.toml", """
@@ -183,11 +166,8 @@ class LibraryBundleConfiguratorRelocateTest {
                         """
         ));
 
-        LibraryBundleConfigurator.relocateJsonResources(
-                jar,
-                "META-INF/neoforge.mods.toml",
-                "me.roundaround.samplelib",
-                "com.example.testmod.samplelib");
+        LibraryBundleConfigurator.rewriteLibraryResources(
+                jar, "META-INF/neoforge.mods.toml", "com.example", "testmod", List.of(SAMPLELIB));
 
         try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
             String sidecarAfter = Files.readString(
@@ -203,8 +183,6 @@ class LibraryBundleConfiguratorRelocateTest {
 
     @Test
     void leavesUnrelatedMixinsJsonUntouched() throws IOException {
-        // A consumer-authored mixins.json that references its own package, not
-        // the library's — must not be touched.
         File jar = new File(tempDir, "shaded-mixed.jar");
         writeJar(jar, Map.of(
                 "fabric.mod.json", "{\"id\":\"testmod\"}",
@@ -213,16 +191,41 @@ class LibraryBundleConfiguratorRelocateTest {
                         """
         ));
 
-        LibraryBundleConfigurator.relocateJsonResources(
-                jar,
-                "fabric.mod.json",
-                "me.roundaround.samplelib",
-                "com.example.testmod.samplelib");
+        LibraryBundleConfigurator.rewriteLibraryResources(
+                jar, "fabric.mod.json", "com.example", "testmod", List.of(SAMPLELIB));
 
         try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
             String mixinAfter = Files.readString(fs.getPath("/testmod.app.mixins.json"));
             assertTrue(mixinAfter.contains("\"package\":\"com.example.testmod.app.mixin\""),
                     "Unrelated mixin config left alone: " + mixinAfter);
+        }
+    }
+
+    @Test
+    void multipleLibrariesEachGetTheirOwnPackagePrefixRewrite() throws IOException {
+        // Phase 2 multi-library — two libraries, each with its own mixin
+        // config + asset path. One pass rewrites both prefixes.
+        File jar = new File(tempDir, "shaded-multi.jar");
+        writeJar(jar, Map.of(
+                "fabric.mod.json", "{\"id\":\"testmod\"}",
+                "testmod.lib-a.core.mixins.json",
+                "{\"package\":\"com.example.liba.core.mixin\"}",
+                "testmod.lib-b.core.mixins.json",
+                "{\"package\":\"com.example.libb.core.mixin\"}"
+        ));
+
+        LibraryBundleConfigurator.rewriteLibraryResources(
+                jar, "fabric.mod.json", "com.example", "testmod",
+                List.of(new LibraryIdentity("com.example", "liba"),
+                        new LibraryIdentity("com.example", "libb")));
+
+        try (FileSystem fs = FileSystems.newFileSystem(jar.toPath(), (ClassLoader) null)) {
+            String mixinA = Files.readString(fs.getPath("/testmod.lib-a.core.mixins.json"));
+            String mixinB = Files.readString(fs.getPath("/testmod.lib-b.core.mixins.json"));
+            assertTrue(mixinA.contains("com.example.testmod.liba.core.mixin"),
+                    "liba mixin config relocated to consumer's namespace: " + mixinA);
+            assertTrue(mixinB.contains("com.example.testmod.libb.core.mixin"),
+                    "libb mixin config relocated to consumer's namespace: " + mixinB);
         }
     }
 

@@ -128,7 +128,8 @@ class ResourcesConfiguratorFunctionalTest {
                     setDependsOn(emptySet<Any>())
                     scanResultFile.set(file("stub-scan.json"))
                     libraryBundleJars.setFrom(files("fixtures/samplelib-core-1.0.0+26.1.jar"))
-                    libraryAssetNamespace.set("samplelib")
+                    libraryFallbackGroup.set("me.roundaround")
+                    libraryFallbackShortName.set("samplelib")
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """
@@ -210,9 +211,8 @@ class ResourcesConfiguratorFunctionalTest {
                     setDependsOn(emptySet<Any>())
                     scanResultFile.set(file("stub-scan.json"))
                     libraryBundleJars.setFrom(files("fixtures/samplelib-core-1.0.0+26.1.jar"))
-                    libraryAssetNamespace.set("samplelib")
-                    libraryPackagePrefix.set("me.roundaround.samplelib")
-                    relocatedLibraryPackagePrefix.set("com.example.testmod.samplelib")
+                    libraryFallbackGroup.set("me.roundaround")
+                    libraryFallbackShortName.set("samplelib")
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """
@@ -744,7 +744,8 @@ class ResourcesConfiguratorFunctionalTest {
                     setDependsOn(emptySet<Any>())
                     scanResultFile.set(file("stub-scan.json"))
                     libraryBundleJars.setFrom(files("fixtures/samplelib-core-1.0.0+26.1.jar"))
-                    libraryAssetNamespace.set("samplelib")
+                    libraryFallbackGroup.set("me.roundaround")
+                    libraryFallbackShortName.set("samplelib")
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """
@@ -820,7 +821,8 @@ class ResourcesConfiguratorFunctionalTest {
                     setDependsOn(emptySet<Any>())
                     scanResultFile.set(file("stub-scan.json"))
                     libraryBundleJars.setFrom(files("fixtures/samplelib-core-1.0.0+26.1.jar"))
-                    libraryAssetNamespace.set("samplelib")
+                    libraryFallbackGroup.set("me.roundaround")
+                    libraryFallbackShortName.set("samplelib")
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """
@@ -899,7 +901,8 @@ class ResourcesConfiguratorFunctionalTest {
                     setDependsOn(emptySet<Any>())
                     scanResultFile.set(file("stub-scan.json"))
                     libraryBundleJars.setFrom(files("fixtures/samplelib-core-1.0.0+26.1.jar"))
-                    libraryAssetNamespace.set("samplelib")
+                    libraryFallbackGroup.set("me.roundaround")
+                    libraryFallbackShortName.set("samplelib")
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """

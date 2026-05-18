@@ -4,15 +4,14 @@ import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar;
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayVersion;
 import me.roundaround.allay.dsl.AllayExtension;
+import me.roundaround.allay.dsl.BundledLibraryArtifact;
 import me.roundaround.allay.dsl.LibraryIdentity;
 import me.roundaround.allay.library.GenerateBundleInfoTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ConfigurationContainer;
-import org.gradle.api.artifacts.component.ComponentSelector;
-import org.gradle.api.artifacts.component.ModuleComponentSelector;
-import org.gradle.api.artifacts.dsl.DependencyHandler;
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskProvider;
@@ -27,43 +26,25 @@ import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 
 /**
- * Registers the library bundle configurations (SPEC §5.4 step 1).
+ * Registers the {@code libBundle} configuration (SPEC §4.1) and wires the
+ * Shadow JAR pipeline that consumes it. The configuration is always
+ * registered — gating happens later (at task realization) based on whether
+ * the consumer declared any deps on it.
  *
- * <p>AL-002 simplification: bundling activation comes entirely from
- * {@code gradle.properties} via {@link AllayProperties#hasLibraryBundle()}
- * — the consumer sets {@code library_id} + {@code library_version}
- * (optional {@code library_per_loader=true}) and the rest follows. The
- * retired {@code library { … }} DSL block has no replacement at the DSL
- * level; both knobs now sit alongside {@code library_id} (which had to
- * be a property anyway so the bundle configuration could exist before
- * the build script's {@code dependencies { … }} block evaluates).
- *
- * <p>For an opted-in library, this configurator creates:
- *
- * <ul>
- *   <li>{@code libBundle} — literal name (AL-002, was {@code {libId}Bundle}).
- *       The binary-JAR feed Shadow consumes. Transitive so per-module deps
- *       declared on it close over the library's published inter-module
- *       graph via each module's POM.</li>
- *   <li>{@code libBundleSources} — the {@code :sources}-classifier
- *       sibling, kept on a separate configuration so the IDE can attach
- *       sources without ever leaking the source files into a source set
- *       (SPEC §5.4: "library is never extracted into the consumer's
- *       source set").</li>
- * </ul>
- *
- * <p>Both configurations are non-visible — they're internal plumbing the
- * Shadow JAR pipeline reads from, not something the consumer should depend
- * on directly. The shaped {@code libBundle} configuration name is exposed
- * as {@link LibraryIdentity#BUNDLE_CONFIGURATION_NAME} so build scripts
- * (and Kotlin DSL accessor codegen) can spell out
- * {@code "libBundle"("g:a")} without knowing the library's id.
+ * <p>Multi-library bundling: a consumer can put deps for any number of
+ * libraries on {@code libBundle}. Per-library identity (the
+ * {@code group:id} that drives relocation, asset namespace, generated
+ * {@code BundleInfo} class FQN, mixin / lang / class-tweaker extraction)
+ * is derived from each resolved artifact's {@link ModuleVersionIdentifier}
+ * at task execution time — no project properties needed.
  */
 public final class LibraryBundleConfigurator implements Configurator {
 
@@ -83,27 +64,18 @@ public final class LibraryBundleConfigurator implements Configurator {
         // task is registered before the build script body runs. Build scripts
         // commonly reference shadowJar via tasks.named<ShadowJar>("shadowJar")
         // {...} for further customization; that lookup happens before
-        // afterEvaluate fires. The task is later disabled in afterEvaluate
-        // when bundling isn't active. The plugin classpath cost is the
-        // already-bundled Shadow library — no additional consumer classpath
-        // bloat.
+        // afterEvaluate fires.
         project.getPluginManager().apply("com.gradleup.shadow");
 
-        // Library identity comes from the `library_id` project property
-        // (SPEC §3.2) — the libBundle Gradle configuration must exist by
-        // the time the consumer's `dependencies { … }` block runs, so we
-        // resolve identity here at apply time. When the property is
-        // absent, this project isn't a library consumer and the bundle
-        // configurations + generateBundleInfo task are still registered
-        // (so build scripts can reference them) but stay empty / disabled.
-        LibraryIdentity identity = parseIdentity(properties.libraryId.getOrNull());
+        // Always create libBundle + libBundleSources — no library_id gate.
+        // Activation is implicit: if the consumer declared deps on libBundle,
+        // bundling is active; if they didn't, the configuration resolves to
+        // an empty file list and the Shadow task degrades to a plain JAR copy.
+        registerBundleConfigurations(project);
 
-        // Register generateBundleInfo at apply time so build scripts and other
-        // configurators can reference it via tasks.named at config time. The
-        // task is disabled in afterEvaluate when the library isn't active.
-        // (Registering inside afterEvaluate would mean
-        // tasks.named<...>("generateBundleInfo") fails for build scripts that
-        // try to look it up.)
+        // generateBundleInfo always registered too — at execution time it
+        // walks libBundle's resolved artifacts and emits one BundleInfo.java
+        // per bundled library. Empty input = empty output (no-op).
         TaskProvider<GenerateBundleInfoTask> generateBundleInfo = project.getTasks().register(
                 "generateBundleInfo", GenerateBundleInfoTask.class, task -> {
                     task.getGroupId().set(properties.groupId);
@@ -111,89 +83,88 @@ public final class LibraryBundleConfigurator implements Configurator {
                     task.getModVersion().set(properties.modVersion);
                     task.getMinecraftVersion().set(properties.minecraftVersion);
                     task.getFullVersion().set(properties.fullVersion());
-                    // BundleInfoFqn is derived from the library identity
-                    // (parsed once at apply from the property). When the
-                    // property is unset, the FQN string is "" and the task
-                    // is disabled below; the value never reaches code.
-                    task.getBundleInfoFqn().set(
-                            identity == null ? "" : identity.bundleInfoClass());
                     task.getOutputDirectory().set(
                             project.getLayout().getBuildDirectory().dir("generated/sources/java/bundle-info"));
+                    // Wire libBundle's resolved artifacts via a CC-friendly
+                    // mapping — ResolvedArtifactResult is not directly
+                    // serializable by the configuration cache, so we map each
+                    // one to a vanilla BundledLibraryArtifact record (group,
+                    // id, file) at task-input materialization time. Empty
+                    // bundle → empty input → task emits nothing.
+                    Configuration bundle = project.getConfigurations()
+                            .getByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
+                    task.getLibraryArtifacts().set(
+                            bundle.getIncoming().getArtifacts().getResolvedArtifacts()
+                                    .map(LibraryBundleConfigurator::toBundledArtifacts));
+                    task.getLibraryBundleJars().from(bundle);
                 });
 
-        // Eager configuration creation: when library_id is set, register
-        // libBundle and libBundleSources NOW so the consumer's
-        // `dependencies { "libBundle"(...) }` block in the build script
-        // resolves against an existing configuration. Population (via
-        // consumer-declared deps on the configuration) feeds the same
-        // config through standard Gradle dependency-declaration channels.
-        if (identity != null) {
-            registerBundleConfigurations(project, identity);
-        }
+        // Wire BundleInfo source dir into the main source set (always — when
+        // no libraries are bundled, the dir is empty and harmless).
+        wireBundleInfoIntoSourceSet(project, generateBundleInfo);
 
         // Register the shadowJar configuration action HERE (in apply, not
         // afterEvaluate) so consumer customizations via
         // tasks.named<ShadowJar>("shadowJar") { ... } run AFTER ours and win
-        // on conflict. Configuration actions execute in registration order
-        // at task realization; an action registered inside afterEvaluate
-        // would run last and silently overwrite consumer overrides.
-        // The action body itself reads the library state lazily — by the
-        // time the task realizes, afterEvaluate has fired and the DSL is
-        // settled.
-        registerShadowJarConfigurationAction(project, extension, identity);
+        // on conflict.
+        registerShadowJarConfigurationAction(project, extension);
 
-        // Most wiring (BOM platform dep, per-loader substitution, source-set
-        // wiring, assemble hookup) needs the final extension state — defer
-        // to afterEvaluate so configureForLibrary() / library properties
-        // are settled.
+        // Disable generateBundleInfo + shadowJar when this project IS the
+        // library (configureForLibrary) — the library doesn't bundle itself.
         project.afterEvaluate(p -> {
-            if (identity == null || !properties.hasLibraryBundle() || extension.isConfiguredForLibrary()) {
-                // No bundling needed — either library_id is unset, the
-                // consumer didn't set library_version, or this project IS
-                // the library (it doesn't bundle itself).
+            if (extension.isConfiguredForLibrary()) {
                 generateBundleInfo.configure(t -> t.setEnabled(false));
                 return;
             }
-
-            addBomPlatformDep(p, identity);
-            registerPerLoaderSubstitution(p, identity, activeLoader.id(),
-                    properties.minecraftVersion.get());
-            wireBundleInfoIntoSourceSet(p, generateBundleInfo);
-            wireShadowJarOutputIntoAssemble(p);
+            // Hook shadowJar into assemble whenever bundling MIGHT be active
+            // (any library_* dep declared). Cheap to check at afterEvaluate
+            // since dependencies are declared by then.
+            if (hasLibraryDeps(p)) {
+                wireShadowJarOutputIntoAssemble(p);
+            }
         });
     }
 
-    private static LibraryIdentity parseIdentity(String libraryId) {
-        if (libraryId == null || libraryId.isBlank()) {
-            return null;
-        }
-        return LibraryIdentity.parse(libraryId);
+    /**
+     * True when the consumer declared any dep on {@code libBundle}.
+     * Reads {@code configuration.dependencies} (NOT
+     * {@code resolvedConfiguration}) so the check stays at afterEvaluate
+     * time without forcing dependency resolution.
+     */
+    public static boolean hasLibraryDeps(Project project) {
+        return libraryDepCount(project) > 0;
+    }
+
+    /**
+     * Count of declared deps on {@code libBundle}. {@code 0} when the
+     * configuration doesn't exist (project hasn't applied Allay) or
+     * exists but is empty. Same "read declarations, don't resolve"
+     * discipline as {@link #hasLibraryDeps(Project)}.
+     */
+    public static int libraryDepCount(Project project) {
+        Configuration bundle = project.getConfigurations()
+                .findByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
+        return bundle == null ? 0 : bundle.getDependencies().size();
     }
 
     /**
      * Register the shadowJar configuration action and the dependent jar/
-     * assemble rewiring. All of this runs at task realization time, so
-     * library state is read lazily inside the action body — by the time
-     * the action runs, the consumer's properties have been resolved.
+     * assemble rewiring. State is read lazily inside each action body so
+     * the user's final dependency declarations are visible.
      */
-    private void registerShadowJarConfigurationAction(
-            Project project, AllayExtension extension, LibraryIdentity identity) {
+    private void registerShadowJarConfigurationAction(Project project, AllayExtension extension) {
         project.getTasks().named("shadowJar", ShadowJar.class, task -> {
-            if (identity == null || !properties.hasLibraryBundle() || extension.isConfiguredForLibrary()) {
-                // Bundling not active: shadowJar stays registered (so build scripts
-                // that reference it don't fail) but produces nothing.
+            if (extension.isConfiguredForLibrary() || !hasLibraryDeps(project)) {
                 task.setEnabled(false);
                 return;
             }
-            applyShadowJarConfiguration(project, task, identity);
+            applyShadowJarConfiguration(project, task);
         });
 
-        // Disable the standard jar when bundling is active — its output would
-        // be redundant with shadowJar and downstream artifact-selection would
-        // be ambiguous. Read library state lazily for the same reason.
+        // Disable the standard jar when bundling is active — its output
+        // would be redundant with shadowJar.
         project.getTasks().named("jar", Jar.class, task -> {
-            AllayExtension ext = project.getExtensions().getByType(AllayExtension.class);
-            if (identity != null && properties.hasLibraryBundle() && !ext.isConfiguredForLibrary()) {
+            if (!extension.isConfiguredForLibrary() && hasLibraryDeps(project)) {
                 task.setEnabled(false);
             }
         });
@@ -206,216 +177,55 @@ public final class LibraryBundleConfigurator implements Configurator {
 
     /**
      * Eager step: create the {@code libBundle} and {@code libBundleSources}
-     * configurations from the property-derived identity. Runs at
-     * plugin-apply time so the consumer's
+     * configurations. Runs at plugin-apply time so the consumer's
      * {@code dependencies { "libBundle"(...) }} block in the build script
-     * body has a configuration to resolve against. The configurations
-     * start empty; population comes entirely from the consumer's dep
-     * declarations on those configurations, with the library's
-     * inter-module graph closed transitively through the published POMs
-     * (SPEC §5.4, Trove SPEC §3.4).
+     * has a configuration to resolve against. The configurations start
+     * empty; population comes entirely from the consumer's dep
+     * declarations.
      */
-    private static void registerBundleConfigurations(Project project, LibraryIdentity identity) {
+    private static void registerBundleConfigurations(Project project) {
         ConfigurationContainer configurations = project.getConfigurations();
 
         String bundleName = LibraryIdentity.BUNDLE_CONFIGURATION_NAME;
         String sourcesName = LibraryIdentity.BUNDLE_SOURCES_CONFIGURATION_NAME;
 
-        // Single-config bucket form: accepts dependency declarations AND
-        // can be resolved into files (the Shadow JAR pulls files off this
-        // configuration). The role-based dependencyScope+resolvable pair
-        // would be cleaner long-term but the consumer DSL ergonomics —
-        // adding deps to a single named config — match this form.
-        //
         // transitive = true so consumer-declared single-module deps close
-        // over the library's own inter-module graph (api() declarations
-        // in each module's POM). Library POMs MUST keep loader / game /
-        // shared-mixin deps on compileOnly so they stay out of the POM —
-        // see Allay SPEC §5.4 and Trove SPEC §3.4 for the load-bearing
-        // rules.
+        // over each library's own inter-module graph (api() declarations
+        // in each module's POM). Libraries MUST keep loader / game /
+        // shared-mixin deps on compileOnly so they stay out of the POM.
         configurations.create(bundleName, c -> {
             c.setTransitive(true);
             c.setCanBeConsumed(false);
             c.setCanBeResolved(true);
             c.setDescription(
-                    "Binary JARs of the bundled library (" + identity.group()
-                            + ":" + identity.id() + ") that the Shadow JAR consumes.");
+                    "Bundled libraries — declare deps with the standard "
+                            + "Gradle syntax (\"libBundle\"(\"g:a:v\") "
+                            + "and \"libBundle\"(platform(\"g:a-bom:v\")) "
+                            + "for BOM-managed module deps). Allay applies "
+                            + "Shadow relocation + asset path rewriting + "
+                            + "lang/mixin/class-tweaker fold per library "
+                            + "at JAR assembly time. Any number of "
+                            + "libraries can share this configuration; "
+                            + "identity is derived per-JAR from the resolved "
+                            + "artifact's group:id at task time.");
         });
 
-        // Sources sibling stays non-transitive — IDE source attach wants
-        // the requested artifacts' sources, not the whole closure.
         configurations.create(sourcesName, c -> {
             c.setTransitive(false);
             c.setCanBeConsumed(false);
             c.setCanBeResolved(true);
             c.setDescription(
-                    "Source JARs of the bundled library (" + identity.group()
-                            + ":" + identity.id() + ") for IDE attach. "
+                    "Source JARs of the bundled libraries for IDE attach. "
                             + "NEVER added to a source set.");
         });
 
-        // Wire the bundle into the consumer's compile and runtime classpaths.
-        // Without this, consumer source that references library types (the
-        // whole point of bundling) doesn't compile.
-        //
-        // Why compile + runtime + test variants:
-        //   - compileClasspath: consumer source references library types
-        //     (e.g. `me.roundaround.trove.config.option.IntConfigOption`).
-        //   - runtimeClasspath: dev-time `runClient` boots the consumer
-        //     UNSHADED, so library classes need to be loadable at their
-        //     original FQNs. (The shaded JAR's relocated copies are only
-        //     present in publish/distribute paths.)
-        //   - testCompileClasspath / testRuntimeClasspath: tests that
-        //     exercise library types compile and run the same way.
-        //
-        // extendsFrom on a `canBeResolved=true` configuration is a
-        // dual-role pattern — bundle is both the dependency bucket the
-        // consumer declares deps on AND the resolvable Shadow reads from.
+        // Wire libBundle into the consumer's compile and runtime classpaths
+        // so consumer source that references library types compiles +
+        // runClient sees the library JARs unshaded.
         configurations.named("compileClasspath", c -> c.extendsFrom(configurations.getByName(bundleName)));
         configurations.named("runtimeClasspath", c -> c.extendsFrom(configurations.getByName(bundleName)));
         configurations.named("testCompileClasspath", c -> c.extendsFrom(configurations.getByName(bundleName)));
         configurations.named("testRuntimeClasspath", c -> c.extendsFrom(configurations.getByName(bundleName)));
-    }
-
-    /**
-     * Loader-id segments that, when seen at the front of a library
-     * module's name suffix, mean the dep is already loader-specific —
-     * the {@link #registerPerLoaderSubstitution} rule must skip those
-     * to stay idempotent. Mirrors the four loader IDs in
-     * {@link LoaderProfile}; spelling them out here rather than reading
-     * from the enum keeps this resolver self-contained and avoids a
-     * circular dependency on the loader profile when this method is
-     * unit-tested.
-     */
-    private static final Set<String> LOADER_SEGMENT_PREFIXES =
-            Set.of("fabric-", "neoforge-", "forge-", "quilt-");
-
-    /**
-     * Compute the per-loader-substitution rewrite for a single requested
-     * dep. Returns the post-rewrite module name, or {@code null} when
-     * no rewrite applies. Pure function, unit-tested.
-     *
-     * <p>Rule: rewrite {@code {libGroup}:{libId}-{tail}} →
-     * {@code {libGroup}:{libId}-{loaderId}-{tail}} when:
-     * <ul>
-     *   <li>the requested group equals {@code libGroup},</li>
-     *   <li>the requested module starts with {@code {libId}-},</li>
-     *   <li>the requested module is not {@code {libId}-bom} (the BOM
-     *       is loader-agnostic), and</li>
-     *   <li>the tail does not already start with a known loader segment
-     *       (idempotent on already-prefixed coords).</li>
-     * </ul>
-     * Returns {@code null} otherwise.
-     */
-    static String computePerLoaderRewrite(
-            String requestedGroup, String requestedModule,
-            String libGroup, String libId, String loaderId) {
-        if (!libGroup.equals(requestedGroup)) {
-            return null;
-        }
-        String prefix = libId + "-";
-        if (!requestedModule.startsWith(prefix)) {
-            return null;
-        }
-        String tail = requestedModule.substring(prefix.length());
-        if (tail.equals("bom")) {
-            return null;
-        }
-        for (String knownLoader : LOADER_SEGMENT_PREFIXES) {
-            if (tail.startsWith(knownLoader)) {
-                return null;
-            }
-        }
-        return libId + "-" + loaderId + "-" + tail;
-    }
-
-    /**
-     * Register a dependency-substitution rule on {@code libBundle} (SPEC §4.0)
-     * that rewrites consumer-declared module deps to the active loader's
-     * variant when {@code library_per_loader=true}. Lets consumers in a
-     * multi-loader build write loader-portable coords like
-     * {@code "libBundle"("me.roundaround:trove-config-gui")} and have the
-     * right artifact resolved automatically.
-     *
-     * <p>The substitution rule is the single source of truth for loader-
-     * axis selection. The skip rules in {@link #computePerLoaderRewrite}
-     * (BOM artifact, already-prefixed coords, foreign groups) keep the
-     * rewrite idempotent and confined to the library's own modules.
-     */
-    private void registerPerLoaderSubstitution(
-            Project project, LibraryIdentity identity, String loaderId, String minecraftVersion) {
-        if (!properties.libraryPerLoader.getOrElse(false)) {
-            return;
-        }
-        String libGroup = identity.group();
-        String libId = identity.id();
-        String bundleName = LibraryIdentity.BUNDLE_CONFIGURATION_NAME;
-        // Per the BOM contract (Allay SPEC §4.0, Trove SPEC §3.4 / T3):
-        // every artifact pinned in {libId}-bom:V+MC carries the same version
-        // (V+MC). Gradle's useTarget(...) requires a fully-specified G:A:V,
-        // so when the consumer's coord is bare (e.g.
-        // `"libBundle"("...trove-config-gui")` — the version-less form the
-        // BOM is meant to support) we fill in the BOM's version. The BOM
-        // itself still gets resolved (via the platform() dep added by
-        // addBomPlatformDep), but the substituted target now passes
-        // Gradle's coord-format validation.
-        String libraryVersion = properties.libraryVersion.get();
-        String bomManagedVersion = libraryVersion + "+" + minecraftVersion;
-
-        // Dependency-substitution rules are per-configuration. Bundle gets the
-        // rule for Shadow's resolution path, but the consumer's compile and
-        // runtime classpaths (which `extendsFrom(bundle)` per
-        // registerBundleConfigurations) RESOLVE with their OWN strategy and
-        // inherit dependencies, NOT resolution rules. Register the rule on
-        // every classpath that pulls these deps so the rewrite is applied
-        // uniformly at every resolution site.
-        String[] resolutionTargets = {
-                bundleName, "compileClasspath", "runtimeClasspath",
-                "testCompileClasspath", "testRuntimeClasspath"
-        };
-        for (String configName : resolutionTargets) {
-            project.getConfigurations().named(configName, config ->
-                    config.getResolutionStrategy().getDependencySubstitution().all(sub -> {
-                        ComponentSelector requested = sub.getRequested();
-                        if (!(requested instanceof ModuleComponentSelector ms)) {
-                            return;
-                        }
-                        String newModule = computePerLoaderRewrite(
-                                ms.getGroup(), ms.getModule(), libGroup, libId, loaderId);
-                        if (newModule == null) {
-                            return;
-                        }
-                        // useTarget requires a fully-specified G:A:V. When
-                        // the consumer's coord is bare (BOM-managed version,
-                        // the documented path), fill in the BOM's version —
-                        // every artifact in {libId}-bom shares it by
-                        // construction (Trove T3 / Allay SPEC §4.0).
-                        String version = (ms.getVersion() == null || ms.getVersion().isEmpty())
-                                ? bomManagedVersion
-                                : ms.getVersion();
-                        sub.useTarget(libGroup + ":" + newModule + ":" + version,
-                                "Allay library_per_loader: rewrite to active loader '" + loaderId + "'");
-                    }));
-        }
-    }
-
-    /**
-     * Add {@code {libGroup}:{libId}-bom:{version}+{minecraftVersion}}
-     * as a {@code platform(...)} dependency on {@code libBundle} (SPEC
-     * §4.0, §5.4). The BOM's {@code <dependencyManagement>} pins every
-     * {@code (loader, module)} pair at the release version, so
-     * consumer-declared module deps on the configuration don't need to
-     * spell out a version. Skipped when {@code library_version} is unset
-     * / blank — without a version, there's no BOM coord to form.
-     */
-    private void addBomPlatformDep(Project project, LibraryIdentity identity) {
-        String version = properties.libraryVersion.getOrNull();
-        if (version == null || version.isBlank()) {
-            return;
-        }
-        DependencyHandler dependencies = project.getDependencies();
-        String bomCoord = identity.bomCoordinate(version, properties.minecraftVersion.get());
-        dependencies.add(LibraryIdentity.BUNDLE_CONFIGURATION_NAME, dependencies.platform(bomCoord));
     }
 
     private static void wireBundleInfoIntoSourceSet(
@@ -426,149 +236,43 @@ public final class LibraryBundleConfigurator implements Configurator {
     }
 
     /**
-     * Apply the Shadow plugin (only when bundling is active — the dep is
-     * intentionally not on the consumer's plugin classpath until needed)
-     * and configure {@code shadowJar} for the SPEC §5.9 contract:
+     * Configure {@code shadowJar} for the SPEC §5.9 contract. Per-library
+     * relocations and asset path rewrites are added in a {@code doFirst}
+     * that walks {@code libBundle}'s resolved artifacts at execution time
+     * — the configure-time code below only sets up the structural pieces
+     * (configuration source, manifest attribute, classifier, duplicate
+     * strategy, merge service files).
      *
-     * <ul>
-     *   <li>Pull files off {@code libBundle} (binary JARs, never sources).</li>
-     *   <li>Relocate {@code {libGroup}.{libId}} → {@code {groupId}.{modId}.{libId}}.
-     *       Shadow rewrites bytecode references; the {@code doLast} hook below
-     *       handles the JSON resource files Shadow doesn't touch.</li>
-     *   <li>Resource path rewrite ({@code assets/{libId}/} →
-     *       {@code assets/{modId}/}) at copy time via {@code eachFile}.</li>
-     *   <li>Excludes: library lang files (already merged by
-     *       {@code populateModResources}), library mixin configs (already
-     *       extracted-and-renamed by {@code populateModResources}), the
-     *       library's own mod manifest (the consumer's is canonical), and
-     *       the unrelocated {@code BundleInfo.class} stub from the library
-     *       (the per-consumer copy generated by {@code generateBundleInfo}
-     *       carries the runtime values).</li>
-     *   <li>{@code mergeServiceFiles()} so {@code META-INF/services} entries
-     *       from the library survive shading.</li>
-     *   <li>Empty archive classifier so {@code shadowJar}'s output IS the
-     *       canonical primary artifact.</li>
-     *   <li>Root {@code LICENSE} included as {@code LICENSE_{modId}}.</li>
-     *   <li>{@code Allay-Plugin-Version} manifest attribute.</li>
-     *   <li>{@code doLast} that opens the assembled JAR as a zip filesystem
-     *       and rewrites the relocation prefix in any remaining
-     *       {@code *.mixins.json} and the consumer's mod manifest.</li>
-     * </ul>
-     *
-     * <p>AL-002 note on "extras" auto-detection: every exclude / rewrite
-     * below is path-keyed (e.g. {@code assets/{libNamespace}/lang/**}),
-     * so a bundled library that doesn't ship lang files / mixin configs /
-     * class tweakers contributes nothing at those paths and the exclude
-     * is silently a no-op. The {@code populateModResources}-side
-     * extractors ({@link me.roundaround.allay.resources.LibraryLangExtractor},
-     * {@link me.roundaround.allay.resources.LibraryMixinExtractor},
-     * {@link me.roundaround.allay.resources.LibraryClassTweakerExtractor})
-     * are equally no-op when the corresponding JAR entry is absent. The
-     * net effect: bundling a plain Java library degrades to
-     * {@code implementation} + Shadow-relocate, which is the AL-002
-     * "any Java library" promise.
-     *
-     * <p>Standard {@code jar} disabled, {@code assemble} routed through
-     * {@code shadowJar}.
+     * <p>Per-library identity derivation happens twice: once in the
+     * doFirst (to populate Shadow's {@code relocate(...)} list, which
+     * Shadow reads during its main copy action), and once in the
+     * {@code doLast} (to walk asset paths + mixin configs + interface
+     * injection sidecars and apply the textual rewrites Shadow doesn't
+     * do).
      */
-    private void applyShadowJarConfiguration(
-            Project project, ShadowJar task, LibraryIdentity identity) {
+    private void applyShadowJarConfiguration(Project project, ShadowJar task) {
         String groupId = properties.groupId.get();
         String modId = properties.modId.get();
         String modManifestPath = activeLoader.modManifestPath();
-        String libNamespace = identity.assetNamespace();
-        String originalPackage = identity.packagePrefix();
-        String relocatedPackage = groupId + "." + modId + "." + identity.id();
         String allayVersion = AllayVersion.read();
 
         Configuration bundle = project.getConfigurations()
                 .getByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
 
-        // Source: bundle config (the binary library JARs) plus the consumer's
+        // Source: libBundle (the binary library JARs) plus the consumer's
         // own compiled output (inherited via the Jar parent's main-source-set
-        // CopySpec). Setting `getConfigurations()` is what triggers Shadow's
+        // CopySpec). Setting `getConfigurations()` triggers Shadow's
         // extract-and-merge dance — `from(bundle, ...)` would just copy the
-        // JARs verbatim into the output without unpacking them. The
-        // consumer's BundleInfo.class is generated under the library
-        // namespace by generateBundleInfo, compiled into the main output,
-        // then rewritten to the per-consumer FQN by `relocate`.
+        // JARs verbatim into the output without unpacking them.
         task.getConfigurations().set(List.of(bundle));
 
-        // Library-specific excludes that don't risk hitting the consumer's
-        // own resources at the same path:
-        //
-        //   - Library lang files live under assets/{libNamespace}/lang/...;
-        //     the consumer's lang lives under assets/{modId}/lang/..., so
-        //     the path prefix already disambiguates. The eachFile rewrite
-        //     below would otherwise rename library lang files INTO the
-        //     consumer's namespace and clobber the merged file
-        //     populateModResources produced — exclude before rewrite.
-        //   - Library mixin configs ship under their library-author-chosen
-        //     filename (e.g. Trove's `trove-fabric-core.mixins.json`); the
-        //     consumer's renamed
-        //     copies are produced by populateModResources with a `{modId}.`
-        //     filename prefix. The Spec below excludes any *.mixins.json
-        //     whose last segment doesn't start with `{modId}.` — which
-        //     keys on the only invariant that distinguishes the two
-        //     across libraries with different mixin-naming conventions.
-        String mixinPrefix = modId + ".";
-        task.exclude("assets/" + libNamespace + "/lang/**");
-        task.exclude(element -> {
-            String name = element.getRelativePath().getLastName();
-            return name.endsWith(".mixins.json") && !name.startsWith(mixinPrefix);
-        });
-        // SPEC §5.17.5 / §5.4 step 5: library .classtweaker files have
-        // already been merged into the consumer's class tweaker by
-        // populateModResources; the library originals
-        // ({libNamespace}.classtweaker in each bundle JAR) must not
-        // also survive in the shaded output. Same shape as the mixin
-        // exclude above — only strip class tweakers whose filename
-        // doesn't start with {modId}. so the consumer's own merged
-        // file (on Fabric / Quilt) survives.
-        task.exclude(element -> {
-            String name = element.getRelativePath().getLastName();
-            return name.endsWith(".classtweaker") && !name.startsWith(mixinPrefix);
-        });
-
-        // Path-conflicting library originals — same JAR-internal path as
-        // a consumer-side file:
-        //
-        //   - Loader manifests (fabric.mod.json / neoforge.mods.toml /
-        //     mods.toml / quilt.mod.json) at the same root path.
-        //   - {originalPackage}/gen/BundleInfo.class — both the library
-        //     stub and the consumer's generated copy live at this path
-        //     before relocation.
-        //
-        // For each pair, the consumer's copy reaches the merged tree via
-        // the standard Jar CopySpec (registered at apply time, processed
-        // FIRST in Shadow's merge order); the library's copy reaches it
-        // later via the bundle config. DuplicatesStrategy.EXCLUDE means
-        // first-seen wins, so the consumer's copy survives and the
-        // library's copy is dropped without an explicit exclude pattern.
-        // This avoids the "exclude pattern accidentally matches the
-        // consumer's file at the same path" trap that explicit task-level
-        // excludes fall into.
+        // Path-conflicting library originals reach the merged tree later than
+        // the consumer's own copies (registered first via the Jar CopySpec),
+        // so EXCLUDE picks the consumer's copy and drops the library's.
         task.setDuplicatesStrategy(org.gradle.api.file.DuplicatesStrategy.EXCLUDE);
 
-        task.relocate(originalPackage, relocatedPackage);
         task.getArchiveClassifier().set("");
         task.mergeServiceFiles();
-
-        // Resource path rewrite: assets/{libId}/<rest> → assets/{modId}/<rest>.
-        // Shadow inherits the standard CopySpec API; eachFile lets us mutate the
-        // path at copy time before the file is written into the JAR. Use
-        // RelativePath.parse so the new path REPLACES the source path rather
-        // than being appended to it (the .append(true, …) overload concatenates
-        // — verified the hard way during Phase 11e bring-up).
-        String libAssetPrefix = "assets/" + libNamespace + "/";
-        String modAssetPrefix = "assets/" + modId + "/";
-        task.eachFile(spec -> {
-            String path = spec.getRelativePath().getPathString();
-            if (path.startsWith(libAssetPrefix)) {
-                String relocatedPath = modAssetPrefix + path.substring(libAssetPrefix.length());
-                spec.setRelativePath(org.gradle.api.file.RelativePath.parse(true, relocatedPath));
-            }
-        });
 
         // LICENSE_{modId} — root LICENSE included with a per-consumer name so
         // bundling consumers aren't accidentally distributing under just the
@@ -578,64 +282,227 @@ public final class LibraryBundleConfigurator implements Configurator {
 
         task.getManifest().getAttributes().put("Allay-Plugin-Version", allayVersion);
 
-        // doLast: Shadow only relocates BYTECODE; JSON/text resources need a
-        // separate text-substitution pass. Open the assembled JAR as a zip
-        // filesystem, walk every remaining .mixins.json (the consumer's own
-        // configs already reference relocated packages via Phase 11d's
-        // rewriter, but a stray one shipped from src/main/resources may still
-        // contain the unrelocated string) AND the consumer's mod manifest, and
-        // do a verbatim string replacement.
-        task.doLast("relocateJsonResources", action ->
-                relocateJsonResources(task.getArchiveFile().get().getAsFile(),
-                        modManifestPath, originalPackage, relocatedPackage));
+        // Pre-compute per-library identity strings at config time via a
+        // Provider chain. ResolvedArtifactResult instances aren't
+        // CC-serializable, but mapping them to our BundledLibraryArtifact
+        // record at task-input materialization is fine. The Provider is
+        // captured by the doFirst / doLast closures below as
+        // `identitiesProvider.get()`.
+        org.gradle.api.provider.Provider<java.util.Set<BundledLibraryArtifact>> artifactsProvider =
+                bundle.getIncoming().getArtifacts().getResolvedArtifacts()
+                        .map(LibraryBundleConfigurator::toBundledArtifacts);
+        // Predicate-based excludes that skip any library's *.mixins.json /
+        // *.classtweaker filename — the consumer's renamed copies have
+        // the `{modId}.` prefix and are kept. Static predicate, safe to
+        // register at config time (no per-library identity needed).
+        String mixinPrefix = modId + ".";
+        task.exclude(element -> {
+            String name = element.getRelativePath().getLastName();
+            return name.endsWith(".mixins.json") && !name.startsWith(mixinPrefix);
+        });
+        task.exclude(element -> {
+            String name = element.getRelativePath().getLastName();
+            return name.endsWith(".classtweaker") && !name.startsWith(mixinPrefix);
+        });
+
+        // doFirst — walk per-library identities and add one Shadow
+        // relocate(libGroup.libId, consumerGroup.consumerMod.libId) call
+        // each, plus the library-asset-lang exclude. Shadow reads
+        // relocations at execution time, so adding from doFirst (which
+        // runs before the main copy action) is the right hook.
+        task.doFirst("perLibraryRelocations", action -> {
+            Collection<LibraryIdentity> identities = uniqueIdentities(artifactsProvider.get());
+            for (LibraryIdentity identity : identities) {
+                String original = identity.packagePrefix();
+                String relocated = groupId + "." + modId + "." + identity.id();
+                task.relocate(original, relocated);
+                task.exclude("assets/" + identity.assetNamespace() + "/lang/**");
+            }
+        });
+
+        // doLast — Shadow only relocates BYTECODE. JSON/TOML resources
+        // (mixin configs, mod manifest, interface-injection sidecar) AND
+        // asset paths (assets/{libNs}/* → assets/{modId}/*) need a separate
+        // text-substitution + zip-filesystem pass.
+        task.doLast("rewriteLibraryResources", action -> {
+            Collection<LibraryIdentity> identities = uniqueIdentities(artifactsProvider.get());
+            rewriteLibraryResources(
+                    task.getArchiveFile().get().getAsFile(),
+                    modManifestPath, groupId, modId, identities);
+        });
     }
 
     /**
-     * Open the assembled JAR as a zip filesystem and rewrite the original
-     * library package prefix to the relocated one in (a) every remaining
-     * {@code *.mixins.json} at the JAR root, (b) the consumer's mod
-     * manifest at {@code modManifestPath}, and (c) the NeoForge / Forge
-     * interface-injection sidecar at
-     * {@code META-INF/interface_injections.json} when present.
-     * Mirrors the predecessor's {@code relocateJsonResources} doLast —
-     * Shadow only rewrites bytecode, so this catches the JSON/TOML
-     * resources.
+     * Deduplicate the per-JAR identities — multiple JARs from the same
+     * library (e.g. {@code trove-fabric-core} + {@code trove-fabric-gui})
+     * share one {@code group:id} prefix in the published artifact-name
+     * scheme {@code {libId}-{loader}-{module}} or {@code {libId}-{module}},
+     * but the relocation-namespace prefix is determined by the published
+     * package layout — Trove publishes everything under
+     * {@code me.roundaround.trove.*}, not under
+     * {@code me.roundaround.trove-fabric-core.*}.
      *
-     * <p>Both dotted (mixin {@code package} fields, TOML
-     * {@code [[mods]]} keys) and slashed (Fabric's
-     * {@code custom.loom:injected_interfaces} target / interface FQNs,
-     * NeoForge's sidecar JSON) forms are rewritten — AL-018's library
-     * interface-injection scan emits slashed library FQNs into the
-     * consumer's manifest, and those need to track the same Shadow
-     * relocation the bytecode underwent so the loader can resolve the
-     * post-relocation class at runtime.
+     * <p>Heuristic: split the artifact id on {@code "-"} and take the first
+     * segment as the "library short name" used in {@code packagePrefix}
+     * ({@code {group}.{shortName}}) and {@code assetNamespace}
+     * ({@code {shortName}}). Single-segment names ({@code com.example:foo})
+     * use the full id. Multi-segment ({@code me.roundaround:trove-fabric-core})
+     * collapse to {@code me.roundaround:trove}. This mirrors the Trove /
+     * RoundaLib publishing convention.
+     */
+    public static Collection<LibraryIdentity> uniqueIdentities(Collection<BundledLibraryArtifact> artifacts) {
+        // LinkedHashMap to keep declaration order — deterministic Shadow
+        // relocation order, so build outputs are byte-stable when the dep
+        // set is byte-stable.
+        Map<String, LibraryIdentity> identities = new LinkedHashMap<>();
+        for (BundledLibraryArtifact artifact : artifacts) {
+            LibraryIdentity identity = artifact.identity();
+            String key = identity.group() + ":" + identity.id();
+            identities.putIfAbsent(key, identity);
+        }
+        return identities.values();
+    }
+
+    /**
+     * Map Gradle's CC-incompatible {@link org.gradle.api.artifacts.result.ResolvedArtifactResult}
+     * set to {@link BundledLibraryArtifact} records — the CC-friendly
+     * snapshot the per-library extractors actually need. File / project
+     * dependencies (no {@link ModuleComponentIdentifier}) are filtered
+     * out: they can't be associated with a library group:id.
+     */
+    public static java.util.Set<BundledLibraryArtifact> toBundledArtifacts(
+            java.util.Set<org.gradle.api.artifacts.result.ResolvedArtifactResult> resolved) {
+        java.util.Set<BundledLibraryArtifact> out = new java.util.LinkedHashSet<>();
+        for (var artifact : resolved) {
+            if (!(artifact.getId().getComponentIdentifier() instanceof ModuleComponentIdentifier mci)) {
+                continue;
+            }
+            out.add(new BundledLibraryArtifact(mci.getGroup(), mci.getModule(), artifact.getFile()));
+        }
+        return out;
+    }
+
+    /**
+     * Collapse {@code trove-fabric-core} → {@code trove}, {@code samplelib-bom}
+     * → {@code samplelib}, {@code samplelib} → {@code samplelib}. The first
+     * dash-delimited segment of the artifact id is the library's "short
+     * name" — the same string the library uses as its asset namespace and
+     * the second half of its package prefix ({@code {group}.{shortName}}).
+     */
+    public static String collapseToLibraryShortName(String artifactId) {
+        int firstDash = artifactId.indexOf('-');
+        return firstDash < 0 ? artifactId : artifactId.substring(0, firstDash);
+    }
+
+    /**
+     * Open the assembled JAR as a zip filesystem and apply textual /
+     * filesystem rewrites Shadow doesn't do natively. For each bundled
+     * library:
+     *
+     * <ul>
+     *   <li>{@code assets/{libNamespace}/*} → {@code assets/{modId}/*}
+     *       (move, not copy — Shadow's relocate(...) already wrote the
+     *       bytecode references).</li>
+     *   <li>Every remaining {@code *.mixins.json} at root + the consumer's
+     *       mod manifest + the optional {@code META-INF/interface_injections.json}
+     *       sidecar: rewrite both dotted ({@code libGroup.libId} →
+     *       {@code consumerGroup.consumerMod.libId}) and slashed forms.</li>
+     * </ul>
+     *
+     * <p>The dotted form catches mixin {@code package} fields + TOML
+     * {@code [[mods]]} keys; the slashed form catches Fabric's
+     * {@code custom.loom:injected_interfaces} target / interface FQNs +
+     * NeoForge's sidecar JSON (per the AL-018 contract).
      *
      * <p>Package-private so the unit test can drive it against a fixture
      * JAR without spinning up Gradle's TestKit.
      */
-    static void relocateJsonResources(
-            File jarFile, String modManifestPath, String originalPackage, String relocatedPackage) {
+    static void rewriteLibraryResources(
+            File jarFile,
+            String modManifestPath,
+            String consumerGroupId,
+            String consumerModId,
+            Collection<LibraryIdentity> identities) {
         URI jarUri = URI.create("jar:" + jarFile.toURI());
         try (FileSystem fs = FileSystems.newFileSystem(jarUri, Map.of())) {
-            try (Stream<Path> entries = Files.list(fs.getPath("/"))) {
-                entries.filter(p -> p.getFileName().toString().endsWith(".mixins.json"))
-                        .forEach(p -> rewriteFileContent(p, originalPackage, relocatedPackage));
+            // Move per-library asset roots to the consumer's namespace.
+            for (LibraryIdentity identity : identities) {
+                String libNamespace = identity.assetNamespace();
+                Path libAssetsRoot = fs.getPath("/assets/" + libNamespace);
+                if (!Files.isDirectory(libAssetsRoot)) {
+                    continue;
+                }
+                Path modAssetsRoot = fs.getPath("/assets/" + consumerModId);
+                Files.createDirectories(modAssetsRoot);
+                moveDirectoryContentsMerging(libAssetsRoot, modAssetsRoot);
             }
-            Path manifest = fs.getPath("/" + modManifestPath);
-            if (Files.exists(manifest)) {
-                rewriteFileContent(manifest, originalPackage, relocatedPackage);
-            }
-            // AL-018: the TOML loaders' interface-injection map ships as a
-            // sidecar JSON at META-INF/interface_injections.json (the path
-            // TomlSourceManifestUpdater + TomlManifestPatcher both write
-            // to). Apply the same slashed-FQN rewrite so library
-            // interfaces relocate alongside the bytecode.
-            Path injectionsSidecar = fs.getPath("/META-INF/interface_injections.json");
-            if (Files.exists(injectionsSidecar)) {
-                rewriteFileContent(injectionsSidecar, originalPackage, relocatedPackage);
+
+            // Apply package-prefix textual rewrites to mixin configs + mod
+            // manifest + interface-injection sidecar, once per library.
+            for (LibraryIdentity identity : identities) {
+                String originalPackage = identity.packagePrefix();
+                String relocatedPackage = consumerGroupId + "." + consumerModId + "." + identity.id();
+                try (Stream<Path> entries = Files.list(fs.getPath("/"))) {
+                    entries.filter(p -> p.getFileName().toString().endsWith(".mixins.json"))
+                            .forEach(p -> rewriteFileContent(p, originalPackage, relocatedPackage));
+                }
+                Path manifest = fs.getPath("/" + modManifestPath);
+                if (Files.exists(manifest)) {
+                    rewriteFileContent(manifest, originalPackage, relocatedPackage);
+                }
+                Path injectionsSidecar = fs.getPath("/META-INF/interface_injections.json");
+                if (Files.exists(injectionsSidecar)) {
+                    rewriteFileContent(injectionsSidecar, originalPackage, relocatedPackage);
+                }
             }
         } catch (IOException e) {
-            throw new UncheckedIOException("Failed to relocate JSON/TOML resources in shadow JAR", e);
+            throw new UncheckedIOException("Failed to rewrite library resources in shadow JAR", e);
+        }
+    }
+
+    /**
+     * Recursively move {@code source}'s contents into {@code target},
+     * merging directory trees and overwriting at file collisions. Source
+     * directories are deleted as they empty; the source root itself is
+     * deleted at the end. Files that already exist at the target path
+     * are NOT overwritten — preserves the consumer's own assets at the
+     * same path (matches the {@link org.gradle.api.file.DuplicatesStrategy#EXCLUDE}
+     * behavior already applied during Shadow's main copy action).
+     */
+    private static void moveDirectoryContentsMerging(Path source, Path target) throws IOException {
+        // Walk into a list first — modifying the tree during a stream walk
+        // throws ClosedFileSystemException on some filesystems.
+        List<Path> entries;
+        try (Stream<Path> walk = Files.walk(source)) {
+            entries = walk.skip(1).toList();
+        }
+        for (Path entry : entries) {
+            Path rel = source.relativize(entry);
+            Path dest = target.resolve(rel.toString());
+            if (Files.isDirectory(entry)) {
+                Files.createDirectories(dest);
+            } else {
+                Files.createDirectories(dest.getParent());
+                if (!Files.exists(dest)) {
+                    Files.move(entry, dest);
+                }
+            }
+        }
+        // Cleanup empties + the source root in reverse depth order.
+        List<Path> reverse = new ArrayList<>(entries);
+        java.util.Collections.reverse(reverse);
+        for (Path entry : reverse) {
+            try {
+                Files.deleteIfExists(entry);
+            } catch (java.nio.file.DirectoryNotEmptyException ignored) {
+                // Another library's assets may still be merged here; leave
+                // the directory in place. Empty directories at the end are
+                // harmless inside a JAR.
+            }
+        }
+        try {
+            Files.deleteIfExists(source);
+        } catch (java.nio.file.DirectoryNotEmptyException ignored) {
         }
     }
 
@@ -643,9 +510,8 @@ public final class LibraryBundleConfigurator implements Configurator {
      * Apply both the dotted-form package rewrite (mixin configs, TOML
      * manifests) AND the slashed-form rewrite (Fabric
      * {@code loom:injected_interfaces}, TOML
-     * {@code interface_injections.json} sidecar). Both forms are
-     * idempotent — if the file doesn't contain the original prefix in
-     * either form, the write is skipped via the {@code !equals} guard.
+     * {@code interface_injections.json} sidecar). Idempotent — if the
+     * file doesn't contain the original prefix, the write is skipped.
      */
     private static void rewriteFileContent(Path path, String original, String relocated) {
         try {

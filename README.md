@@ -38,7 +38,7 @@ Class Tweakers ship five directives; the visibility-modification trio (`accessib
 | `accessible class X` | ✅ as authored | ✅ → `public X` | Visibility widening; the load-bearing common case. |
 | `accessible field X y D` | ✅ as authored | ✅ → `public X y` (descriptor dropped — AT identifies fields by name alone) | |
 | `accessible method X y D` | ✅ as authored | ✅ → `public X y(D)` (descriptor concatenated onto name) | |
-| `extendable class X` | ✅ as authored | ✅ → `public-f X` | Strips final. AT forces `public-f` because it cannot strip-final without also setting visibility — see SPEC §5.17.2 for the asymmetry note. |
+| `extendable class X` | ✅ as authored | ✅ → `public-f X` | Strips final. AT forces `public-f` because it cannot strip-final without also setting visibility. |
 | `extendable method X y D` | ✅ as authored | ✅ → `public-f X y(D)` | Same asymmetry as `extendable class`. |
 | `mutable field X y D` | ✅ as authored | ✅ → `public-f X y` | |
 | `inject-interface X I[<sig>]` | ✅ as authored | ❌ **skipped** | No AT analog. For cross-loader interface injection, use Allay's `@InjectedInterface` source-code annotation instead — it produces the right output for all three loaders via the existing `processAnnotations` → manifest pipeline. |
@@ -69,8 +69,8 @@ pluginManagement {
 }
 
 // Note: do NOT set RepositoriesMode.PREFER_SETTINGS — Allay registers
-// project-level repositories per SPEC §5.2, and PREFER_SETTINGS would
-// emit warnings about each.
+// project-level repositories itself, and PREFER_SETTINGS would emit
+// warnings about each.
 
 rootProject.name = "yourmod"
 ```
@@ -78,14 +78,14 @@ rootProject.name = "yourmod"
 ### `gradle.properties`
 
 ```properties
-# Required (SPEC §3.1).
+# Required.
 group_id=com.example
 mod_id=yourmod
 mod_version=0.1.0
 minecraft_version=26.1
 loader_version=0.16.0
 
-# Optional (SPEC §3.2). Uncomment as needed.
+# Optional. Uncomment as needed.
 # loader=fabric            # fabric (default) | neoforge | forge | quilt
 # fabric_version=0.100.0
 # mod_menu_version=11.0.0
@@ -120,15 +120,15 @@ That's the minimum. Run `./gradlew tasks --group Allay` to see what's now availa
 
 Every block lives under `allay { … }`. All blocks are optional.
 
-| Block | Purpose | SPEC |
-|---|---|---|
-| _(library bundling — properties, not DSL)_ | AL-002 retired the `library { … }` DSL block. Three project properties (`library_id`, `library_version`, `library_per_loader`) now drive bundling; see §3.2. The bundle Gradle configuration is the literal `libBundle` (was `{libId}Bundle`). The library is resolved as a binary JAR and never extracted into the consumer source set; Allay relocates `{libGroup}.{libId}.*` → `{groupId}.{modId}.{libId}.*` at JAR-shading time. Module-level deps go on the `libBundle` configuration in `dependencies { … }`. | §3.2, §4.1, §5.4 |
-| `configureForLibrary()` | Flag that flips this project into "this project IS the library" mode. Disables `populateModResources`, `generateConstants`, `generateBundleInfo`, and the relocating shadow JAR. | §4.5 |
-| `constants { put(K, V), putAll(map), setEnabled(b), clear(), className }` | User-defined fields appended to the generated constants class. Supports primitives + Strings. The `className` Property controls the generated class's simple name; default `Constants` on a single-project consumer or umbrella, `{LoaderPascalCase}Constants` (`FabricConstants`, `NeoForgeConstants`, …) on a per-loader subproject under an umbrella so umbrella + loader outputs land in distinct files. | §4.2, §5.7 |
-| `annotations { enabled, entrypoints { enabled }, mixins { enabled }, injectedInterfaces { enabled } }` | Per-feature `Property<Boolean>` toggles for the annotation scanner. Parent enable propagates to children; all-children-off propagates to parent-off. | §4.4, §5.6 |
-| `modrinth { projectId, dependencies { required/optional/incompatible/embedded } }` | Modrinth project identity + dependency relations. `projectId` accepts either a slug or a Base62 ID. | §4.6 |
-| `curseforge { projectId, dependencies { … } }` | Same shape as `modrinth`, but `projectId` is a numeric `Integer` (CurseForge's API doesn't accept slugs). | §4.7 |
-| `release { descriptionFile, changelogFile, versionType, gameVersions, loaders, sourcesJar }` | Per-version metadata used by the mod-hosting publishing workflows. Defaults derive from build context (e.g. `gameVersions = [minecraftVersion]`, `versionType` inferred from `-alpha` / `-beta` suffixes). | §4.8 |
+| Block | Purpose |
+|---|---|
+| _(library bundling — no DSL, no properties)_ | Library bundling is consumer-driven through standard Gradle dependency declarations on the literal `libBundle` configuration. The plugin always creates `libBundle`; activation is implicit in whether the consumer declared any deps on it. Each resolved JAR's `(group, artifactId)` defines a library identity at JAR-assembly time, driving per-library Shadow relocation (`{libGroup}.{libId}.*` → `{groupId}.{modId}.{libId}.*`), asset path rewriting, and lang / mixin / class-tweaker fold. Multi-library: any number of libraries can share `libBundle`. |
+| `configureForLibrary()` | Flag that flips this project into "this project IS the library" mode. Disables `populateModResources`, `generateConstants`, `generateBundleInfo`, and the relocating shadow JAR. |
+| `constants { put(K, V), putAll(map), setEnabled(b), clear(), className }` | User-defined fields appended to the generated constants class. Supports primitives + Strings. The `className` Property controls the generated class's simple name; default `Constants` on a single-project consumer or umbrella, `{LoaderPascalCase}Constants` (`FabricConstants`, `NeoForgeConstants`, …) on a per-loader subproject under an umbrella so umbrella + loader outputs land in distinct files. |
+| `annotations { enabled, entrypoints { enabled }, mixins { enabled }, injectedInterfaces { enabled } }` | Per-feature `Property<Boolean>` toggles for the annotation scanner. Parent enable propagates to children; all-children-off propagates to parent-off. |
+| `modrinth { projectId, dependencies { required/optional/incompatible/embedded } }` | Modrinth project identity + dependency relations. `projectId` accepts either a slug or a Base62 ID. |
+| `curseforge { projectId, dependencies { … } }` | Same shape as `modrinth`, but `projectId` is a numeric `Integer` (CurseForge's API doesn't accept slugs). |
+| `release { descriptionFile, changelogFile, versionType, gameVersions, loaders, sourcesJar }` | Per-version metadata used by the mod-hosting publishing workflows. Defaults derive from build context (e.g. `gameVersions = [minecraftVersion]`, `versionType` inferred from `-alpha` / `-beta` suffixes). |
 
 ## Plugin-defined annotations
 
@@ -161,7 +161,7 @@ Everything registered under the `Allay` group:
 |---|---|
 | `prepareDevWorld` | Initialize `{projectDir}/run/` with `options.txt` + `eula.txt`. |
 | `generateConstants` | Emit `Constants.java` into the main source set. |
-| `generateBundleInfo` | Emit `BundleInfo.java` under the bundled library's namespace. Active only when `library_id` + `library_version` are both set (AL-002). |
+| `generateBundleInfo` | Emit one `BundleInfo.java` per bundled library (derived from `libBundle`'s resolved artifacts at execution time), each in its library's namespace. No-op when `libBundle` is empty. |
 | `processAnnotations` | ASM scan of compiled bytecode for `@Entrypoint` / `@Mixin` / `@MixinEnv` / `@InjectedInterface`. Output → `build/allay/annotations/out.json`. |
 | `populateModResources` | Lang merge + mixin config generation + active-loader manifest patching. Folded into `processResources` with `INCLUDE` duplicates strategy. Disabled in library mode. |
 | `updateInterfaceInjections` | Scan source files (no compilation needed) for `@InjectedInterface` + `@Mixin` and write resolved entries into the source mod manifest. Developer-invoked. |
@@ -193,9 +193,9 @@ minecraft_version=26.1
 loader_version=0.16.0
 ```
 
-**Multi-loader projects:** Allay resolves each property against the subproject's own `gradle.properties` first, then falls back to the root file (see [`SPEC.md` §3](SPEC.md) for the full resolution order). For a multi-loader **consumer mod** (one mod identity across fabric/, neoforge/, forge/), put `group_id` / `mod_id` / `mod_version` / `minecraft_version` / `library_id` in the **root** `gradle.properties`, and keep only `loader` / `loader_version` (+ loader-specific add-ons like `fabric_version`) in each per-loader file. For a multi-subproject **library** with one publishable artifact per `(module × loader)` pair, the per-subproject identity (its own `mod_id` / `loader_version`) belongs in each subproject's own file. See `examplemod/` and `trove/` for worked examples of each shape.
+**Multi-loader projects:** Allay resolves each property against the subproject's own `gradle.properties` first, then falls back to the root file (see [`SPEC.md` §3](SPEC.md) for the full resolution order). For a multi-loader **consumer mod** (one mod identity across fabric/, neoforge/, forge/), put `group_id` / `mod_id` / `mod_version` / `minecraft_version` in the **root** `gradle.properties`, and keep only `loader` / `loader_version` (+ loader-specific add-ons like `fabric_version`) in each per-loader file. For a multi-subproject **library** with one publishable artifact per `(module × loader)` pair, the per-subproject identity (its own `mod_id` / `loader_version`) belongs in each subproject's own file. See `examplemod/` and `trove/` for worked examples of each shape.
 
-**Umbrella DSL** (AL-001): the same multi-loader consumer mod can apply Allay at the *root* `build.gradle.kts` and declare a single `allay { … }` block whose managed Properties (`description`, `authors`, `repository`, `annotations.{enabled, entrypoints/mixins/injectedInterfaces.enabled}`, `modrinth.{projectId, dependencies}`, `curseforge.{projectId, dependencies}`, `release.{descriptionFile, changelogFile, versionType, gameVersions, loaders, sourcesJar}`) flow into every loader subproject's extension via `Property.convention(parentProvider)` (or `SetProperty.addAll(parentSet)` for the additive dependency-set inheritance — see SPEC §4.0). The root project is auto-detected as an umbrella when it has no `loader_version` AND at least one subproject — Allay short-circuits past the compile/run/publish configurators and only registers the `allay {}` extension + the `bootstrapLoaderSubprojects` task. Each loader subproject's `allay { … }` block carries only the loader-specific overrides (or none at all). Of the original "non-managed sub-blocks", `annotations` toggles (AL-036) and dependency sets (AL-036 follow-on) inherit via the standard managed-Property route, and `constants` lands its values via a different shape under **AL-035**: the umbrella's `generateConstants` task writes a shared `Constants.java` into `{umbrellaBuildDir}/generated/sources/java/constants-common/`, and every loader subproject adds that dir as a `srcDir` on its main source set (alongside its own per-loader `{Loader}Constants.java`). Inheritance happens at the source-set / generated-file layer rather than at the DSL level — the umbrella's user-values map isn't copied into each loader extension, but its output flows in just the same. **AL-002** retired the `library { … }` block entirely — bundling now uses the `library_id` / `library_version` / `library_per_loader` properties (see §3.2), which hoist for free via Allay's existing subproject-first/root-fallback property resolution. See [`SPEC.md` §4.0](SPEC.md) for the full contract.
+**Umbrella DSL**: the same multi-loader consumer mod can apply Allay at the *root* `build.gradle.kts` and declare a single `allay { … }` block whose managed Properties (`description`, `authors`, `repository`, `annotations.{enabled, entrypoints/mixins/injectedInterfaces.enabled}`, `modrinth.{projectId, dependencies}`, `curseforge.{projectId, dependencies}`, `release.{descriptionFile, changelogFile, versionType, gameVersions, loaders, sourcesJar}`) flow into every loader subproject's extension via `Property.convention(parentProvider)` (or `SetProperty.addAll(parentSet)` for the additive dependency-set inheritance). The root project is auto-detected as an umbrella when it has no `loader_version` AND at least one subproject — Allay short-circuits past the compile/run/publish configurators and only registers the `allay {}` extension + the `bootstrapLoaderSubprojects` task. Each loader subproject's `allay { … }` block carries only the loader-specific overrides (or none at all). `annotations` toggles + dependency sets inherit via the standard managed-Property route; `constants` lands its values via a different shape — the umbrella's `generateConstants` task writes a shared `Constants.java` into `{umbrellaBuildDir}/generated/sources/java/constants-common/`, and every loader subproject adds that dir as a `srcDir` on its main source set (alongside its own per-loader `{Loader}Constants.java`). Library bundling has no umbrella surface — each loader subproject declares its own `libBundle` deps in its `build.gradle.kts`. See [`SPEC.md`](SPEC.md) for the full contract.
 
 Common optional knobs (defaults in parens):
 
@@ -204,7 +204,7 @@ Common optional knobs (defaults in parens):
 | `loader` | `"fabric"` | `fabric` \| `neoforge` \| `forge` \| `quilt` |
 | `allay_disabled` | `false` | Opt this subproject out of Allay entirely |
 | `java_version` | `25` | `--release` target for `JavaCompile` |
-| `fabric_version` | *(unset)* | Adds `net.fabricmc.fabric-api:fabric-api` (Fabric/Quilt only). Accepts the literal `latest` to pull the curated value for the current `minecraft_version` (SPEC §3.3). |
+| `fabric_version` | *(unset)* | Adds `net.fabricmc.fabric-api:fabric-api` (Fabric/Quilt only). Accepts the literal `latest` to pull the curated value for the current `minecraft_version`. |
 | `mod_menu_version` | *(unset)* | Adds ModMenu (Fabric/Quilt only). Accepts `latest` — same shape as `fabric_version`. |
 | `init_loader_testing` | `false` | Wires the loader's JUnit harness + flips `test` to JUnit Platform |
 | `selfHostedMavenUser` / `selfHostedMavenPass` | *(unset)* | When BOTH set, registers the `maven` publication and the `publishLocal` task |

@@ -85,39 +85,27 @@ public final class AnnotationsConfigurator implements Configurator {
     }
 
     /**
-     * AL-018: feed the {@code libBundle} configuration's resolved JARs
-     * onto {@code processAnnotations} so the scanner picks up the
-     * library's interface-injection declarations. No-op when:
+     * Feed the {@code libBundle} configuration's resolved JARs onto
+     * {@code processAnnotations} so the scanner picks up every bundled
+     * library's interface-injection declarations. The scanner doesn't
+     * need per-library identity — it walks the bytecode for the
+     * {@code @InjectedInterface} / {@code @Mixin} pairs that surface
+     * regardless of which library a class came from. No-op when:
      * <ul>
-     *   <li>{@link AllayProperties#hasLibraryBundle()} returns false
-     *       ({@code library_id} or {@code library_version} unset),</li>
-     *   <li>this project IS the library (a library project doesn't bundle
-     *       itself), or</li>
-     *   <li>the {@code libBundle} configuration is missing (would be
-     *       a programmer error in {@link LibraryBundleConfigurator}, not
-     *       a user-actionable error — log and skip).</li>
+     *   <li>this project IS the library (a library doesn't bundle itself), or</li>
+     *   <li>{@code libBundle} has no declared deps — empty bundle, no
+     *       JARs to scan.</li>
      * </ul>
      */
     private void wireLibraryBundleJars(
             Project project,
             AllayExtension extension,
             TaskProvider<ProcessAnnotationsTask> processAnnotations) {
-        if (!properties.hasLibraryBundle()) {
-            return;
-        }
         if (extension.isConfiguredForLibrary()) {
             return;
         }
-        // LibraryIdentity.parse is still used elsewhere; calling it once
-        // here keeps the validation path consistent even though the
-        // bundle config name is now a constant.
-        LibraryIdentity.parse(properties.libraryId.get());
         Configuration bundle = project.getConfigurations().findByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
         if (bundle == null) {
-            project.getLogger().warn(
-                    "Allay AL-018: library bundling is active but '{}' configuration is missing — "
-                            + "library interface-injection scan will skip.",
-                    LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
             return;
         }
         FileCollection bundleFiles = bundle;

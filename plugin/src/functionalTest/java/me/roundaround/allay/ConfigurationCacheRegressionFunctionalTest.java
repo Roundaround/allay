@@ -157,12 +157,11 @@ class ConfigurationCacheRegressionFunctionalTest {
                 "Second library-mode jar run reuses CC: " + second);
     }
 
-    // Note: a bundling-mode shadowJar CC test isn't included here. Opting
-    // into a library (via library_id + library_version in gradle.properties
-    // — AL-002 retired the `library { … }` DSL block) makes
-    // populateModResources's @InputFiles libraryBundleJars reference the
-    // `libBundle` configuration, which CC fingerprints at store time —
-    // and fingerprinting forces real artifact resolution. Without a real
+    // Note: a bundling-mode shadowJar CC test isn't included here. Putting
+    // any dep on the `libBundle` configuration makes
+    // populateModResources's @InputFiles libraryBundleJars reference that
+    // configuration, which CC fingerprints at store time — and
+    // fingerprinting forces real artifact resolution. Without a real
     // artifact published to a real repo, the CC store fails on the
     // resolution error, NOT on a captured-Project violation. End-to-end
     // bundling-mode CC validation is the maintainer-script item in

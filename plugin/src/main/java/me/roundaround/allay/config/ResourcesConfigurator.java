@@ -162,48 +162,38 @@ public final class ResourcesConfigurator implements Configurator {
     }
 
     /**
-     * If the consumer opted into a library, find the {@code libBundle}
-     * configuration registered by {@link LibraryBundleConfigurator} and feed
-     * it onto the populate task as {@code libraryBundleJars}. Both
-     * configurators run in {@code afterEvaluate}; relying on configuration
-     * iteration order is fine because Gradle invokes {@code afterEvaluate}
-     * actions in registration order, and {@link LibraryBundleConfigurator}
-     * is registered later in the configurator chain — by the time this
-     * action runs, the bundle config exists.
+     * Feed {@code libBundle} onto the populate task as
+     * {@code libraryBundleJars} + {@code libraryArtifacts}. The task
+     * groups JARs by library identity ({@code group:libraryShortName})
+     * at execution time and runs the lang / mixin / class-tweaker
+     * extractors once per library. Empty bundle → empty inputs → all
+     * library-merge steps are no-ops.
+     *
+     * <p>Both configurators run in {@code afterEvaluate}; relying on
+     * configuration iteration order is fine because Gradle invokes
+     * {@code afterEvaluate} actions in registration order, and
+     * {@link LibraryBundleConfigurator} is registered later in the
+     * configurator chain — by the time this action runs, the bundle
+     * config exists.
      */
     private static void wireLibraryBundleJars(
             Project project,
             AllayExtension extension,
             TaskProvider<PopulateModResourcesTask> populate,
             AllayProperties properties) {
-        if (!properties.hasLibraryBundle()) {
+        if (extension.isConfiguredForLibrary()) {
             return;
         }
-        LibraryIdentity identity = LibraryIdentity.parse(properties.libraryId.get());
         Configuration bundle = project.getConfigurations().findByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
         if (bundle == null) {
-            // LibraryBundleConfigurator skipped registration — should not happen
-            // when hasLibraryBundle() is true and we're not in library mode, but
-            // a defensive log keeps a future regression visible without crashing.
-            project.getLogger().warn(
-                    "Allay: library bundling is active but '{}' configuration is missing — "
-                            + "library lang merge will skip.",
-                    LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
             return;
         }
         FileCollection bundleFiles = bundle;
-        // Compute the post-Shadow relocated package prefix for the library:
-        // {groupId}.{modId}.{libId}. The Phase 11e Shadow JAR step will
-        // perform that exact relocation; PopulateModResourcesTask uses the
-        // value here to rewrite each library mixin config's `package` field
-        // so it points at the post-relocation classes (SPEC §5.4 step 5).
         populate.configure(task -> {
             task.getLibraryBundleJars().from(bundleFiles);
-            task.getLibraryAssetNamespace().set(identity.assetNamespace());
-            task.getLibraryPackagePrefix().set(identity.packagePrefix());
-            task.getRelocatedLibraryPackagePrefix().set(
-                    properties.groupId.zip(properties.modId, (group, mod) ->
-                            group + "." + mod + "." + identity.id()));
+            task.getLibraryArtifacts().set(
+                    bundle.getIncoming().getArtifacts().getResolvedArtifacts()
+                            .map(LibraryBundleConfigurator::toBundledArtifacts));
             task.dependsOn(bundleFiles);
         });
     }
