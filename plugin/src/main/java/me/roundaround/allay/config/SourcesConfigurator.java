@@ -5,24 +5,29 @@ import me.roundaround.allay.game.FetchGameJarsTask;
 import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.sources.GenGameSourcesTask;
+import me.roundaround.allay.sources.GenPatchedGameSourcesTask;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.plugins.JavaPluginExtension;
+import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskContainer;
 import org.gradle.api.tasks.TaskProvider;
 
+import java.io.File;
 import java.nio.file.Path;
 
 /**
- * AL-011: wires {@code genGameSources} — Vineflower-backed decompile
- * of the Mojang client JAR into Allay's per-Gradle-user-home cache.
+ * Wires AL-011 ({@code genGameSources}) and AL-012
+ * ({@code genPatchedGameSources}).
  *
- * <p>{@code genGameSources} is hoisted onto the root project — same
- * shape {@link GameArtifactConfigurator} uses for {@code fetchGameJars}
- * et al. The decompile output
- * ({@code {gameCache}/sources/{version}/client.jar}) is keyed by
- * Minecraft version and the cache is shared across every Allay-using
- * project on the machine, so a multi-loader build's three loader
- * subprojects collapse to ONE decompile pass.
+ * <h2>AL-011: shared global cache</h2>
+ *
+ * {@code genGameSources} is hoisted onto the root project — same shape
+ * {@link GameArtifactConfigurator} uses for {@code fetchGameJars} et al.
+ * The decompile output ({@code {gameCache}/sources/{version}/client.jar})
+ * is keyed by Minecraft version and the cache is shared across every
+ * Allay-using project on the machine, so a multi-loader build's three
+ * loader subprojects collapse to ONE decompile pass.
  *
  * <p>Vineflower's classpath is resolved through a dedicated
  * {@code vineflower} configuration on the root project — keeps the
@@ -31,6 +36,18 @@ import java.nio.file.Path;
  * a resolution-only repository, scoped to that configuration via a
  * content filter so the repo doesn't widen the consumer's overall
  * resolution surface.
+ *
+ * <h2>AL-012: project-local patched cache</h2>
+ *
+ * {@code genPatchedGameSources} is registered per-applying-project
+ * (no hoist) because the patches are derived from THIS project's
+ * source tree — every consumer mod has different injections + class
+ * tweakers. Output lands in the per-project Allay cache at
+ * {@code {projectDir}/.gradle/allay/sources/{version}/client-patched-sources.jar}.
+ *
+ * <p>Both tasks are always registered; both no-op in CI when no
+ * consumer invokes them (Allay's general "tasks exist for surfacing"
+ * principle).
  */
 public final class SourcesConfigurator implements Configurator {
 
@@ -63,7 +80,9 @@ public final class SourcesConfigurator implements Configurator {
         String version = properties.minecraftVersion.get();
 
         ensureVineflowerConfiguration(root);
-        ensureGenGameSourcesRegistered(root, paths, version);
+        TaskProvider<GenGameSourcesTask> genGameSources = ensureGenGameSourcesRegistered(root, paths, version);
+
+        registerPatchedSourcesTask(project, genGameSources, version);
     }
 
     /**
@@ -126,6 +145,49 @@ public final class SourcesConfigurator implements Configurator {
                             .matching(s -> s.include("**/*.jar"))));
             task.getVineflowerClasspath().from(vineflower);
             task.getSourcesJar().fileValue(paths.gameSourcesJar(version).toFile());
+        });
+    }
+
+    /**
+     * Per-applying-project registration of {@code genPatchedGameSources}.
+     * No hoist — every consumer's source tree drives a different patch
+     * plan, so a multi-loader build genuinely needs one task per
+     * loader subproject.
+     */
+    private void registerPatchedSourcesTask(
+            Project project, TaskProvider<GenGameSourcesTask> genGameSources, String version) {
+        File patchedDir = new File(project.getProjectDir(), ".gradle/allay/sources/" + version);
+        File patchedJar = new File(patchedDir, "client-patched-sources.jar");
+
+        JavaPluginExtension javaExt = project.getExtensions().getByType(JavaPluginExtension.class);
+        SourceSet main = javaExt.getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME);
+
+        TaskProvider<GenPatchedGameSourcesTask> patchedTask = project.getTasks().register(
+                "genPatchedGameSources", GenPatchedGameSourcesTask.class, task -> {
+                    task.getRawSourcesJar().set(genGameSources.flatMap(GenGameSourcesTask::getSourcesJar));
+                    task.getSourceRoots().from(project.provider(main.getJava()::getSrcDirs));
+                    task.getPatchedSourcesJar().fileValue(patchedJar);
+                    task.getReportDir().set(new File(patchedDir, "report"));
+                });
+
+        // SPEC §5.17.1 — consumer authors `.classtweaker` at
+        // src/main/resources/{modId}.classtweaker. Resolution runs at
+        // afterEvaluate so the source-set's resource dirs are final
+        // (a consumer's build.gradle may have added extras). Registered
+        // at apply time, not inside the task-realization callback,
+        // because Gradle forbids scheduling afterEvaluate work from
+        // inside lazy task creation (the project may already be
+        // post-evaluate by the time the task realizes).
+        project.afterEvaluate(p -> {
+            String modId = properties.modId.getOrNull();
+            if (modId == null) return;
+            for (File resourcesDir : main.getResources().getSrcDirs()) {
+                File candidate = new File(resourcesDir, modId + ".classtweaker");
+                if (candidate.isFile()) {
+                    patchedTask.configure(t -> t.getClassTweakerSource().set(candidate));
+                    return;
+                }
+            }
         });
     }
 }

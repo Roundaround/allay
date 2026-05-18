@@ -128,12 +128,15 @@ public class AllayPlugin implements Plugin<Project> {
                 new ResourcesConfigurator(properties, activeLoader),
                 new DevWorldConfigurator(),
                 new InterfaceInjectionsConfigurator(activeLoader),
-                // AL-011 source-generation. Hoists `genGameSources` onto
-                // the root project (shared with the other game-artifact
-                // fetchers, same per-Gradle-user-home cache). Runs after
-                // the other game-artifact-dependent configurators for
-                // ordering consistency, but the only hard prerequisite
-                // is GameArtifactConfigurator (its fetchGameJars +
+                // AL-011 + AL-012 source-generation. Hoists `genGameSources`
+                // onto the root project (shared with the other game-artifact
+                // fetchers, same per-Gradle-user-home cache); registers
+                // `genPatchedGameSources` per-applying-project (its plan is
+                // derived from this project's source tree + .classtweaker).
+                // Runs after AnnotationsConfigurator / ResourcesConfigurator
+                // for consistency with the rest of the pipeline order, but
+                // the only hard ordering it needs is "after
+                // GameArtifactConfigurator" (its fetchGameJars +
                 // resolveGameLibraries inputs).
                 new SourcesConfigurator(properties),
                 // PublishingConfigurator runs LAST among the maven-publish wirings

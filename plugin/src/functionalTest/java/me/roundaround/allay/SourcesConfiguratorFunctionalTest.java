@@ -1,0 +1,231 @@
+package me.roundaround.allay;
+
+import org.gradle.testkit.runner.BuildResult;
+import org.gradle.testkit.runner.GradleRunner;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.io.Writer;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Wiring-only coverage for {@code genGameSources} (AL-011) and
+ * {@code genPatchedGameSources} (AL-012). Doesn't actually invoke
+ * Vineflower (that would need a real client.jar download and pull
+ * Maven Central in); only verifies the task graph is shaped correctly
+ * and the hoist / per-project split matches what
+ * {@link me.roundaround.allay.config.SourcesConfigurator} promises.
+ */
+class SourcesConfiguratorFunctionalTest {
+
+    @TempDir
+    File projectDir;
+
+    @Test
+    void singleProjectRegistersBothTasksUnderAllayGroup() throws IOException {
+        writeBuild();
+        BuildResult result = run("tasks", "--group", "Allay", "--all");
+        String out = result.getOutput();
+
+        assertTrue(out.contains("genGameSources"),
+                "genGameSources surfaced under Allay group: " + out);
+        assertTrue(out.contains("genPatchedGameSources"),
+                "genPatchedGameSources surfaced under Allay group: " + out);
+    }
+
+    @Test
+    void genGameSourcesIsHoistedOntoTheRootProject() throws IOException {
+        // genGameSources lives on root (shared decompile output across
+        // sibling subprojects); genPatchedGameSources lives per-applying
+        // project (its plan derives from this project's source tree).
+        write(new File(projectDir, "settings.gradle.kts"), """
+                rootProject.name = "allay-sources-test"
+                include("fabric", "neoforge", "forge")
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+        for (String loader : new String[]{"fabric", "neoforge", "forge"}) {
+            File loaderDir = new File(projectDir, loader);
+            assertTrue(loaderDir.mkdirs() || loaderDir.isDirectory());
+            write(new File(loaderDir, "build.gradle.kts"), """
+                    plugins { id("me.roundaround.allay") }
+                    """);
+            write(new File(loaderDir, "gradle.properties"), "loader=" + loader + "\n");
+        }
+        write(new File(projectDir, "build.gradle.kts"), """
+                plugins { id("me.roundaround.allay") }
+
+                tasks.register("countSourceTasks") {
+                    val names = listOf("genGameSources", "genPatchedGameSources")
+                    val rootHits = names.filter { rootProject.tasks.findByName(it) != null }
+                    val subHits = subprojects.flatMap { sub ->
+                        names.filter { sub.tasks.findByName(it) != null }.map { sub.path + ":" + it }
+                    }
+                    doLast {
+                        rootHits.forEach { println("ROOT_TASK: " + it) }
+                        subHits.forEach { println("SUB_TASK: " + it) }
+                    }
+                }
+                """);
+
+        BuildResult result = run("countSourceTasks");
+        String out = result.getOutput();
+
+        // genGameSources lives only on root.
+        assertTrue(out.contains("ROOT_TASK: genGameSources"),
+                "genGameSources hoisted onto root: " + out);
+        // genPatchedGameSources lives on every applying project — three
+        // loader subprojects and the root project itself (which also
+        // applies the plugin to host the hoisted tasks).
+        long perProjectHits = out.lines().filter(l -> l.contains("genPatchedGameSources")).count();
+        assertTrue(perProjectHits >= 3,
+                "genPatchedGameSources registered on every applying project: " + out);
+    }
+
+    @Test
+    void vineflowerConfigurationIsRegisteredOnRootProject() throws IOException {
+        writeBuild("""
+                tasks.register("describeVineflowerConfig") {
+                    val configs = configurations
+                    val repos = repositories
+                    doLast {
+                        val vf = configs.findByName("vineflower")
+                        println("VINEFLOWER_CONFIG: " + (vf?.name ?: "<absent>"))
+                        println("DEP_COUNT: " + (vf?.dependencies?.size ?: 0))
+                        val repoNames = repos.map { it.name }
+                        println("HAS_VF_REPO: " + repoNames.contains("AllayVineflower"))
+                    }
+                }
+                """);
+
+        BuildResult result = run("describeVineflowerConfig");
+        String out = result.getOutput();
+        assertTrue(out.contains("VINEFLOWER_CONFIG: vineflower"),
+                "vineflower configuration registered: " + out);
+        assertTrue(out.contains("DEP_COUNT: 1"),
+                "one Vineflower dep declared: " + out);
+        assertTrue(out.contains("HAS_VF_REPO: true"),
+                "AllayVineflower repo registered: " + out);
+    }
+
+    @Test
+    void patchedSourcesOutputLandsInPerProjectAllayCache() throws IOException {
+        writeBuild("""
+                tasks.register("printPatchedOutput") {
+                    val provider = tasks.named("genPatchedGameSources",
+                        me.roundaround.allay.sources.GenPatchedGameSourcesTask::class.java)
+                    doLast {
+                        println("OUTPUT: " + provider.get().patchedSourcesJar.get().asFile.absolutePath)
+                    }
+                }
+                """);
+
+        BuildResult result = run("printPatchedOutput");
+        String out = result.getOutput();
+        assertTrue(out.contains(".gradle" + File.separator + "allay" + File.separator
+                        + "sources" + File.separator + "26.1" + File.separator
+                        + "client-patched-sources.jar"),
+                "patched output under per-project .gradle/allay/sources/{version}/: " + out);
+    }
+
+    @Test
+    void classTweakerSourceIsAutoDetected() throws IOException {
+        writeBuild("""
+                tasks.register("printTweakerWiring") {
+                    val provider = tasks.named("genPatchedGameSources",
+                        me.roundaround.allay.sources.GenPatchedGameSourcesTask::class.java)
+                    doLast {
+                        // afterEvaluate has already run by doLast time —
+                        // SourcesConfigurator's class-tweaker-detection
+                        // afterEvaluate populated the property if present.
+                        println("TWEAKER_PRESENT: " + provider.get().classTweakerSource.isPresent)
+                        if (provider.get().classTweakerSource.isPresent) {
+                            println("TWEAKER_PATH: " +
+                                provider.get().classTweakerSource.get().asFile.absolutePath)
+                        }
+                    }
+                }
+                """);
+
+        // Author a class tweaker file at the conventional path.
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        assertTrue(resourcesDir.mkdirs() || resourcesDir.isDirectory());
+        write(new File(resourcesDir, "testmod.classtweaker"), """
+                classTweaker v1 official
+                accessible class net/minecraft/world/entity/Entity
+                """);
+
+        BuildResult result = run("printTweakerWiring");
+        String out = result.getOutput();
+        assertTrue(out.contains("TWEAKER_PRESENT: true"),
+                "class tweaker auto-detected: " + out);
+        assertTrue(out.contains("testmod.classtweaker"),
+                "located at the conventional path: " + out);
+    }
+
+    @Test
+    void classTweakerAbsentLeavesPropertyUnset() throws IOException {
+        writeBuild("""
+                tasks.register("printTweakerWiring") {
+                    val provider = tasks.named("genPatchedGameSources",
+                        me.roundaround.allay.sources.GenPatchedGameSourcesTask::class.java)
+                    doLast {
+                        println("TWEAKER_PRESENT: " + provider.get().classTweakerSource.isPresent)
+                    }
+                }
+                """);
+
+        BuildResult result = run("printTweakerWiring");
+        String out = result.getOutput();
+        assertTrue(out.contains("TWEAKER_PRESENT: false"),
+                "no class tweaker found, property left unset: " + out);
+    }
+
+    private BuildResult run(String... args) {
+        return GradleRunner.create()
+                .forwardOutput()
+                .withPluginClasspath()
+                .withArguments(args)
+                .withProjectDir(projectDir)
+                .build();
+    }
+
+    private void writeBuild() throws IOException {
+        writeBuild("");
+    }
+
+    private void writeBuild(String extraScript) throws IOException {
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-sources-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                """ + extraScript);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+    }
+
+    private static void write(File file, String content) throws IOException {
+        try (Writer writer = new FileWriter(file)) {
+            writer.write(content);
+        }
+    }
+}
