@@ -84,10 +84,21 @@ public final class GameArtifactConfigurator implements Configurator {
         Project root = project.getRootProject();
         enforceVersionConsistency(root, project.getPath(), version);
 
+        // AL-015: `minecraft` carries Mojang-declared libraries ONLY now.
+        // Client-JAR wiring lives in PatchGameJarConfigurator so the
+        // compile-side gets the patched JAR (with consumer interface
+        // injections + class tweakers applied) while the runtime side
+        // keeps the raw Mojang bytecode (the loader applies its own
+        // class-load-time transforms there). Both configs still extend
+        // from `minecraft` to pick up libraries, preserving the SPEC §5.3
+        // "consumer sees the runtime libraries" guarantee.
         Configuration minecraft = project.getConfigurations().create("minecraft", config -> {
             config.setCanBeConsumed(false);
             config.setCanBeResolved(true);
-            config.setDescription("The Minecraft game JAR plus Mojang-declared libraries (SPEC §5.3).");
+            config.setDescription(
+                    "Mojang-declared runtime libraries (log4j, slf4j, brigadier, joml, lwjgl, …) — "
+                            + "SPEC §5.3. The client JAR itself is wired separately per-configuration: "
+                            + "patched on compileOnly, raw on runtimeOnly (AL-015).");
         });
 
         TaskProvider<FetchVersionManifestTask> fetchManifest = ensureRegistered(
@@ -182,11 +193,18 @@ public final class GameArtifactConfigurator implements Configurator {
             p.getConfigurations().getByName("compileOnly").extendsFrom(minecraft);
             p.getConfigurations().getByName("runtimeOnly").extendsFrom(minecraft);
             p.getDependencies().add("minecraft",
-                    p.files(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile)));
-            p.getDependencies().add("minecraft",
                     p.files(resolveLibraries.map(t ->
                             t.getLibrariesDirectory().get().getAsFileTree()
                                     .matching(s -> s.include("**/*.jar")))));
+            // AL-015: raw client JAR goes ONLY to runtimeOnly. The loader
+            // applies access wideners + interface injections at class load
+            // and is idempotent on the unpatched bytecode; keeping the
+            // patched JAR off the runtime classpath sidesteps duplicate-
+            // interface and double-widening edge cases. The compile-side
+            // patched JAR is wired by PatchGameJarConfigurator (AL-015's
+            // `:patchGameJarForInjection` task output).
+            p.getDependencies().add("runtimeOnly",
+                    p.files(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile)));
         });
 
         ensureRegistered(root, "cleanGameArtifacts", Delete.class, task -> {

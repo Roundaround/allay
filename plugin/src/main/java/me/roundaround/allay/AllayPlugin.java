@@ -13,6 +13,7 @@ import me.roundaround.allay.config.GameArtifactConfigurator;
 import me.roundaround.allay.config.InterfaceInjectionsConfigurator;
 import me.roundaround.allay.config.LibraryBundleConfigurator;
 import me.roundaround.allay.config.ModHostingPublishingConfigurator;
+import me.roundaround.allay.config.PatchGameJarConfigurator;
 import me.roundaround.allay.config.PublishingConfigurator;
 import me.roundaround.allay.config.ResourcesConfigurator;
 import me.roundaround.allay.config.RunConfigConfigurator;
@@ -139,6 +140,17 @@ public class AllayPlugin implements Plugin<Project> {
                 // GameArtifactConfigurator" (its fetchGameJars +
                 // resolveGameLibraries inputs).
                 new SourcesConfigurator(properties),
+                // AL-015 compile-time JAR patching. Registers
+                // `patchGameJarForInjection` and wires its output onto
+                // compileOnly so consumer code compiles against the
+                // modified contracts (widened access, injected interfaces,
+                // stripped final). Pairs with GameArtifactConfigurator's
+                // split client-JAR wiring (raw JAR stays on runtimeOnly).
+                // Must run AFTER GameArtifactConfigurator (the raw client
+                // JAR has to be off `minecraft` before this configurator
+                // adds the patched JAR to compileOnly, otherwise both
+                // raw and patched land on the compile classpath together).
+                new PatchGameJarConfigurator(properties),
                 // PublishingConfigurator runs LAST among the maven-publish wirings
                 // so it sees the final state of jar/sourcesJar/shadowJar task wiring
                 // when it wires the publication's primary artifact in afterEvaluate.

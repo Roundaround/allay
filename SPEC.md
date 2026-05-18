@@ -2043,10 +2043,10 @@ manifest.
 
 #### 5.18.3. What this is NOT
 
-- **Not bytecode patching.** AL-015's eventual `patchGameJarForInjection`
-  is the path that fixes the compile-time cast wart (the consumer's
-  Java compiler doesn't see the interface attached to the game class on
-  the raw Mojang JAR). `genPatchedGameSources` operates on .java text
+- **Not bytecode patching.** AL-015's `patchGameJarForInjection`
+  (SPEC §5.19) is the bytecode-level path that fixes the compile-time
+  cast wart by widening access flags and injecting interfaces directly
+  on the class file. `genPatchedGameSources` operates on .java text
   ONLY, for IDE navigation — it never touches the compile classpath.
 - **Not a remap step.** Minecraft 26.1+ ships with non-obfuscated names
   (SPEC §1.2); the sources reference real Mojang names verbatim. There
@@ -2056,6 +2056,120 @@ manifest.
   edits to the source manifest's interface-injection section don't
   re-trigger `genPatchedGameSources` because the task derives its plan
   from sources directly, not from the manifest.
+
+### 5.19. Compile-time game JAR patching
+
+The runtime loader applies access wideners + interface injections at
+class load (Fabric Loader's `accessWidener` transformer, NeoForge /
+Forge's AccessTransformer), but until those transforms exist on the
+bytecode the Java compiler reads, consumer code can't reference any
+widened field/method or injected interface method without an explicit
+cast or reflection. AL-015's `patchGameJarForInjection` closes that
+gap by producing a compile-time view of the Mojang client JAR with
+the consumer's directives baked into class signatures.
+
+This mimics Fabric Loom's compile/runtime classpath split: the
+patched JAR goes on `compileOnly` (Java compiler sees the modified
+contracts); the raw Mojang JAR goes on `runtimeOnly` (loader applies
+its own class-load-time transforms).
+
+#### 5.19.1. `patchGameJarForInjection` task
+
+Walks the raw client JAR entry-by-entry, applies signature-level ASM
+edits to each `.class` file via {@code GameJarPatcher}, and copies
+non-`.class` resources through bit-identically. Inputs:
+
+| Input | Source |
+|---|---|
+| `rawClientJar` | `fetchGameJars` output (hash-verified Mojang download, SPEC §5.15). |
+| `sourceRoots` | The main source set's user-authored Java srcDirs. Generated-source dirs under `{buildDir}` are filtered out (the patcher only cares about `@InjectedInterface` / `@Mixin` declarations the consumer wrote — never the generated `Constants.java` or `BundleInfo.java`). |
+| `classTweakerSource` | `src/main/resources/{modId}.classtweaker` (auto-detected). Optional. |
+
+Output: `{projectDir}/.gradle/allay/game/versions/{minecraftVersion}/client.jar`
+— a true Loom-convention sibling of `genPatchedGameSources`'s
+`client-sources.jar` at the same path. Same-directory sibling pair
+means "Choose Sources..." in the IDE attaches the right sources to
+the compile JAR with no path navigation.
+
+#### 5.19.2. Edit table
+
+Same scope as SPEC §5.18.2's source patcher — bytecode-level instead
+of text-level. {@code GameJarPatcher} (ASM-based, one
+{@code ClassReader} → {@code ClassWriter} pass per modified class,
+constant-pool sharing so method bodies copy at the byte level):
+
+| Source format | Bytecode edit |
+|---|---|
+| `@InjectedInterface` target | Add interface FQN(s) to the class's `interfaces[]`. Slashed names. Dedupes against existing entries. |
+| `accessible class` | Strip `ACC_PRIVATE` / `ACC_PROTECTED` on class header, set `ACC_PUBLIC`. |
+| `accessible field` | Same on the field's access flags (name + descriptor match). |
+| `accessible method` | Same on the method's access flags (name + descriptor match — overloads dispatch correctly). |
+| `extendable class` | Strip `ACC_FINAL` from class header. |
+| `extendable method` | Strip `ACC_FINAL` from the method's access flags. |
+| `mutable field` | Strip `ACC_FINAL` from the field's access flags. |
+| `inject-interface` | Same shape as `@InjectedInterface`. |
+| `extend-enum` | **Skipped**. Adding an enum constant at bytecode level requires rewriting the static initializer (synthetic constructor call) + `$VALUES` array allocation + a new `public static final` field. The runtime loader handles enum extension at class load; consumer code referencing the new constant at compile time has to fall back to reflection until a future revision adds the rewriter. |
+
+All edits are signature-level. The patcher never rewrites method
+bodies — the compile-time JAR is read by the Java compiler for type
+info, not executed, and runtime call-site adjustment (private → public
+method dispatch switching from `INVOKESPECIAL` to `INVOKEVIRTUAL`) is
+the loader's job on the unpatched runtime JAR. Skipping bodies keeps
+the patcher's cost proportional to "classes that actually got
+modified" rather than "every class in the JAR."
+
+#### 5.19.3. Per-config classpath split
+
+`GameArtifactConfigurator` (SPEC §5.15) creates the `minecraft`
+configuration with Mojang-declared libraries ONLY — no client JAR.
+The client JAR is wired per-configuration:
+
+| Configuration | Client JAR | Source |
+|---|---|---|
+| `compileOnly` | Patched (`patchGameJarForInjection` output) | `PatchGameJarConfigurator`'s direct add to compileOnly. |
+| `runtimeOnly` | Raw (`fetchGameJars` output) | `GameArtifactConfigurator`'s direct add to runtimeOnly. |
+
+Both configurations also extend from `minecraft` and pick up libraries
+that way. The split sidesteps two failure modes that would surface if
+the patched JAR were on the runtime classpath too: idempotency drift
+from re-applying access wideners against already-widened bytecode, and
+duplicate-entry insertion in `interfaces[]` from the loader adding an
+interface that's already there.
+
+Java compiler reads class signatures from `compileOnly` for type
+checking. The runtime loader transforms `runtimeOnly`'s raw bytecode
+at class load. Two views of the same class — one for `javac`, one
+for the JVM — kept consistent by their shared source-of-truth
+(`@InjectedInterface` declarations + the consumer's `.classtweaker`).
+
+#### 5.19.4. Always-on, low-overhead empty-plan case
+
+The task is always registered. A consumer with no
+`@InjectedInterface` declarations and no `.classtweaker` source emits
+a byte-equivalent copy of the input JAR — same input bytes, same
+output bytes. Gradle's task-output cache covers the no-op case
+cleanly (the next build is up-to-date after one run). Runtime cost
+for the patch step itself is bounded by Mojang JAR size, not patcher
+complexity.
+
+#### 5.19.5. Cache invalidation
+
+`@InputFile` / `@InputFiles` declarations cover the normal invalidation
+paths:
+
+- Raw client JAR changes (e.g., `fetchGameJars` reruns on a new
+  Mojang version) → patch reruns.
+- A new `@InjectedInterface` / `@Mixin` declaration appears in
+  consumer sources → patch reruns.
+- The consumer's `.classtweaker` is edited → patch reruns.
+
+Library `.classtweaker` source files (from bundled libraries on the
+{@code libBundle} configuration) are NOT currently merged into the
+plan — the patcher's scope is consumer-only. The runtime loader still
+applies library tweakers via the merged `.classtweaker` /
+`accesstransformer.cfg` that SPEC §5.17.5 emits. A follow-up may add
+library-tweaker merge to the bytecode patch plan if a consumer needs
+compile-time visibility into library-declared widening.
 
 ---
 
@@ -2092,7 +2206,8 @@ no-op.
 | `processAnnotations` | Allay | DefaultTask | Scans compiled classes (project + targeted game classes + bundled library JARs) for plugin and loader annotations, writes structured findings to `build/allay/annotations/out.txt`. Depends on `compileJava`. Skipped if all annotation features disabled. |
 | `updateInterfaceInjections` | Allay | DefaultTask | Scans source files for `@InjectedInterface`/`@Mixin` and writes `loom:injected_interfaces` into the source `fabric.mod.json`. Invalidates the patched-game-JAR cache afterwards. Skipped if injected-interface feature disabled. |
 | `genGameSources` | Allay | DefaultTask | Decompiles the Mojang client JAR via Vineflower to `{gameCache}/sources/{version}/client.jar` (AL-011). Hoisted onto the root project; output is shared across every Allay-using project on the machine. Depends on `fetchGameJars` + `resolveGameLibraries`. |
-| `genPatchedGameSources` | Allay | DefaultTask | Takes the raw sources from `genGameSources` and rewrites the entries that match this project's `@InjectedInterface` declarations and `.classtweaker` directives, producing `{projectDir}/.gradle/allay/game/versions/{version}/client-sources.jar` (AL-012). Filename mirrors Loom's `<jarbase>-sources.jar` convention; the directory pre-positions AL-015's eventual patched bytecode JAR (`client.jar`) as a single-directory sibling. Per-project — the patch plan derives from this project's own source tree. |
+| `genPatchedGameSources` | Allay | DefaultTask | Takes the raw sources from `genGameSources` and rewrites the entries that match this project's `@InjectedInterface` declarations and `.classtweaker` directives, producing `{projectDir}/.gradle/allay/game/versions/{version}/client-sources.jar` (AL-012). Filename mirrors Loom's `<jarbase>-sources.jar` convention; co-locates with `patchGameJarForInjection`'s `client.jar` as a single-directory sibling pair. Per-project — the patch plan derives from this project's own source tree. |
+| `patchGameJarForInjection` | Allay | DefaultTask | Applies the consumer's `@InjectedInterface` declarations + `.classtweaker` directives to the raw Mojang client JAR's bytecode via ASM (signature-level edits: interface injection, visibility widening, final stripping). Output is `{projectDir}/.gradle/allay/game/versions/{version}/client.jar` (AL-015). Wired onto `compileOnly` so consumer code compiles against the modified contracts; `runtimeOnly` keeps the raw JAR and the loader applies its own class-load-time transforms there. |
 | `populateModResources` | Allay | DefaultTask | Reads `processAnnotations` output, merges lang files, regenerates the mod manifest and per-package mixin configs, writes everything under `build/allay/resources/`. Disabled in library mode. Depends on `processAnnotations` when annotations are enabled. |
 | `prepareDevWorld` | Allay | DefaultTask | Initializes `options.txt` and `eula.txt` in the dev working directory. |
 | `cleanGameArtifacts` | Allay | Delete | Deletes Allay's per-Gradle-user-home game cache (manifests, version metadata, game JARs, libraries, asset objects, natives). |
