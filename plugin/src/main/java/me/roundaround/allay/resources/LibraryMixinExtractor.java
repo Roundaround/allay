@@ -116,9 +116,9 @@ public final class LibraryMixinExtractor {
     /**
      * Loader dispatch for "give me the mixin config filenames this manifest
      * references." Fabric/Quilt = JSON {@code mixins: [...]}; NeoForge/Forge =
-     * TOML {@code [[mixins]] config = "..."}. Quilt isn't wired yet (stretch);
-     * unknown loaders return an empty list rather than throwing — the
-     * orchestrator already logged a one-time warning when the loader's
+     * TOML {@code [[mixins]] config = "..."}. All four supported loaders
+     * are wired; unknown loaders return an empty list rather than throwing —
+     * the orchestrator already logged a one-time warning when the loader's
      * patcher came back null.
      */
     static List<String> readMixinFilenamesFromManifest(String manifestContent, String loaderId) {

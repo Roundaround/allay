@@ -10,7 +10,7 @@ Modern Minecraft (26.1+) ships official mappings, so the obfuscation gap that hi
 
 - **No upstream mod-toolchain plugin.** Just stock Gradle (`java-library`, `maven-publish`) plus the shading plugin. Allay does its own Mojang-manifest fetching, native-library extraction, and run-config generation.
 - **Configuration-cache compatible by construction.** Every operation that produces files or reads inputs is a Gradle task with explicit `@Input` / `@OutputDirectory` declarations. Configuration time only registers tasks and wires lazy `Provider`s — never opens JARs, never substitutes templates, never downloads.
-- **First-class multi-loader support.** Fabric, NeoForge, and Forge are all first-class targets dispatched via a single `LoaderProfile` catalog. Quilt is a stretch goal with documented plumbing in place.
+- **First-class multi-loader support.** Fabric, NeoForge, Forge, and Quilt are all first-class targets dispatched via a single `LoaderProfile` catalog.
 
 ## Features
 
@@ -147,7 +147,7 @@ Available under `me.roundaround.allay.api.*`. Shipped as a separate `:api` class
 | `fabric` | `fabric.mod.json` (JSON) | `fabric_version`, `mod_menu_version` |
 | `neoforge` | `META-INF/neoforge.mods.toml` (TOML) | (loader-bundled API, no add-on properties) |
 | `forge` | `META-INF/mods.toml` (TOML) | (loader-bundled API, no add-on properties) |
-| `quilt` (stretch) | `quilt.mod.json` (JSON) | `qsl_version` plus the Fabric-compatible add-ons (Quilt forked Fabric's loader) |
+| `quilt` | `quilt.mod.json` (JSON) | Fabric-compatible add-ons (Quilt forked Fabric's loader) plus the stretch `qsl_version` for the Quilt Standard Library |
 
 The active loader's launcher coordinate, official Maven repo, mod-manifest format, run-config main class + program args, and JUnit testing harness are all dispatched from a single `LoaderProfile` enum. Multi-loader mods are multi-subproject Gradle builds with one Allay subproject per loader (`fabric/`, `neoforge/`, `forge/`, plus an optional `common/` for shared code). `common/` is source merged at compile time — each loader subproject opts in by wiring `sourceSets.main.{java,resources}.srcDir("../common/src/main/…")` itself; Allay does not auto-wire it. For runtime dispatch ("am I on Fabric, NeoForge, or Forge right now?"), use stock Java `ServiceLoader`: define the interface in `common/`, ship a `META-INF/services/<fqn>` entry from each loader subproject pointing at that loader's implementation. See the workspace `examplemod/` project for a worked end-to-end demo.
 
@@ -201,7 +201,7 @@ Common optional knobs (defaults in parens):
 
 | Property | Default | Use |
 |---|---|---|
-| `loader` | `"fabric"` | `fabric` \| `neoforge` \| `forge` \| `quilt` (stretch) |
+| `loader` | `"fabric"` | `fabric` \| `neoforge` \| `forge` \| `quilt` |
 | `allay_disabled` | `false` | Opt this subproject out of Allay entirely |
 | `java_version` | `25` | `--release` target for `JavaCompile` |
 | `fabric_version` | *(unset)* | Adds `net.fabricmc.fabric-api:fabric-api` (Fabric/Quilt only). Accepts the literal `latest` to pull the curated value for the current `minecraft_version` (SPEC §3.3). |
