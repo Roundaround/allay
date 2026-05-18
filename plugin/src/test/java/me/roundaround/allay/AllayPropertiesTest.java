@@ -174,6 +174,54 @@ class AllayPropertiesTest {
                 "error must name the prerequisite property: " + ex.getMessage());
     }
 
+    @Test
+    void loaderNeutralRelaxesLoaderVersionRequirement() throws Exception {
+        // TR-003 loader-neutral library mode: a subproject that publishes a
+        // loader-neutral JAR has no loader axis to pin, so loader_version is
+        // not required. The other four required properties still are.
+        writeProperties(
+                "group_id=me.roundaround",
+                "mod_id=trove-common",
+                "mod_version=5.0.0",
+                "minecraft_version=26.1",
+                "loader_neutral=true");
+        Project project = ProjectBuilder.builder().withProjectDir(projectDir).build();
+        AllayProperties props = AllayProperties.read(project);
+
+        assertTrue(props.loaderNeutral.get(), "loader_neutral=true should parse as true");
+
+        // Should NOT throw — loader_version is the only required property
+        // omitted, and loader_neutral=true relaxes its requirement.
+        props.validateRequired();
+    }
+
+    @Test
+    void loaderNeutralStillFailsOnOtherMissingRequiredProperties() throws Exception {
+        // loader_neutral relaxes loader_version ONLY. The other four required
+        // properties (group_id, mod_id, mod_version, minecraft_version) are
+        // still required; the all-at-once-listing contract is preserved.
+        writeProperties("loader_neutral=true");
+        Project project = ProjectBuilder.builder().withProjectDir(projectDir).build();
+        AllayProperties props = AllayProperties.read(project);
+
+        GradleException ex = assertThrows(GradleException.class, props::validateRequired);
+        for (String required : new String[]{"group_id", "mod_id", "mod_version", "minecraft_version"}) {
+            assertTrue(ex.getMessage().contains(required),
+                    "validateRequired error should still mention " + required + ": " + ex.getMessage());
+        }
+        assertFalse(ex.getMessage().contains("loader_version"),
+                "loader_neutral=true should suppress the loader_version requirement: " + ex.getMessage());
+    }
+
+    @Test
+    void loaderNeutralDefaultsFalse() {
+        Project project = ProjectBuilder.builder().withProjectDir(projectDir).build();
+        AllayProperties props = AllayProperties.read(project);
+
+        assertEquals(false, props.loaderNeutral.get(),
+                "loader_neutral defaults to false so existing per-loader subprojects keep their behavior");
+    }
+
     private void writeProperties(String... lines) throws Exception {
         File file = new File(projectDir, "gradle.properties");
         Files.writeString(file.toPath(), String.join(System.lineSeparator(), lines));

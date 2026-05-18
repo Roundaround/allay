@@ -72,6 +72,28 @@ class AllayExtensionTest {
     }
 
     @Test
+    void configureForLibraryFlagsDefaultFalseFlipsOnCall() {
+        AllayExtension ext = newExtension();
+        assertFalse(ext.isConfiguredForLibrary(),
+                "library-mode flag defaults to false (consumer-mod path)");
+        assertFalse(ext.isConfiguredForLoaderNeutralLibrary(),
+                "loader-neutral library-mode flag defaults to false (TR-003)");
+
+        ext.configureForLibrary();
+        assertTrue(ext.isConfiguredForLibrary(),
+                "configureForLibrary() sets the flag");
+        assertFalse(ext.isConfiguredForLoaderNeutralLibrary(),
+                "configureForLibrary() does NOT touch the loader-neutral flag — they're independent");
+
+        AllayExtension neutralExt = newExtension();
+        neutralExt.configureForLoaderNeutralLibrary();
+        assertTrue(neutralExt.isConfiguredForLoaderNeutralLibrary(),
+                "configureForLoaderNeutralLibrary() sets the loader-neutral flag (TR-003)");
+        assertFalse(neutralExt.isConfiguredForLibrary(),
+                "configureForLoaderNeutralLibrary() does NOT touch the per-loader library flag");
+    }
+
+    @Test
     void inheritFromWithUnsetParentLeavesChildUnsetToo() {
         // The parent's properties are unset (not present). The child's
         // .convention(parent) wires a Provider that resolves to "not

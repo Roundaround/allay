@@ -258,7 +258,7 @@ A subproject without its own `gradle.properties` still sees every root-set value
 | `mod_id` | The mod's ID. Used as the archive base name, the publication's artifactId, the asset namespace, and the package suffix for generated `Constants`. |
 | `mod_version` | The mod's version (without game-version suffix). |
 | `minecraft_version` | The targeted game version, used to compose the full artifact version (`{mod_version}+{minecraft_version}`) and to fill in mod metadata dependency ranges. |
-| `loader_version` | The version of the mod loader the project targets (Fabric Loader for `loader=fabric`, NeoForge for `loader=neoforge`, Forge for `loader=forge`, Quilt Loader for `loader=quilt`). Also accepts the literal `latest` (AL-010 — see §3.3). |
+| `loader_version` | The version of the mod loader the project targets (Fabric Loader for `loader=fabric`, NeoForge for `loader=neoforge`, Forge for `loader=forge`, Quilt Loader for `loader=quilt`). Also accepts the literal `latest` (AL-010 — see §3.3). **Not required when `loader_neutral=true`** (TR-003 loader-neutral library mode — see §4.5). |
 
 ### 3.2. Optional
 
@@ -266,6 +266,7 @@ A subproject without its own `gradle.properties` still sees every root-set value
 |---|---|---|
 | `loader` | `"fabric"` | Active loader for this project. One of `"fabric"`, `"neoforge"`, `"forge"`, `"quilt"`. Drives per-loader Maven repo selection, launcher coordinates, run config main classes, manifest format, and which optional add-on properties are consulted. |
 | `allay_disabled` | `false` | When `true`, the plugin applies `java-library` only and skips every other configurator (no required-property validation, no task registration, no dependency wiring). Use this to keep a subproject in `settings.gradle.kts` without breaking the build when its loader hasn't been updated to match the parent project's `minecraft_version`. The disabled subproject still appears in the IDE and can be edited; it just doesn't participate in builds until re-enabled. |
+| `loader_neutral` | `false` | When `true` (TR-003), this subproject publishes a single loader-neutral JAR rather than a per-loader axis JAR — see §4.5 (`configureForLoaderNeutralLibrary()`). Allay's `apply()` takes a separate code path that runs only the loader-agnostic configurators (CorePlugins, GameArtifact, Annotations, Publishing, StandardTasks); per-loader configurators (manifest emission, mixin pipeline, runConfig, patched game JAR, mod-hosting publish) are skipped. `loader` / `loader_version` are not required (and have no effect) when this is `true`. |
 | `java_version` | `25` | Sets the `--release` target for all `JavaCompile` tasks. |
 | `fabric_version` | *(unset)* | When set AND `loader=fabric|quilt`, fabric-api (Fabric API) is added as an `implementation` dependency. Ignored for `loader=neoforge|forge` (those loaders bundle their API surface into the loader artifact itself). Also accepts the literal `latest` (AL-010 — see §3.3). |
 | `mod_menu_version` | *(unset)* | When set AND `loader=fabric|quilt`, ModMenu is added as a dependency. Ignored for `loader=neoforge|forge`. Also accepts the literal `latest` (AL-010 — see §3.3). |
@@ -411,7 +412,9 @@ wired).
 // the `dependencies { … }` block further down in this example.
 
 allay {
-  configureForLibrary()                  // see §5.4
+  configureForLibrary()                  // see §4.5 — per-loader library subproject
+  configureForLoaderNeutralLibrary()     // see §4.5 — loader-neutral library subproject (TR-003;
+                                         //   also requires `loader_neutral=true` in gradle.properties)
 
   constants {
     setEnabled(false)                    // disable entirely
@@ -688,15 +691,44 @@ injected interfaces). All are enabled by default. Disabling the parent `annotati
 extension disables all three children. Disabling all three children also disables the
 parent.
 
-### 4.5. `configureForLibrary()`
+### 4.5. `configureForLibrary()` and `configureForLoaderNeutralLibrary()`
 
-Marks the project as the *library itself*. This:
+Two library-mode flavors. Both mark the project as the *library itself* and
+disable the consumer-mode pipelines that wouldn't make sense for a library
+(`populateModResources`, `Constants` generation, the relocating shadow JAR).
+They differ in whether the library has a loader axis.
 
-- Disables `populateModResources` (the library's resources are authored by hand, not
-  generated).
-- Disables `Constants` generation (the library does not bake mod metadata into a class).
-- Disables the relocation/shading JAR (the library publishes a normal jar; consumers
-  do the relocation).
+**`configureForLibrary()`** — per-loader library subproject. The project
+declares `loader=fabric|neoforge|forge` + `loader_version=…` in its
+`gradle.properties`; Allay runs the full configurator chain for that loader.
+The published JAR's coord is `{group}:{libId}-{loader}-{name}` and carries a
+hand-authored loader manifest at `src/main/resources/`. Used by Trove's
+per-loader modules (`core`, `gui`, `config-gui`).
+
+**`configureForLoaderNeutralLibrary()`** (TR-003) — loader-neutral library
+subproject. The project declares `loader_neutral=true` in its
+`gradle.properties` (and omits `loader` / `loader_version` — they're
+meaningless without an axis to pin). Allay takes a separate code path in
+`AllayPlugin.apply()` that runs only the loader-agnostic configurator subset:
+`CorePluginsConfigurator` (java-library + maven-publish),
+`GameArtifactConfigurator` (Mojang JAR onto compileOnly — the configurator
+is explicitly loader-agnostic), `AnnotationsConfigurator`,
+`PublishingConfigurator`, and `StandardTasksConfigurator`. Every per-loader
+pipeline is skipped (no manifest emission, no mixin pipeline, no
+`runClient`/`runServer`, no interface-injection writer, no
+`patchGameJarForInjection`, no mod-hosting publish). The published JAR's
+coord is `{group}:{libId}-{name}` (no loader segment) and carries no loader
+manifest — by design, this JAR can't be loaded standalone as a
+Fabric / NeoForge / Forge mod, only bundled into a consumer mod via the
+library-bundling pipeline. Used by Trove's loader-neutral modules
+(`common`, `observables`, `network`, `config`).
+
+The DSL method itself is documentation: the mode-switch in `apply()` reads
+the `loader_neutral` property, not the DSL flag (DSL execution happens
+after `apply()` returns, so apply() can't read DSL state). Setting both
+the property and the DSL method is the recommended shape — the property
+makes the build wire correctly and the DSL method makes the intent
+visible to anyone reading the build script.
 
 ### 4.6. `modrinth`
 

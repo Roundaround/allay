@@ -102,6 +102,49 @@ public class AllayPlugin implements Plugin<Project> {
 
         properties.validateRequired();
 
+        if (properties.loaderNeutral.get()) {
+            // Trove TR-003 loader-neutral library mode: this subproject
+            // publishes a single loader-neutral JAR (no `trove-{loader}-`
+            // segment in the coord) rather than one JAR per Fabric / NeoForge
+            // / Forge axis. Used for modules whose bytecode is identical
+            // across loaders AND whose deps don't pin a loader axis
+            // (`common`, `observables`, `network`, `config`).
+            //
+            // Skip every per-loader configurator — manifest emission, mixin
+            // pipeline, interface injection, run-config registration,
+            // patched game JAR, mod-hosting publish all assume a loader axis
+            // that this mode doesn't have. Apply the loader-agnostic subset
+            // only: java-library + maven-publish (CorePluginsConfigurator),
+            // Mojang JAR resolution onto compileOnly (GameArtifactConfigurator,
+            // explicitly loader-agnostic per its plugin-apply comment),
+            // annotation processing (AnnotationsConfigurator — picks up any
+            // @InjectedInterface in the source), Maven publication wiring
+            // (PublishingConfigurator), and the jar manifest / test fixups
+            // (StandardTasksConfigurator).
+            //
+            // configureForLibrary() / configureForLoaderNeutralLibrary() are
+            // both still legal here — they set DSL flags consumed by other
+            // configurators, none of which run in this mode anyway, so the
+            // DSL methods are effectively documentation in loader-neutral
+            // mode. validateRequired() above relaxed loader_version for this
+            // mode (see AllayProperties).
+            project.getLogger().lifecycle(
+                    "Allay loader-neutral library mode for this project "
+                            + "(loader_neutral=true). Publishes a single loader-neutral JAR; "
+                            + "skipping every per-loader configurator (manifest emission, "
+                            + "mixin pipeline, runConfig, patched game JAR, mod-hosting).");
+            List<Configurator> neutralConfigurators = List.of(
+                    new CorePluginsConfigurator(properties),
+                    new GameArtifactConfigurator(properties),
+                    new AnnotationsConfigurator(properties),
+                    new PublishingConfigurator(properties),
+                    new StandardTasksConfigurator(properties));
+            for (Configurator configurator : neutralConfigurators) {
+                configurator.apply(project);
+            }
+            return;
+        }
+
         // Resolve the active loader once at apply time so every per-loader configurator
         // dispatches off the same instance and the failure on an unknown loader id
         // surfaces here (clear, single message) rather than later in some downstream

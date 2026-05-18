@@ -51,6 +51,7 @@ public abstract class AllayExtension {
     private final Property<String> repository;
 
     private boolean configuredForLibrary = false;
+    private boolean configuredForLoaderNeutralLibrary = false;
 
     @Inject
     public AllayExtension(ObjectFactory objects) {
@@ -78,6 +79,32 @@ public abstract class AllayExtension {
 
     public boolean isConfiguredForLibrary() {
         return configuredForLibrary;
+    }
+
+    /**
+     * Flips this project into "loader-neutral library" mode — a library
+     * subproject that publishes a single loader-neutral JAR rather than
+     * one JAR per Fabric / NeoForge / Forge axis. Used by Trove
+     * (TR-003) for modules whose bytecode is identical across loaders
+     * AND whose deps don't pin a loader axis.
+     *
+     * <p>The actual mode-switch happens in {@code AllayPlugin.apply()}
+     * based on the {@code loader_neutral=true} property in this
+     * subproject's {@code gradle.properties}: that's what tells
+     * {@code apply()} to skip every per-loader configurator. The DSL
+     * method exists for documentation symmetry with
+     * {@link #configureForLibrary()} so build scripts can declare the
+     * mode in one obvious place, but if {@code loader_neutral} is unset
+     * (or {@code false}) this method is a no-op — apply() has already
+     * committed to the per-loader code path by the time the build
+     * script's {@code allay {…}} block runs.
+     */
+    public void configureForLoaderNeutralLibrary() {
+        this.configuredForLoaderNeutralLibrary = true;
+    }
+
+    public boolean isConfiguredForLoaderNeutralLibrary() {
+        return configuredForLoaderNeutralLibrary;
     }
 
     public ConstantsExtension getConstants() {

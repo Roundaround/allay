@@ -57,6 +57,22 @@ public final class AllayProperties {
 
     public final Provider<String> loader;
     public final Provider<Boolean> allayDisabled;
+    /**
+     * Trove TR-003 loader-neutral library mode: when {@code true}, this
+     * subproject publishes a single loader-neutral JAR rather than a
+     * per-loader axis JAR. Allay skips loader-artifact resolution +
+     * per-loader manifest emission + run-config generation + interface-
+     * injection / mixin-config / game-JAR patching pipelines for this
+     * subproject; only the loader-agnostic configurators run
+     * ({@link me.roundaround.allay.config.CorePluginsConfigurator},
+     * {@link me.roundaround.allay.config.GameArtifactConfigurator},
+     * {@link me.roundaround.allay.config.AnnotationsConfigurator},
+     * {@link me.roundaround.allay.config.PublishingConfigurator},
+     * {@link me.roundaround.allay.config.StandardTasksConfigurator}).
+     * {@link #loaderVersion} is not required when this is {@code true}
+     * (see {@link #validateRequired()}).
+     */
+    public final Provider<Boolean> loaderNeutral;
     public final Provider<Integer> javaVersion;
     public final Provider<String> fabricVersion;
     public final Provider<String> modMenuVersion;
@@ -100,6 +116,7 @@ public final class AllayProperties {
 
         this.loader = property("loader").orElse("fabric");
         this.allayDisabled = property("allay_disabled").map(Boolean::parseBoolean).orElse(false);
+        this.loaderNeutral = property("loader_neutral").map(Boolean::parseBoolean).orElse(false);
         this.javaVersion = property("java_version").map(Integer::parseInt).orElse(25);
         this.fabricVersion = property("fabric_version");
         this.modMenuVersion = property("mod_menu_version");
@@ -150,6 +167,10 @@ public final class AllayProperties {
      * Throws {@link GradleException} if any required property (§3.1) is
      * missing. Lists every missing property in one message so the user
      * doesn't fix them one at a time.
+     *
+     * <p>When {@link #loaderNeutral} is {@code true} (TR-003 loader-neutral
+     * library mode), {@code loader_version} is omitted from the required set
+     * — a loader-neutral subproject has no loader axis to pin.
      */
     public void validateRequired() {
         List<String> missing = new ArrayList<>();
@@ -157,7 +178,7 @@ public final class AllayProperties {
         if (!modId.isPresent()) missing.add("mod_id");
         if (!modVersion.isPresent()) missing.add("mod_version");
         if (!minecraftVersion.isPresent()) missing.add("minecraft_version");
-        if (!loaderVersion.isPresent()) missing.add("loader_version");
+        if (!loaderNeutral.get() && !loaderVersion.isPresent()) missing.add("loader_version");
 
         if (!missing.isEmpty()) {
             throw new GradleException(
