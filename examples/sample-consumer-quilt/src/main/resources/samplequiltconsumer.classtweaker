@@ -1,0 +1,12 @@
+# SPEC §5.17 — Class Tweaker source. The canonical filename is
+# `{modId}.classtweaker` across all loaders; Allay copies through
+# verbatim on Fabric / Quilt and translates to AT on NeoForge / Forge.
+# Allay patches the `access_widener` field of quilt.mod.json
+# automatically (Quilt borrows Fabric's field name but uses snake_case
+# per its own schema convention).
+
+classTweaker v1 official
+
+# Make Player accessible so consumer-side mixins / extensions can
+# reach private members. Real game class FQN.
+accessible class net/minecraft/world/entity/player/Player

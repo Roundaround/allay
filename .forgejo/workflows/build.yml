@@ -69,3 +69,15 @@ jobs:
           ./gradlew -p examples/sample-consumer help \
             --configuration-cache --warning-mode=fail 2>&1 | tee consumer-second.log
           grep -q "Reusing configuration cache" consumer-second.log
+
+      - name: sample-consumer-quilt — first run (cold cache)
+        run: |
+          ./gradlew -p examples/sample-consumer-quilt help \
+            --configuration-cache --warning-mode=fail 2>&1 | tee quilt-first.log
+          grep -q "Calculating task graph" quilt-first.log
+
+      - name: sample-consumer-quilt — second run (must reuse cache)
+        run: |
+          ./gradlew -p examples/sample-consumer-quilt help \
+            --configuration-cache --warning-mode=fail 2>&1 | tee quilt-second.log
+          grep -q "Reusing configuration cache" quilt-second.log
