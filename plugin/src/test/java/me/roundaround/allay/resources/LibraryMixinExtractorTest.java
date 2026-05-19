@@ -298,7 +298,10 @@ class LibraryMixinExtractorTest {
     }
 
     @Test
-    void jarWithoutLoaderManifestProducesNothing() throws IOException {
+    void jarWithoutLoaderManifestAndNoRootMixinsProducesNothing() throws IOException {
+        // No fabric.mod.json (the requested manifest) AND no *.mixins.json
+        // at the JAR root means there's nothing for either the per-loader
+        // path or the TR-017 manifest-free fallback to find.
         File libJar = tempDir.resolve("common-only.jar").toFile();
         writeJar(libJar, Map.of(
                 "META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n\n",
@@ -317,7 +320,163 @@ class LibraryMixinExtractorTest {
                 outputDir);
 
         assertTrue(newFilenames.isEmpty(),
-                "JAR without the loader's manifest contributes nothing");
+                "JAR without the loader's manifest AND no *.mixins.json at root contributes nothing");
+    }
+
+    @Test
+    void loaderNeutralJarManifestFreeMixinDiscovery() throws IOException {
+        // TR-017: a loader-neutral library JAR (no fabric.mod.json /
+        // neoforge.mods.toml / mods.toml) ships its mixin configs at the
+        // JAR root and the extractor finds them via glob fallback. Sponge
+        // Mixin's own JSON format is loader-agnostic, so the rewriting +
+        // emit path is the same as the per-loader case.
+        File libJar = tempDir.resolve("trove-gui.jar").toFile();
+        writeJar(libJar, Map.of(
+                "META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n\n",
+                "trove-gui.mixins.json", """
+                        {
+                          "required": true,
+                          "package": "me.roundaround.trove.client.gui.mixin",
+                          "compatibilityLevel": "JAVA_21",
+                          "client": [
+                            "AbstractWidgetMixin",
+                            "GuiGraphicsExtractorAccessor"
+                          ],
+                          "injectors": {"defaultRequire": 1}
+                        }
+                        """
+        ));
+
+        Path outputDir = tempDir.resolve("out");
+        List<String> newFilenames = LibraryMixinExtractor.extract(
+                List.of(libJar),
+                "fabric",  // would normally look for fabric.mod.json
+                "fabric.mod.json",
+                "me.roundaround.trove",
+                "com.example.examplemod.trove",
+                "examplemod",
+                outputDir);
+
+        assertEquals(List.of("examplemod.trove-gui.mixins.json"), newFilenames,
+                "Manifest-free path picks up the root *.mixins.json with the standard {modId}. prefix");
+
+        JsonObject rewritten = JsonParser.parseString(
+                Files.readString(outputDir.resolve("examplemod.trove-gui.mixins.json")))
+                .getAsJsonObject();
+        assertEquals("com.example.examplemod.trove.client.gui.mixin",
+                rewritten.get("package").getAsString(),
+                "Package field rewritten same as the manifest-driven path");
+    }
+
+    @Test
+    void loaderNeutralJarWithMultipleRootMixinsAllExtracted() throws IOException {
+        // A loader-neutral library with multiple mixin configs at the root
+        // gets all of them, in deterministic lexicographic order.
+        File libJar = tempDir.resolve("trove-multi.jar").toFile();
+        writeJar(libJar, Map.of(
+                "META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n\n",
+                "trove-zebra.mixins.json", """
+                        {"package": "me.roundaround.trove.zebra"}
+                        """,
+                "trove-alpha.mixins.json", """
+                        {"package": "me.roundaround.trove.alpha"}
+                        """,
+                "trove-monkey.mixins.json", """
+                        {"package": "me.roundaround.trove.monkey"}
+                        """
+        ));
+
+        Path outputDir = tempDir.resolve("out");
+        List<String> newFilenames = LibraryMixinExtractor.extract(
+                List.of(libJar),
+                "neoforge",  // irrelevant — no manifest of any kind in the JAR
+                "META-INF/neoforge.mods.toml",
+                "me.roundaround.trove",
+                "com.example.testmod.trove",
+                "testmod",
+                outputDir);
+
+        assertEquals(List.of(
+                        "testmod.trove-alpha.mixins.json",
+                        "testmod.trove-monkey.mixins.json",
+                        "testmod.trove-zebra.mixins.json"),
+                newFilenames,
+                "All root .mixins.json files extracted in lexicographic order");
+    }
+
+    @Test
+    void loaderNeutralJarOnlyScansRootNotSubdirectories() throws IOException {
+        // A `.mixins.json` file in a subdirectory is not a valid mixin
+        // config registration target for SpongePowered Mixin (the manifest's
+        // mixins array carries filenames relative to JAR root). The
+        // manifest-free fallback must not pick those up — only files
+        // directly at the JAR root count.
+        File libJar = tempDir.resolve("trove-stray.jar").toFile();
+        writeJar(libJar, Map.of(
+                "META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n\n",
+                "trove-real.mixins.json", """
+                        {"package": "me.roundaround.trove.real"}
+                        """,
+                "some/nested/dir/trove-stray.mixins.json", """
+                        {"package": "me.roundaround.trove.stray"}
+                        """
+        ));
+
+        Path outputDir = tempDir.resolve("out");
+        List<String> newFilenames = LibraryMixinExtractor.extract(
+                List.of(libJar),
+                "fabric",
+                "fabric.mod.json",
+                "me.roundaround.trove",
+                "com.example.testmod.trove",
+                "testmod",
+                outputDir);
+
+        assertEquals(List.of("testmod.trove-real.mixins.json"), newFilenames,
+                "Only root-level *.mixins.json picked up; nested ones ignored");
+        assertFalse(Files.exists(outputDir.resolve("testmod.trove-stray.mixins.json")),
+                "Stray nested mixin config not extracted");
+    }
+
+    @Test
+    void manifestPresentTakesPrecedenceOverRootGlob() throws IOException {
+        // When BOTH the loader's manifest is present AND there happen to be
+        // .mixins.json files at the root that aren't listed in the manifest,
+        // the manifest's list wins — manifest-free fallback only kicks in
+        // when the manifest is absent. This matches the per-loader semantics
+        // (manifest is canonical when it exists).
+        File libJar = tempDir.resolve("trove-mixed.jar").toFile();
+        writeJar(libJar, Map.of(
+                "fabric.mod.json", """
+                        {
+                          "schemaVersion": 1,
+                          "id": "samplelib",
+                          "mixins": ["samplelib.declared.mixins.json"]
+                        }
+                        """,
+                "samplelib.declared.mixins.json", """
+                        {"package": "me.roundaround.samplelib.declared"}
+                        """,
+                // An extra mixin config sitting at the root but NOT declared
+                // in the manifest — must be ignored by the manifest path.
+                "samplelib.undeclared.mixins.json", """
+                        {"package": "me.roundaround.samplelib.undeclared"}
+                        """
+        ));
+
+        Path outputDir = tempDir.resolve("out");
+        List<String> newFilenames = LibraryMixinExtractor.extract(
+                List.of(libJar),
+                "fabric",
+                "fabric.mod.json",
+                "me.roundaround.samplelib",
+                "com.example.testmod.samplelib",
+                "testmod",
+                outputDir);
+
+        assertEquals(List.of("testmod.samplelib.declared.mixins.json"), newFilenames,
+                "Only manifest-declared mixin extracted; root sibling ignored");
+        assertFalse(Files.exists(outputDir.resolve("testmod.samplelib.undeclared.mixins.json")));
     }
 
     @Test

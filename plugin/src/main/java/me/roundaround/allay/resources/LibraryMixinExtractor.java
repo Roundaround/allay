@@ -14,7 +14,9 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * Extracts mixin config files from each bundled library JAR, rewrites
@@ -79,15 +81,27 @@ public final class LibraryMixinExtractor {
                 continue;
             }
             try (FileSystem jarFs = FileSystems.newFileSystem(jarFile.toPath(), (ClassLoader) null)) {
+                List<String> mixinFilenames;
                 Path manifestPath = jarFs.getPath(modManifestPath);
-                if (!Files.isRegularFile(manifestPath)) {
-                    // Library JAR doesn't carry this loader's manifest — could be a
-                    // common-jar or just a loader that doesn't ship a manifest.
-                    // Either way, no mixin configs to discover.
-                    continue;
+                if (Files.isRegularFile(manifestPath)) {
+                    // Per-loader library JAR (the standard case before TR-003):
+                    // the manifest's `mixins` array is the canonical list of
+                    // mixin configs to extract.
+                    String manifestContent = Files.readString(manifestPath);
+                    mixinFilenames = readMixinFilenamesFromManifest(manifestContent, loaderId);
+                } else {
+                    // Loader-neutral library JAR (TR-017): no manifest at all,
+                    // so fall back to scanning the JAR root for *.mixins.json
+                    // files. Trove's loader-neutral modules ship a single
+                    // mixin config at the root (e.g. `trove-gui.mixins.json`);
+                    // a future loader-neutral library with multiple configs
+                    // is supported by virtue of the glob picking them all up.
+                    // SpongePowered Mixin's JSON format is itself loader-
+                    // agnostic, so the file contents need no per-loader
+                    // dispatch — same rewrite + emit path as the manifest
+                    // case below.
+                    mixinFilenames = scanRootMixinConfigs(jarFs);
                 }
-                String manifestContent = Files.readString(manifestPath);
-                List<String> mixinFilenames = readMixinFilenamesFromManifest(manifestContent, loaderId);
                 if (mixinFilenames.isEmpty()) {
                     continue;
                 }
@@ -111,6 +125,29 @@ public final class LibraryMixinExtractor {
             }
         }
         return newFilenames;
+    }
+
+    /**
+     * Manifest-free fallback for TR-017 loader-neutral library JARs:
+     * scan the JAR root for {@code *.mixins.json} files and return their
+     * filenames in deterministic (lexicographic) order so consumer builds
+     * are reproducible regardless of the underlying filesystem's iteration
+     * order. Only files DIRECTLY at the JAR root are considered — mixin
+     * configs are required to live there by SpongePowered Mixin's own
+     * loader (the {@code mixins} array in the loader manifest is just a
+     * filename list, paths relative to the JAR root). Subdirectory hits
+     * would not be valid mixin configs even if a library shipped them.
+     */
+    static List<String> scanRootMixinConfigs(FileSystem jarFs) throws IOException {
+        Path root = jarFs.getPath("/");
+        try (Stream<Path> entries = Files.list(root)) {
+            return entries
+                    .filter(Files::isRegularFile)
+                    .map(p -> p.getFileName().toString())
+                    .filter(name -> name.endsWith(".mixins.json"))
+                    .sorted(Comparator.naturalOrder())
+                    .toList();
+        }
     }
 
     /**
