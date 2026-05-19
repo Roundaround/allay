@@ -396,11 +396,24 @@ public final class RunConfigConfigurator implements Configurator {
                 task.args("--launchTarget", launchTarget);
             }
             if (kind == RunConfigSpec.Kind.CLIENT) {
+                // --assetIndex takes the asset INDEX ID (from
+                // VersionMetadata.assetIndex.id, e.g. "30" for MC 26.1),
+                // NOT the Minecraft version string. The two often differ:
+                // a single asset index is shared across multiple MC
+                // versions that touch the same asset set. Passing
+                // minecraftVersion ("26.1") makes the game look for
+                // assets/indexes/26.1.json which doesn't exist —
+                // FetchAssetIndexTask writes the file named after
+                // assetIndex.id (e.g. assets/indexes/30.json). Wrap the
+                // arg in a provider so the version-metadata read defers
+                // to task time (fetchVersionMetadata runs first via
+                // fetchAssets transitive dep) and the resolved value
+                // serializes cleanly into the configuration cache.
                 task.args(
                         "--gameDir", runDir.getAbsolutePath(),
-                        "--assetIndex", minecraftVersion,
                         "--versionType", "release",
                         "--version", minecraftVersion);
+                task.getArgumentProviders().add(new AssetIndexArg(versionMetadataFile));
                 task.getArgumentProviders().add(new AssetsDirArg(assetsDir.toPath()));
                 if (authenticated) {
                     // AuthenticatedRunArgsProvider emits --username + --uuid
@@ -480,7 +493,14 @@ public final class RunConfigConfigurator implements Configurator {
                 programArgTemplates.add("--gameDir");
                 programArgTemplates.add(runDir.getAbsolutePath());
                 programArgTemplates.add("--assetIndex");
-                programArgTemplates.add(minecraftVersion);
+                // {asset_index} token resolves at GenerateRunConfigsTask time
+                // to VersionMetadata.assetIndex.id (e.g. "30" for MC 26.1) —
+                // see configureRunTask's matching JavaExec path. Passing
+                // minecraftVersion directly would make IDE configs ship the
+                // wrong --assetIndex and the launched game would fail with
+                // "Can't open the resource index file" → broken panorama,
+                // missing icon, missing sound events.
+                programArgTemplates.add("{asset_index}");
                 programArgTemplates.add("--username");
                 programArgTemplates.add("Player");
                 programArgTemplates.add("--accessToken");
@@ -636,6 +656,33 @@ public final class RunConfigConfigurator implements Configurator {
         @Override
         public Iterable<String> asArguments() {
             return List.of("--assetsDir", assetsDir.toAbsolutePath().toString());
+        }
+    }
+
+    /**
+     * The {@code --assetIndex} arg is wrapped in a provider so the asset
+     * index ID is read from the version metadata file at task time, AFTER
+     * fetchVersionMetadata (a transitive dep via fetchAssets →
+     * fetchAssetIndex → fetchVersionMetadata) has written it. The asset
+     * index ID is taken from {@link VersionMetadata#assetIndex()}'s
+     * {@code id} field (e.g. {@code "30"} for MC 26.1), not the Minecraft
+     * version string — passing the MC version makes the game look for
+     * {@code assets/indexes/{mcVersion}.json} which doesn't exist, since
+     * FetchAssetIndexTask writes the file under
+     * {@code assets/indexes/{assetIndexId}.json}. The mismatch surfaces at
+     * runtime as "Can't open the resource index file" + every asset-index-
+     * resolved resource missing (panorama, mod icon, sounds, lang).
+     */
+    private static final class AssetIndexArg implements CommandLineArgumentProvider, Serializable {
+        private final File versionMetadataFile;
+
+        AssetIndexArg(File versionMetadataFile) {
+            this.versionMetadataFile = versionMetadataFile;
+        }
+
+        @Override
+        public Iterable<String> asArguments() {
+            return List.of("--assetIndex", RunConfigTokens.readAssetIndexId(versionMetadataFile));
         }
     }
 
