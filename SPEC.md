@@ -705,23 +705,34 @@ The published JAR's coord is `{group}:{libId}-{loader}-{name}` and carries a
 hand-authored loader manifest at `src/main/resources/`. Used by Trove's
 per-loader modules (`core`, `gui`, `config-gui`).
 
-**`configureForLoaderNeutralLibrary()`** (TR-003) — loader-neutral library
-subproject. The project declares `loader_neutral=true` in its
-`gradle.properties` (and omits `loader` / `loader_version` — they're
+**`configureForLoaderNeutralLibrary()`** (TR-003 + TR-017) —
+loader-neutral library subproject. The project declares `loader_neutral=true`
+in its `gradle.properties` (and omits `loader` / `loader_version` — they're
 meaningless without an axis to pin). Allay takes a separate code path in
 `AllayPlugin.apply()` that runs only the loader-agnostic configurator subset:
 `CorePluginsConfigurator` (java-library + maven-publish),
-`GameArtifactConfigurator` (Mojang JAR onto compileOnly — the configurator
-is explicitly loader-agnostic), `AnnotationsConfigurator`,
+`CompilationConfigurator` (Java release config + JetBrains annotations +
+plugin API on compileOnly + the loader-agnostic Maven repos; loader-axis
+bits gated on a non-null activeLoader skip themselves), the curated
+sponge-mixin coord on compileOnly (`Constants.LOADER_NEUTRAL_MIXIN_COORDINATE`,
+pinned to whatever the curated Fabric loader bundles) + the FabricMC Maven
+that hosts it, `GameArtifactConfigurator` (Mojang JAR onto compileOnly —
+the configurator is explicitly loader-agnostic), `AnnotationsConfigurator`,
+`PatchGameJarConfigurator` (loader-agnostic — for loader-neutral libraries
+without `@InjectedInterface` sources the patch step is a no-op byte-copy),
 `PublishingConfigurator`, and `StandardTasksConfigurator`. Every per-loader
-pipeline is skipped (no manifest emission, no mixin pipeline, no
-`runClient`/`runServer`, no interface-injection writer, no
-`patchGameJarForInjection`, no mod-hosting publish). The published JAR's
-coord is `{group}:{libId}-{name}` (no loader segment) and carries no loader
-manifest — by design, this JAR can't be loaded standalone as a
-Fabric / NeoForge / Forge mod, only bundled into a consumer mod via the
-library-bundling pipeline. Used by Trove's loader-neutral modules
-(`common`, `observables`, `network`, `config`).
+pipeline is skipped (no manifest emission, no per-loader mixin extractor
+input, no `runClient`/`runServer`, no interface-injection writer, no
+mod-hosting publish). The published JAR's coord is `{group}:{libId}-{name}`
+(no loader segment) and carries no loader manifest — by design, this JAR
+can't be loaded standalone as a Fabric / NeoForge / Forge mod, only bundled
+into a consumer mod via the library-bundling pipeline. The bundle pipeline
+discovers loader-neutral library mixins via the TR-017 manifest-free path
+in `LibraryMixinExtractor` (glob `*.mixins.json` at JAR root when the
+loader manifest is absent), and reads interface-injection metadata via
+AL-018's `@InjectedInterface` bytecode scanner — no per-loader sidecars
+required in the loader-neutral JAR. Used by Trove's loader-neutral modules
+(`common`, `observables`, `network`, `config`, `gui`, `config-gui`).
 
 The DSL method itself is documentation: the mode-switch in `apply()` reads
 the `loader_neutral` property, not the DSL flag (DSL execution happens
