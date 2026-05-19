@@ -760,6 +760,26 @@ public final class RunConfigConfigurator implements Configurator {
             return RunConfigTokens.substitute(template, sourceRoots, assetsDir, nativesDir,
                     versionMetadataFile, minecraftVersion);
         }
+
+        /**
+         * Gradle's {@code ProcessForkOptions.environment(name, value)} stores
+         * the value as an {@code Object} and converts to {@code String} via
+         * {@code String.valueOf(value)} at fork time, which delegates to
+         * {@link Object#toString()}. It does NOT special-case
+         * {@link Callable} — relying on Gradle to {@code .call()} the value
+         * leaks the Callable's identity-string (e.g. "EnvVarCallable@5ece8137")
+         * into the child JVM's environment, which downstream loaders then
+         * treat as a literal path. NeoForge's {@code InDevFolderLocator}
+         * fails with "File EnvVarCallable@... is not a jar file" when this
+         * happens. Overriding {@code toString()} to invoke {@code call()}
+         * makes {@code String.valueOf} produce the resolved template at fork
+         * time — by then {@code FileCollection.getFiles()} sees populated
+         * source-set output dirs.
+         */
+        @Override
+        public String toString() {
+            return call();
+        }
     }
 
 }
