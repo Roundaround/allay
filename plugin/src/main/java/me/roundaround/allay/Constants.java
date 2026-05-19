@@ -34,6 +34,29 @@ public final class Constants {
      */
     public static final String DEFAULT_JETBRAINS_ANNOTATIONS = "26.0.2";
 
+    /**
+     * Canonical SpongePowered Mixin coordinate for TR-017 loader-neutral
+     * library subprojects (the new {@code configureForLoaderNeutralLibrary()}
+     * mode). Per-loader subprojects don't consult this: they pick up
+     * sponge-mixin through their loader's installer-libs / userdev
+     * resolution path (Fabric reads {@code fabric-installer.json} from the
+     * loader JAR; NeoForge / Forge read {@code config.json} from the
+     * {@code -userdev.jar}). Loader-neutral subprojects bypass both paths
+     * (no loader axis to pin a version against), so when one of them
+     * imports {@code org.spongepowered.asm.mixin.*} — e.g. Trove's
+     * {@code gui} module for its accessor mixins — Allay's loader-neutral
+     * code path puts this coordinate on {@code compileOnly} explicitly.
+     *
+     * <p>Pinned to whatever the current curated Fabric loader (see
+     * {@link me.roundaround.allay.versions.VersionDefaults}) bundles, so
+     * the compile-time mixin API matches the runtime mixin API consumers
+     * see when their loader-specific loader artifact applies the bytecode
+     * transforms. Bump in lockstep with the {@code VersionDefaults} Fabric
+     * loader entry.
+     */
+    public static final String LOADER_NEUTRAL_MIXIN_COORDINATE =
+            "net.fabricmc:sponge-mixin:0.17.0+mixin.0.8.7";
+
     public static final class Repositories {
         // The self-hosted Maven name + URL used to live here as
         // ROUNDAROUND_NAME / ROUNDAROUND_URL defaults. They're now

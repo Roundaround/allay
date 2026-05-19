@@ -96,6 +96,22 @@ public final class CompilationConfigurator implements Configurator {
         String pluginApi = Constants.pluginApiCoordinates(resolvePluginApiVersion());
         dependencies.add(JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME, pluginApi);
         dependencies.add(JavaPlugin.TEST_COMPILE_ONLY_CONFIGURATION_NAME, pluginApi);
+
+        // TR-017 loader-neutral library mode: put a curated sponge-mixin on
+        // compileOnly so library subprojects with @Mixin classes (Trove's
+        // `gui`) actually compile. Per-loader subprojects pick up
+        // sponge-mixin via the loader's installer-libs / userdev path (see
+        // addFabricInstallerLibraries / addNeoForgeForgeUserdevLibraries),
+        // which runs only when activeLoader != null. The version pinned in
+        // Constants matches the curated Fabric loader's bundled version so
+        // the compile-time mixin API matches the runtime mixin API; bump
+        // them in lockstep.
+        if (activeLoader == null) {
+            dependencies.add(JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME,
+                    Constants.LOADER_NEUTRAL_MIXIN_COORDINATE);
+            dependencies.add(JavaPlugin.TEST_COMPILE_ONLY_CONFIGURATION_NAME,
+                    Constants.LOADER_NEUTRAL_MIXIN_COORDINATE);
+        }
     }
 
     private void addRepositories(Project project, AllayExtension extension) {
@@ -137,6 +153,24 @@ public final class CompilationConfigurator implements Configurator {
             repo.setUrl(Constants.Repositories.MOJANG_LIBRARIES_URL);
             repo.content(content -> content.includeGroup("com.mojang"));
         });
+
+        // TR-017 loader-neutral library mode: the FabricMC Maven hosts
+        // sponge-mixin (the only coord this mode pulls beyond Jetbrains
+        // annotations + plugin API + Mojang libs). Pair with the
+        // LOADER_NEUTRAL_MIXIN_COORDINATE dep added in addBaseDependencies.
+        // Per-loader subprojects pick this repo up via the activeLoader
+        // branch above when their loader is Fabric, or via their own
+        // loader's Maven when it's NeoForge / Forge (which serve their
+        // own sponge-mixin mirrors). The includeGroup filter scopes the
+        // FabricMC repo to net.fabricmc artifacts only so it doesn't
+        // shadow other deps.
+        if (activeLoader == null) {
+            repositories.maven(repo -> {
+                repo.setName("FabricMC");
+                repo.setUrl("https://maven.fabricmc.net/");
+                repo.content(content -> content.includeGroup("net.fabricmc"));
+            });
+        }
 
         // ModMenu only exists on the Fabric-compatible side of the ecosystem.
         // Loader-neutral subprojects don't pull ModMenu either.
