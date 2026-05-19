@@ -12,6 +12,8 @@ import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.game.RuleEvaluator;
 import me.roundaround.allay.game.VersionMetadata;
+import me.roundaround.allay.gamepatch.PatchClientJarForLaunchTask;
+import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
@@ -69,9 +71,24 @@ public final class GameArtifactConfigurator implements Configurator {
     private static final String MC_VERSION_EXTRA_KEY = "allay.gameCache.minecraftVersion";
 
     private final AllayProperties properties;
+    private final LoaderProfile activeLoader;
 
     public GameArtifactConfigurator(AllayProperties properties) {
+        this(properties, null);
+    }
+
+    /**
+     * @param activeLoader the loader this subproject targets, or
+     *                     {@code null} in loader-neutral library mode where
+     *                     the runtime-side launch patch doesn't apply.
+     *                     Only consulted to swap the {@code runtimeOnly}
+     *                     client JAR for NeoForge — Mojang's artifact-
+     *                     resolution pipeline (the bulk of this
+     *                     configurator) stays loader-agnostic.
+     */
+    public GameArtifactConfigurator(AllayProperties properties, LoaderProfile activeLoader) {
         this.properties = properties;
+        this.activeLoader = activeLoader;
     }
 
     @Override
@@ -203,8 +220,28 @@ public final class GameArtifactConfigurator implements Configurator {
             // interface and double-widening edge cases. The compile-side
             // patched JAR is wired by PatchGameJarConfigurator (AL-015's
             // `:patchGameJarForInjection` task output).
-            p.getDependencies().add("runtimeOnly",
-                    p.files(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile)));
+            //
+            // NeoForge carve-out: the raw Mojang launcher jar's `META-INF`
+            // is missing `neoforge.mods.toml`, which is the signal
+            // GameLocator.preventLoadingOfObfuscatedClientJar uses to
+            // distinguish a merged dev jar from an unmodified launcher jar.
+            // Without it, the raw jar is claimed and Minecraft classes
+            // can't be located on the classpath — NPE in
+            // VersionSupportMatrix. LaunchPatchConfigurator registers
+            // `:patchClientJarForLaunch` to produce a sibling JAR with the
+            // sentinel entry injected; for NeoForge we wire THAT onto
+            // runtimeOnly instead of the raw jar. Other loaders keep the
+            // raw jar — none of them run the same claim heuristic.
+            if (activeLoader == LoaderProfile.NEOFORGE) {
+                TaskProvider<PatchClientJarForLaunchTask> patchClientJarForLaunch =
+                        p.getTasks().named(LaunchPatchConfigurator.PATCH_CLIENT_JAR_FOR_LAUNCH_TASK,
+                                PatchClientJarForLaunchTask.class);
+                p.getDependencies().add("runtimeOnly",
+                        p.files(patchClientJarForLaunch.flatMap(PatchClientJarForLaunchTask::getPatchedJar)));
+            } else {
+                p.getDependencies().add("runtimeOnly",
+                        p.files(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile)));
+            }
         });
 
         ensureRegistered(root, "cleanGameArtifacts", Delete.class, task -> {

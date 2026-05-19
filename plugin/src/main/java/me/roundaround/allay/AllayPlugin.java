@@ -11,6 +11,7 @@ import me.roundaround.allay.config.DevWorldConfigurator;
 import me.roundaround.allay.config.ExtensionsConfigurator;
 import me.roundaround.allay.config.GameArtifactConfigurator;
 import me.roundaround.allay.config.InterfaceInjectionsConfigurator;
+import me.roundaround.allay.config.LaunchPatchConfigurator;
 import me.roundaround.allay.config.LibraryBundleConfigurator;
 import me.roundaround.allay.config.ModHostingPublishingConfigurator;
 import me.roundaround.allay.config.PatchGameJarConfigurator;
@@ -165,9 +166,20 @@ public class AllayPlugin implements Plugin<Project> {
         List<Configurator> configurators = List.of(
                 new CorePluginsConfigurator(properties),
                 new CompilationConfigurator(properties, activeLoader),
-                // GameArtifactConfigurator stays loader-agnostic — Mojang's artifact
-                // pipeline doesn't depend on which loader the project targets.
-                new GameArtifactConfigurator(properties),
+                // LaunchPatchConfigurator registers `:patchClientJarForLaunch`
+                // (NeoForge sentinel) BEFORE GameArtifactConfigurator so the
+                // latter can look the task up by name when wiring the
+                // NeoForge runtimeOnly client.jar swap. Only NeoForge needs
+                // the sentinel; for Fabric / Quilt / Forge the configurator
+                // no-ops (no task registered) and GameArtifactConfigurator
+                // falls through to the raw-jar wiring.
+                new LaunchPatchConfigurator(properties, activeLoader),
+                // GameArtifactConfigurator stays loader-agnostic for Mojang's
+                // artifact-resolution pipeline, with one carve-out: when
+                // activeLoader == NEOFORGE it swaps the raw client.jar on
+                // runtimeOnly for LaunchPatchConfigurator's
+                // patchClientJarForLaunch output.
+                new GameArtifactConfigurator(properties, activeLoader),
                 new RunConfigConfigurator(properties, activeLoader),
                 new ConstantsConfigurator(properties, activeLoader),
                 new AnnotationsConfigurator(properties),
