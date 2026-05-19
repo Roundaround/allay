@@ -112,14 +112,36 @@ public final class LibraryMixinExtractor {
                         // Manifest references a non-existent file — nothing useful to ship.
                         continue;
                     }
-                    String original = Files.readString(mixinConfigInJar);
-                    String rewritten = rewritePackage(original, libraryPackagePrefix, relocatedPackagePrefix);
+                    // Copy the library's mixin config verbatim — DO NOT rewrite
+                    // the `package` field here. The dev runtime (`runClient` /
+                    // `runServer`) puts the library JAR on `runtimeClasspath`
+                    // (via {@code libBundle.extendsFrom(runtimeClasspath)}) at
+                    // its ORIGINAL package, so the consumer's renamed config
+                    // pointing at the original package finds the mixin
+                    // classes; the library's own FMJ also gets discovered as
+                    // a separate mod, and sponge-mixin dedupes the resulting
+                    // duplicate MixinInfo entries by mixin-class FQN.
+                    //
+                    // In production, the shadow JAR's bytecode IS relocated.
+                    // `LibraryBundleConfigurator.rewriteLibraryResources`
+                    // post-processes every `*.mixins.json` at the shadow
+                    // JAR's root, applying the dotted + slashed rewrite
+                    // ({@code libGroup.libId.*} →
+                    // {@code consumerGroup.consumerMod.libId.*}) so the
+                    // bundled config matches the relocated bytecode. The
+                    // {@code library/relocatedPackagePrefix} parameters to
+                    // this method are kept for the {@link #rewritePackage}
+                    // static helper (still unit-tested directly) and for
+                    // future callers; they're intentionally unused on this
+                    // path so dev + prod see consistent
+                    // {@code populateModResources} output.
+                    String originalContent = Files.readString(mixinConfigInJar);
                     String prefixedName = modId + "." + originalFilename;
                     Path target = outputDir.resolve(prefixedName);
                     if (target.getParent() != null) {
                         Files.createDirectories(target.getParent());
                     }
-                    Files.write(target, rewritten.getBytes(StandardCharsets.UTF_8));
+                    Files.write(target, originalContent.getBytes(StandardCharsets.UTF_8));
                     newFilenames.add(prefixedName);
                 }
             }

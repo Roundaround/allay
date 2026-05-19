@@ -237,21 +237,27 @@ class LibraryMixinExtractorTest {
                 newFilenames,
                 "Filenames prefixed with consumer's modId, in iteration order");
 
-        // Verify the rewritten content.
+        // Verify the extracted content: filename is prefixed but the
+        // `package` field is left at the library's original prefix. The
+        // dev runtime depends on this — the library JAR's classes are on
+        // runtimeClasspath at the un-relocated package, so the renamed
+        // config has to point there to resolve at PREPARE phase. Shadow's
+        // post-pass rewrites the package field to the relocated prefix
+        // when the consumer ships the production JAR.
         Path coreOut = outputDir.resolve("testmod.samplelib.core.mixins.json");
         Path clientOut = outputDir.resolve("testmod.samplelib.client.mixins.json");
         assertTrue(Files.exists(coreOut));
         assertTrue(Files.exists(clientOut));
 
         JsonObject coreParsed = JsonParser.parseString(Files.readString(coreOut)).getAsJsonObject();
-        assertEquals("com.example.testmod.samplelib.core.mixin",
+        assertEquals("me.roundaround.samplelib.core.mixin",
                 coreParsed.get("package").getAsString(),
-                "core mixin package rewritten");
+                "core mixin package preserved verbatim (Shadow rewrites at JAR-build time)");
 
         JsonObject clientParsed = JsonParser.parseString(Files.readString(clientOut)).getAsJsonObject();
-        assertEquals("com.example.testmod.samplelib.client.mixin",
+        assertEquals("me.roundaround.samplelib.client.mixin",
                 clientParsed.get("package").getAsString(),
-                "client mixin package rewritten");
+                "client mixin package preserved verbatim (Shadow rewrites at JAR-build time)");
     }
 
     @Test
@@ -290,10 +296,12 @@ class LibraryMixinExtractorTest {
 
         assertEquals(List.of("testmod.samplelib.core.mixins.json"), newFilenames);
 
+        // Package preserved verbatim — Shadow rewrites at production
+        // bundle time, dev mode reads against the un-relocated library JAR.
         JsonObject parsed = JsonParser.parseString(
                 Files.readString(outputDir.resolve("testmod.samplelib.core.mixins.json")))
                 .getAsJsonObject();
-        assertEquals("com.example.testmod.samplelib.core.mixin",
+        assertEquals("me.roundaround.samplelib.core.mixin",
                 parsed.get("package").getAsString());
     }
 
@@ -360,12 +368,12 @@ class LibraryMixinExtractorTest {
         assertEquals(List.of("examplemod.trove-gui.mixins.json"), newFilenames,
                 "Manifest-free path picks up the root *.mixins.json with the standard {modId}. prefix");
 
-        JsonObject rewritten = JsonParser.parseString(
+        JsonObject extracted = JsonParser.parseString(
                 Files.readString(outputDir.resolve("examplemod.trove-gui.mixins.json")))
                 .getAsJsonObject();
-        assertEquals("com.example.examplemod.trove.client.gui.mixin",
-                rewritten.get("package").getAsString(),
-                "Package field rewritten same as the manifest-driven path");
+        assertEquals("me.roundaround.trove.client.gui.mixin",
+                extracted.get("package").getAsString(),
+                "Package field preserved verbatim — dev runtime reads against the un-relocated library JAR; Shadow rewrites at production bundle time");
     }
 
     @Test
