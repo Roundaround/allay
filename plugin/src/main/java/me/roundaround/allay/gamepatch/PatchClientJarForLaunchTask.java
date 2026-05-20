@@ -134,13 +134,23 @@ public abstract class PatchClientJarForLaunchTask extends DefaultTask {
         boolean entryAlreadyPresent = false;
 
         try (JarInputStream in = new JarInputStream(Files.newInputStream(rawJar))) {
-            Manifest manifest = in.getManifest();
-            if (manifest == null) {
+            Manifest manifest;
+            if (in.getManifest() == null) {
                 manifest = new Manifest();
                 manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
             } else {
-                // Defensive copy so we don't mutate the stream's parsed manifest mid-iteration.
-                manifest = new Manifest(manifest);
+                // Build a fresh manifest carrying ONLY the main attributes —
+                // the source jar's per-entry sections (signed SHA digests, one
+                // per .class entry in Mojang's case) become invalid the
+                // moment we strip the .SF / .RSA signature blocks below.
+                // Some classloader paths sniff for per-entry "Sealed" /
+                // "Specification-Version" attributes, but Mojang's launcher
+                // jar only uses entries for digest verification, so dropping
+                // them is safe and avoids the JVM warning / occasional
+                // silent-exit when the digests can't be matched against the
+                // (deleted) signature block.
+                manifest = new Manifest();
+                manifest.getMainAttributes().putAll(in.getManifest().getMainAttributes());
             }
             for (Map.Entry<String, String> e : manifestOverlay.entrySet()) {
                 manifest.getMainAttributes().put(new Attributes.Name(e.getKey()), e.getValue());
