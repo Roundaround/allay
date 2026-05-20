@@ -3,6 +3,7 @@ package me.roundaround.allay.resources;
 import me.roundaround.allay.annotations.ScanResult;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Inputs the per-loader {@link ManifestPatcher}s consume when patching
@@ -57,6 +58,19 @@ import java.util.List;
  *                            {@code allay.repository}. Fabric writes it under
  *                            {@code contact.sources}; NeoForge / Forge write it
  *                            as {@code [[mods]].sourceURL}. Null when unset.
+ * @param libraryEntrypoints  Entrypoint FQNs extracted from each libBundle
+ *                            JAR's loader manifest, keyed by Fabric-style
+ *                            entrypoint type ({@code main}, {@code client},
+ *                            {@code server}, {@code preLaunch}, {@code modmenu},
+ *                            ...). Pairs with the {@code stripLibraryLoaderManifests}
+ *                            task — the strip task removes the library's manifest
+ *                            from the runtime classpath, so its entrypoints
+ *                            (e.g. Trove's {@code TroveFabricEntrypoint}) need to
+ *                            be folded into the consumer's manifest to stay
+ *                            reachable. Empty for loaders without the strip
+ *                            pipeline wired (NeoForge / Forge today, see
+ *                            {@code LibraryBundleConfigurator}'s loader gate),
+ *                            or when no library declared entrypoints.
  */
 public record PatchContext(
         String groupId,
@@ -72,6 +86,33 @@ public record PatchContext(
         String accessTransformsPath,
         String description,
         List<String> authors,
-        String repository
+        String repository,
+        Map<String, List<String>> libraryEntrypoints
 ) {
+    /**
+     * Back-compat constructor for callers (chiefly the per-patcher unit
+     * tests) that pre-date the {@code libraryEntrypoints} field. Defaults
+     * the new field to an empty map so existing test fixtures don't need
+     * a per-test update.
+     */
+    public PatchContext(
+            String groupId,
+            String modId,
+            String modVersion,
+            String fullVersion,
+            String minecraftVersion,
+            String loaderVersion,
+            String allayVersion,
+            String fabricApiVersion,
+            ScanResult scanResult,
+            List<String> mixinConfigFilenames,
+            String accessTransformsPath,
+            String description,
+            List<String> authors,
+            String repository
+    ) {
+        this(groupId, modId, modVersion, fullVersion, minecraftVersion, loaderVersion,
+                allayVersion, fabricApiVersion, scanResult, mixinConfigFilenames,
+                accessTransformsPath, description, authors, repository, Map.of());
+    }
 }

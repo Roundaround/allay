@@ -62,6 +62,19 @@ public final class FabricManifestPatcher implements ManifestPatcher {
         JsonObject manifest = parseOrEmpty(sourceContent);
 
         applyTopLevelDefaults(manifest);
+        // Library entrypoints from libBundle JARs (pairs with
+        // StripLibraryLoaderManifestsTask). Merged FIRST so library bootstrap
+        // runs before the consumer's own entrypoints — Trove's
+        // TroveFabricEntrypoint installs PathAccessor + Env, and the consumer's
+        // ModMain.onInitialize commonly reaches into those (e.g. via
+        // GameScopedFileStore.getConfigDirectory → PathAccessor.get) on the
+        // first line; running the consumer first would IllegalStateException.
+        // mergeEntrypoints' LinkedHashSet dedupes within each type, so a
+        // consumer that has already listed a library FQN manually won't see
+        // double-invocation. Loader-gated to Fabric/Quilt upstream in
+        // PopulateModResourcesTask; for TOML loaders this map is empty and
+        // the call is a no-op.
+        mergeEntrypoints(manifest, context.libraryEntrypoints());
         mergeEntrypoints(manifest, context.scanResult().entrypoints());
         mergeMixinConfigs(manifest, context.mixinConfigFilenames());
         mergeInjectedInterfaces(manifest, context.scanResult().injectedInterfaces());

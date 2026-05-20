@@ -7,6 +7,7 @@ import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.BundledLibraryArtifact;
 import me.roundaround.allay.dsl.LibraryIdentity;
 import me.roundaround.allay.library.GenerateBundleInfoTask;
+import me.roundaround.allay.library.StripLibraryLoaderManifestsTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
@@ -73,6 +74,19 @@ public final class LibraryBundleConfigurator implements Configurator {
         // an empty file list and the Shadow task degrades to a plain JAR copy.
         registerBundleConfigurations(project);
 
+        // Register :stripLibraryLoaderManifests and wire its output dir onto
+        // runtimeOnly. Loader-gated to FABRIC only for now — NeoForge / Forge
+        // require their per-loader-core JARs to retain @Mod-bearing manifests
+        // for bootstrap, and there's no equivalent of Fabric's entrypoint-fold
+        // wiring on the TOML side yet. Stripping for those loaders would
+        // suppress the libBundle mod's appearance in the loader's mod list
+        // (the visible benefit) at the cost of breaking the library's
+        // bootstrap chain — a Trove-side architectural change is the proper
+        // unblock for that direction.
+        if (activeLoader == LoaderProfile.FABRIC) {
+            registerStripTask(project);
+        }
+
         // generateBundleInfo always registered too — at execution time it
         // walks libBundle's resolved artifacts and emits one BundleInfo.java
         // per bundled library. Empty input = empty output (no-op).
@@ -123,6 +137,83 @@ public final class LibraryBundleConfigurator implements Configurator {
                 wireShadowJarOutputIntoAssemble(p);
             }
         });
+    }
+
+    /**
+     * Register {@code :stripLibraryLoaderManifests} and swap
+     * {@code runtimeClasspath}'s view of {@code libBundle} from the raw
+     * JARs to the stripped ones. Compile classpath keeps the raw JARs
+     * because consumer source still imports {@code me.roundaround.trove.*}
+     * directly — the compiler needs the unmodified signatures + the
+     * library's own internal references.
+     *
+     * <p>The swap technique: {@code registerBundleConfigurations} extends
+     * {@code runtimeClasspath} (and test counterparts) from {@code libBundle}
+     * unconditionally — when this path is active we remove that extension
+     * and add the stripped output dir to {@code runtimeOnly} instead. The
+     * {@code testRuntimeClasspath} chain inherits via
+     * {@code testRuntimeOnly extendsFrom runtimeOnly} so tests see the
+     * stripped JARs too.
+     */
+    private static void registerStripTask(Project project) {
+        Configuration bundle = project.getConfigurations()
+                .getByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
+
+        // activeLoader is non-null on the caller side (Fabric-gated in
+        // apply()); pulling the manifest path eagerly here keeps the
+        // Property input wiring simple and avoids materialising a per-call
+        // Provider chain.
+        String manifestPath = me.roundaround.allay.runs.LoaderProfile.FABRIC.modManifestPath();
+        TaskProvider<StripLibraryLoaderManifestsTask> stripTask = project.getTasks().register(
+                "stripLibraryLoaderManifests", StripLibraryLoaderManifestsTask.class, task -> {
+                    task.getLibraryJars().from(bundle);
+                    task.getManifestPath().set(manifestPath);
+                    task.getOutputDirectory().set(project.getLayout().getBuildDirectory()
+                            .dir("allay/stripped-libraries"));
+                });
+
+        project.afterEvaluate(p -> {
+            // Cheap "is bundling active" check: if no libBundle deps, no
+            // strip-and-swap needed — the existing runtimeClasspath
+            // extension is already a no-op on an empty configuration.
+            if (!hasLibraryDeps(p)) {
+                return;
+            }
+            ConfigurationContainer configurations = p.getConfigurations();
+            // Tear down the raw-jar extension that registerBundleConfigurations
+            // added eagerly. Without this the raw libBundle JARs would still
+            // reach runtimeClasspath alongside the stripped ones, defeating
+            // the strip — Fabric would see the original fabric.mod.json on
+            // those duplicates and load each library as its own peer mod.
+            configurations.named("runtimeClasspath",
+                    c -> c.setExtendsFrom(filterOut(c.getExtendsFrom(), bundle)));
+            configurations.named("testRuntimeClasspath",
+                    c -> c.setExtendsFrom(filterOut(c.getExtendsFrom(), bundle)));
+            // Add the stripped output dir to runtimeOnly. The DirectoryProperty's
+            // asFileTree picks up every *.jar the task wrote — runtimeOnly
+            // propagates to runtimeClasspath + testRuntimeClasspath via the
+            // standard Java plugin extension chain.
+            p.getDependencies().add("runtimeOnly",
+                    p.fileTree(stripTask.flatMap(StripLibraryLoaderManifestsTask::getOutputDirectory))
+                            .builtBy(stripTask));
+        });
+    }
+
+    /**
+     * Return a copy of {@code extendsFrom} with {@code target} removed.
+     * Used to tear down the raw-libBundle extension on runtimeClasspath
+     * without disturbing the other configurations that legitimately
+     * inherit from runtimeClasspath's other parents.
+     */
+    private static java.util.Set<Configuration> filterOut(
+            java.util.Set<Configuration> extendsFrom, Configuration target) {
+        java.util.LinkedHashSet<Configuration> result = new java.util.LinkedHashSet<>();
+        for (Configuration c : extendsFrom) {
+            if (c != target) {
+                result.add(c);
+            }
+        }
+        return result;
     }
 
     /**

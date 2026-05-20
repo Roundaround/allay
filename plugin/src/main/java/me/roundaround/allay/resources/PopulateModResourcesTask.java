@@ -343,6 +343,27 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
         // it. When the consumer didn't author a class tweaker, the
         // patcher gets null and skips the manifest hook.
         String accessTransformsPath = resolveNativeOutputPath(outputDir);
+
+        // Fold library entrypoints into the consumer's manifest — pairs with
+        // StripLibraryLoaderManifestsTask, which removes the per-library
+        // loader manifest from the dev runtime classpath. With the manifest
+        // gone, the loader no longer auto-invokes each library's bootstrap;
+        // folding the FQNs into the consumer's entrypoint map restores that
+        // path. Loader-gated to Fabric/Quilt inside the extractor (NeoForge
+        // and Forge don't have an entrypoint-map model on the manifest side).
+        java.util.Map<String, java.util.Set<String>> libraryEntrypoints =
+                LibraryEntrypointExtractor.extract(
+                        getLibraryBundleJars().getFiles(),
+                        manifestRelative,
+                        getLoaderId().get());
+        // Snapshot to List<String> per type so PatchContext (a record)
+        // doesn't carry mutable Set references — keeps the context defensible
+        // for caching / cross-thread reuse.
+        java.util.Map<String, List<String>> libraryEntrypointsList = new LinkedHashMap<>();
+        for (var e : libraryEntrypoints.entrySet()) {
+            libraryEntrypointsList.put(e.getKey(), List.copyOf(e.getValue()));
+        }
+
         PatchContext context = new PatchContext(
                 getGroupId().get(),
                 modId,
@@ -357,7 +378,8 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
                 accessTransformsPath,
                 getModDescription().getOrNull(),
                 getModAuthors().getOrElse(List.of()),
-                getModRepository().getOrNull());
+                getModRepository().getOrNull(),
+                libraryEntrypointsList);
 
         ManifestPatcher.PatchResult patchResult = patcher.patch(sourceManifest, context);
         Path manifestOut = outputDir.resolve(manifestRelative);
