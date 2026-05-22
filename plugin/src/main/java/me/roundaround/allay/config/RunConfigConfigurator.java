@@ -382,6 +382,21 @@ public final class RunConfigConfigurator implements Configurator {
             if (kind == RunConfigSpec.Kind.SERVER) {
                 argTemplates.add("--nogui");
             }
+            // NeoForge's userdev `runs.client.args` deliberately omits
+            // --username / --accessToken — Mojang's launcher injects them
+            // at runtime, and ModDevGradle / FG6 append them at the build
+            // side. Without them, MC's joptsimple parser fails with
+            // "Missing required option(s) [accessToken]" before FML even
+            // starts. Append placeholder identity here so a fresh checkout
+            // launches without auth ceremony; the authenticated path below
+            // overrides them via AuthenticatedRunArgsProvider when the
+            // user has credentials cached.
+            if (kind == RunConfigSpec.Kind.CLIENT && !authenticated) {
+                argTemplates.add("--username");
+                argTemplates.add("Player");
+                argTemplates.add("--accessToken");
+                argTemplates.add("0");
+            }
             task.getArgumentProviders().add(new UserdevTokenArgsProvider(
                     argTemplates, versionMetadataFile, assetsDir, nativesDir,
                     sourceRoots, minecraftVersion));
@@ -480,6 +495,16 @@ public final class RunConfigConfigurator implements Configurator {
             programArgTemplates.addAll(userdev.args());
             if (kind == RunConfigSpec.Kind.SERVER) {
                 programArgTemplates.add("--nogui");
+            }
+            // Mirror configureRunTask: NeoForge userdev omits --username /
+            // --accessToken, MC requires them. Generated IDE configs need
+            // them too so launching from IntelliJ/Eclipse/VS Code matches
+            // the JavaExec path.
+            if (kind == RunConfigSpec.Kind.CLIENT) {
+                programArgTemplates.add("--username");
+                programArgTemplates.add("Player");
+                programArgTemplates.add("--accessToken");
+                programArgTemplates.add("0");
             }
         } else {
             String launchTarget = (kind == RunConfigSpec.Kind.CLIENT
