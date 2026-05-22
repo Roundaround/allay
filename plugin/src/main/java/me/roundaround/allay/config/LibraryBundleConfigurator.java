@@ -75,17 +75,17 @@ public final class LibraryBundleConfigurator implements Configurator {
         registerBundleConfigurations(project);
 
         // Register :stripLibraryLoaderManifests and wire its output dir onto
-        // runtimeOnly. Loader-gated to FABRIC only for now — NeoForge / Forge
-        // require their per-loader-core JARs to retain @Mod-bearing manifests
-        // for bootstrap, and there's no equivalent of Fabric's entrypoint-fold
-        // wiring on the TOML side yet. Stripping for those loaders would
-        // suppress the libBundle mod's appearance in the loader's mod list
-        // (the visible benefit) at the cost of breaking the library's
-        // bootstrap chain — a Trove-side architectural change is the proper
-        // unblock for that direction.
-        if (activeLoader == LoaderProfile.FABRIC) {
-            registerStripTask(project);
-        }
+        // runtimeOnly. Strips the loader's mod manifest from each libBundle
+        // JAR so the loader's classpath scan doesn't pick it up as a peer
+        // mod alongside the consumer. Runs on all three loaders now that
+        // Trove's per-loader-core modules expose static bootstrap APIs
+        // (TroveFabricEntrypoint / TroveNeoForge / TroveForge) instead of
+        // @Mod-driven self-registration — for Fabric the consumer's manifest
+        // still folds in the library entrypoints, and for NeoForge / Forge
+        // the consumer's @Mod constructor calls Trove*.bootstrap(...)
+        // explicitly. Library JARs that ship without the loader manifest
+        // (e.g. trove core after this refactor) flow through untouched.
+        registerStripTask(project);
 
         // generateBundleInfo always registered too — at execution time it
         // walks libBundle's resolved artifacts and emits one BundleInfo.java
@@ -155,15 +155,14 @@ public final class LibraryBundleConfigurator implements Configurator {
      * {@code testRuntimeOnly extendsFrom runtimeOnly} so tests see the
      * stripped JARs too.
      */
-    private static void registerStripTask(Project project) {
+    private void registerStripTask(Project project) {
         Configuration bundle = project.getConfigurations()
                 .getByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
 
-        // activeLoader is non-null on the caller side (Fabric-gated in
-        // apply()); pulling the manifest path eagerly here keeps the
-        // Property input wiring simple and avoids materialising a per-call
-        // Provider chain.
-        String manifestPath = me.roundaround.allay.runs.LoaderProfile.FABRIC.modManifestPath();
+        // Use the active loader's own manifest path so the strip pass
+        // targets fabric.mod.json on Fabric and META-INF/neoforge.mods.toml
+        // / META-INF/mods.toml on NeoForge / Forge.
+        String manifestPath = activeLoader.modManifestPath();
         TaskProvider<StripLibraryLoaderManifestsTask> stripTask = project.getTasks().register(
                 "stripLibraryLoaderManifests", StripLibraryLoaderManifestsTask.class, task -> {
                     task.getLibraryJars().from(bundle);
@@ -183,8 +182,9 @@ public final class LibraryBundleConfigurator implements Configurator {
             // Tear down the raw-jar extension that registerBundleConfigurations
             // added eagerly. Without this the raw libBundle JARs would still
             // reach runtimeClasspath alongside the stripped ones, defeating
-            // the strip — Fabric would see the original fabric.mod.json on
-            // those duplicates and load each library as its own peer mod.
+            // the strip — the active loader would see the original mod
+            // manifest on those duplicates and load each library as its own
+            // peer mod.
             configurations.named("runtimeClasspath",
                     c -> c.setExtendsFrom(filterOut(c.getExtendsFrom(), bundle)));
             configurations.named("testRuntimeClasspath",

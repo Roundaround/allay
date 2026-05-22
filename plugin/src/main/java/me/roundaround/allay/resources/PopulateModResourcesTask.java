@@ -289,6 +289,24 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
         // and don't need to ship as standalone files inside the output dir.
         LibraryLangExtractor.deleteRecursively(libraryLangExtract);
 
+        // Step 1c: mirror non-lang library assets into the consumer's
+        // namespace. The shadow JAR step (LibraryBundleConfigurator
+        // .rewriteLibraryResources) moves assets/{libNs}/* → assets/{modId}/*
+        // in the production JAR, but dev-mode JavaExec runs against the
+        // unmodified library JARs on the classpath. Writing the mirrored
+        // copies into the populate output (which processResources folds
+        // into the main source set's resources dir) closes that gap so
+        // texture lookups like Identifier.of(modId, "icon/...") resolve in
+        // both runClient and the assembled JAR. lang/ is excluded — it has
+        // its own merge path above.
+        for (Map.Entry<LibraryIdentity, List<File>> entry : libraryGroups.entrySet()) {
+            LibraryAssetExtractor.extract(
+                    entry.getValue(),
+                    entry.getKey().assetNamespace(),
+                    modId,
+                    outputDir);
+        }
+
         // Step 3 (out of order — emit configs first so Step 2's manifest can reference them):
         // mixin config generation (loader-agnostic).
         List<String> mixinConfigFilenames = new ArrayList<>(MixinConfigGenerator.generate(
