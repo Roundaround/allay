@@ -14,6 +14,7 @@ import me.roundaround.allay.config.InterfaceInjectionsConfigurator;
 import me.roundaround.allay.config.LaunchPatchConfigurator;
 import me.roundaround.allay.config.LibraryBundleConfigurator;
 import me.roundaround.allay.config.ModHostingPublishingConfigurator;
+import me.roundaround.allay.config.NeoForgeCoremodPatchConfigurator;
 import me.roundaround.allay.config.PatchGameJarConfigurator;
 import me.roundaround.allay.config.PublishingConfigurator;
 import me.roundaround.allay.config.ResourcesConfigurator;
@@ -180,6 +181,14 @@ public class AllayPlugin implements Plugin<Project> {
                 // runtimeOnly for LaunchPatchConfigurator's
                 // patchClientJarForLaunch output.
                 new GameArtifactConfigurator(properties, activeLoader),
+                // NeoForge-only: register `:stripNeoForgeCoremods` that
+                // produces a coremod-disabled copy of neoforge-universal.jar.
+                // RunConfigConfigurator looks it up by name to swap into
+                // the JavaExec classpath. Must run BEFORE
+                // RunConfigConfigurator so the task exists by the time
+                // runClient / runServer try to look it up. No-ops for
+                // every other loader.
+                new NeoForgeCoremodPatchConfigurator(properties, activeLoader),
                 new RunConfigConfigurator(properties, activeLoader),
                 new ConstantsConfigurator(properties, activeLoader),
                 new AnnotationsConfigurator(properties),

@@ -78,6 +78,17 @@ public final class AllayProperties {
     public final Provider<String> modMenuVersion;
     public final Provider<Boolean> modMenuCompileOnly;
     public final Provider<Boolean> initLoaderTesting;
+    /**
+     * NeoForge-only opt-out for the {@code :stripNeoForgeCoremods} task.
+     * Defaults to {@code true} because the alternative is a hard crash
+     * during {@code Bootstrap.bootStrap} (Mojang 26.1's
+     * {@code Structure.settings} is {@code protected}, NeoForge's
+     * {@code ReplaceFieldWithGetterAccess} coremod requires
+     * {@code private}). Set {@code allay_neoforge_strip_coremods=false}
+     * to skip the task and run against the unmodified NeoForge JAR —
+     * useful for debugging coremod interactions.
+     */
+    public final Provider<Boolean> neoforgeStripCoremods;
     public final Provider<String> qslVersion;
     public final Provider<String> jetbrainsAnnotations;
     public final Provider<Boolean> allayPluginMavenLocal;
@@ -122,6 +133,7 @@ public final class AllayProperties {
         this.modMenuVersion = property("mod_menu_version");
         this.modMenuCompileOnly = property("mod_menu_compile_only").map(Boolean::parseBoolean).orElse(false);
         this.initLoaderTesting = property("init_loader_testing").map(Boolean::parseBoolean).orElse(false);
+        this.neoforgeStripCoremods = property("allay_neoforge_strip_coremods").map(Boolean::parseBoolean).orElse(true);
         this.qslVersion = property("qsl_version");
         this.jetbrainsAnnotations = property("jetbrains_annotations");
         this.allayPluginMavenLocal = property("allay_plugin_maven_local").map(Boolean::parseBoolean).orElse(true);
