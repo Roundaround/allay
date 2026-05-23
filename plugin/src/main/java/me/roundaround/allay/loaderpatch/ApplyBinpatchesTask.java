@@ -24,6 +24,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.jar.JarFile;
+import java.util.jar.Manifest;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -71,18 +73,13 @@ import java.util.zip.ZipOutputStream;
  */
 public abstract class ApplyBinpatchesTask extends DefaultTask {
 
-    /**
-     * Binarypatcher CLI main class. NeoForged forked the project from
-     * MinecraftForge's {@code net.minecraftforge.binarypatcher} into
-     * the {@code net.neoforged.binarypatcher} package at the 4.0.x
-     * line — main class moved with it. Stable across 4.0.x. Forge's
-     * own {@code net.minecraftforge:binarypatcher} (still at 1.x) uses
-     * the {@code net.minecraftforge.binarypatcher.ConsoleTool} main
-     * class instead; if Allay ever needs to drive that artifact too
-     * (Forge userdev — Phase 3), this constant becomes a per-loader
-     * lookup.
-     */
-    private static final String BINARYPATCHER_MAIN = "net.neoforged.binarypatcher.ConsoleTool";
+    // Binarypatcher CLI main class is read at task time from the
+    // resolved fatjar's META-INF/MANIFEST.MF Main-Class attribute.
+    // NeoForge ships `net.neoforged.binarypatcher.ConsoleTool` (its
+    // own 4.0.x line forked from MinecraftForge's tool); Forge ships
+    // `net.minecraftforge.binarypatcher.ConsoleTool` (the original
+    // 1.x line). Both bundles declare Main-Class in the JAR manifest,
+    // so the lookup avoids per-loader hardcoding.
 
     public ApplyBinpatchesTask() {
         setGroup("Allay");
@@ -152,13 +149,15 @@ public abstract class ApplyBinpatchesTask extends DefaultTask {
             args.add(substitutePlaceholders(tmpl, cleanJar, patches, binpatchedOnly));
         }
 
+        String mainClass = resolveMainClass();
+
         getLogger().lifecycle(
-                "Allay: running binarypatcher with {} patches against {}",
-                Files.size(patches), cleanJar.getFileName());
+                "Allay: running binarypatcher ({}) with {} bytes of patches against {}",
+                mainClass, Files.size(patches), cleanJar.getFileName());
 
         getExecOperations().javaexec(spec -> {
             spec.classpath(getBinarypatcherClasspath());
-            spec.getMainClass().set(BINARYPATCHER_MAIN);
+            spec.getMainClass().set(mainClass);
             spec.args(args);
             // Binarypatcher loads the whole patch archive into memory
             // for the patch table; modest heap suffices for MC-scale
@@ -179,6 +178,35 @@ public abstract class ApplyBinpatchesTask extends DefaultTask {
         getLogger().lifecycle(
                 "Allay: wrote binpatched + unpatched-merged MC jar ({} bytes)",
                 Files.size(outJar));
+    }
+
+    /**
+     * Find the binarypatcher fatjar in the resolved classpath and
+     * read its {@code Main-Class} attribute. The classpath is expected
+     * to contain exactly one fatjar (the {@code :fatjar}-classifier
+     * artifact); fall back to the first JAR whose manifest declares a
+     * Main-Class if a future tool packaging changes the convention.
+     */
+    private String resolveMainClass() throws IOException {
+        for (java.io.File f : getBinarypatcherClasspath().getFiles()) {
+            if (!f.getName().endsWith(".jar")) {
+                continue;
+            }
+            try (JarFile jar = new JarFile(f)) {
+                Manifest manifest = jar.getManifest();
+                if (manifest == null) continue;
+                String mc = manifest.getMainAttributes().getValue("Main-Class");
+                if (mc != null && !mc.isBlank()) {
+                    return mc;
+                }
+            }
+        }
+        throw new GradleException(
+                "Allay AL-046: could not resolve binarypatcher Main-Class from any JAR on the "
+                        + "binarypatcher classpath. The resolved coord should be a :fatjar with a "
+                        + "Main-Class manifest attribute (e.g. net.neoforged.binarypatcher.ConsoleTool "
+                        + "for NeoForge's fork or net.minecraftforge.binarypatcher.ConsoleTool for "
+                        + "Forge's original).");
     }
 
     private static String substitutePlaceholders(String tmpl, Path clean, Path patch, Path output) {

@@ -430,18 +430,20 @@ public final class LoaderPatchConfigurator implements Configurator {
         // runtimeOnly) is unchanged — same task name, same output
         // property, just a different upstream input.
         //
-        // Gated NeoForge-only: Forge uses a different task name
-        // (`produceClientExtraForForge`, registered by the same
-        // LaunchPatchConfigurator's Forge branch). Forge's Phase 3
-        // runtimeOnly rewiring will land an analogous override on
-        // its task when the Forge half of Phase 2 lands.
-        if (activeLoader == LoaderProfile.NEOFORGE) {
-            project.getTasks().named(LaunchPatchConfigurator.PATCH_CLIENT_JAR_FOR_LAUNCH_TASK,
-                    PatchClientJarForLaunchTask.class).configure(task -> {
-                task.getRawClientJar().set(
-                        applyBytecodeAtsTask.flatMap(ApplyBytecodeAccessTransformersTask::getOutputJar));
-            });
-        }
+        // Per-loader override target — both branches use the same
+        // PatchClientJarForLaunchTask CLASS but different task NAMES
+        // (NeoForge: sentinel-injected runtime jar; Forge: renamed
+        // `client-extra-` jar). The shared task class supports both
+        // shapes via its sentinel + filename properties — only the
+        // input wiring differs from Phase-1 to Phase-2.
+        String launchPatchTaskName = activeLoader == LoaderProfile.NEOFORGE
+                ? LaunchPatchConfigurator.PATCH_CLIENT_JAR_FOR_LAUNCH_TASK
+                : LaunchPatchConfigurator.PRODUCE_CLIENT_EXTRA_FOR_FORGE_TASK;
+        project.getTasks().named(launchPatchTaskName, PatchClientJarForLaunchTask.class)
+                .configure(task -> {
+                    task.getRawClientJar().set(
+                            applyBytecodeAtsTask.flatMap(ApplyBytecodeAccessTransformersTask::getOutputJar));
+                });
     }
 
     /**
