@@ -2,7 +2,10 @@ package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.game.GameCachePaths;
+import me.roundaround.allay.game.ResolveGameLibrariesTask;
+import me.roundaround.allay.loaderpatch.ApplyLoaderAccessTransformersTask;
 import me.roundaround.allay.loaderpatch.ApplyLoaderPatchesTask;
+import me.roundaround.allay.loaderpatch.ExtractLoaderAccessTransformersTask;
 import me.roundaround.allay.loaderpatch.ExtractLoaderPatchesTask;
 import me.roundaround.allay.properties.LoaderNormalizationZipCoordValueSource;
 import me.roundaround.allay.runs.LoaderProfile;
@@ -79,6 +82,24 @@ public final class LoaderPatchConfigurator implements Configurator {
     public static final String APPLY_LOADER_PATCHES_TASK = "applyLoaderPatches";
     public static final String EXTRACT_NEOFORM_PATCHES_TASK = "extractNeoFormPatches";
     public static final String APPLY_NEOFORM_PATCHES_TASK = "applyNeoFormPatches";
+    public static final String EXTRACT_LOADER_ATS_TASK = "extractLoaderAccessTransformers";
+    public static final String APPLY_LOADER_ATS_TASK = "applyLoaderAccessTransformers";
+
+    /**
+     * Root-project configuration that resolves the JST CLI bundle. Idempotent
+     * across loader subprojects (the first one creates it; subsequent ones
+     * find it already in place).
+     */
+    private static final String JST_CONFIGURATION = "jst";
+
+    /**
+     * JST coordinate. Pinned to a 2.0.x release; this is NeoForged's
+     * source-transformer tool the {@link ApplyLoaderAccessTransformersTask}
+     * forks to apply ATs to source. Maven Central or NeoForged Maven
+     * (both publish it). Bump when a 2.0.x release fixes a relevant
+     * AT-application bug.
+     */
+    private static final String JST_COORDINATES = "net.neoforged.jst:jst-cli-bundle:2.0.8";
 
     private final AllayProperties properties;
     private final LoaderProfile activeLoader;
@@ -104,6 +125,18 @@ public final class LoaderPatchConfigurator implements Configurator {
         File loaderPatchedSrcDir = loaderCache.resolve("patched-src").toFile();
         File neoformPatchesDir = loaderCache.resolve("neoform-patches").toFile();
         File neoformPatchedSrcDir = loaderCache.resolve("neoform-patched-src").toFile();
+        File loaderAtsDir = loaderCache.resolve("ats").toFile();
+        File atPatchedSrcDir = loaderCache.resolve("at-patched-src").toFile();
+
+        // Per-loader-subproject JST configuration. Cross-project
+        // Configuration access (registering JST on root and reading
+        // it from a loader subproject) trips Gradle 9's
+        // "configuration resolved without an exclusive lock" guard
+        // at CC store time. Per-subproject is fine — Gradle's
+        // module cache deduplicates the actual download/resolve
+        // across N loader subprojects, so the cost is only the
+        // configuration object itself.
+        ensureJstConfiguration(project);
 
         // Userdev resolver. Same shape
         // CompilationConfigurator#addNeoForgeForgeUserdevLibraries uses
@@ -217,21 +250,89 @@ public final class LoaderPatchConfigurator implements Configurator {
                     task.getContinueOnError().set(continueOnError);
                 });
 
-        project.getTasks().register(
-                APPLY_LOADER_PATCHES_TASK, ApplyLoaderPatchesTask.class, task -> {
-                    // Read the NeoForm-normalized source tree (a
-                    // directory) rather than the raw genGameSources jar.
-                    // The intermediate normalization is what makes
-                    // loader patches' context lines (which assume
-                    // NeoForm-rewritten modifiers) actually match.
+        // Phase 1.7: extract + apply the loader's source-level access
+        // transformers between NeoForm normalization and the loader's
+        // userdev patches. Without this step, ATs like
+        // `default net.minecraft.client.KeyMapping isDown` never run,
+        // and patch context lines that reflect AT-modified visibility
+        // (e.g. `boolean isDown` rather than `private boolean isDown`)
+        // fail to match Vineflower's untransformed output.
+        TaskProvider<ExtractLoaderAccessTransformersTask> extractAtsTask = project.getTasks().register(
+                EXTRACT_LOADER_ATS_TASK, ExtractLoaderAccessTransformersTask.class, task -> {
+                    task.getUserdevJar().fileProvider(userdevJarProvider);
+                    task.getOutputDirectory().fileValue(loaderAtsDir);
+                });
+
+        TaskProvider<ResolveGameLibrariesTask> resolveLibraries = project.getRootProject().getTasks()
+                .named("resolveGameLibraries", ResolveGameLibrariesTask.class);
+        Configuration jstConfig = project.getConfigurations().getByName(JST_CONFIGURATION);
+
+        TaskProvider<ApplyLoaderAccessTransformersTask> applyAtsTask = project.getTasks().register(
+                APPLY_LOADER_ATS_TASK, ApplyLoaderAccessTransformersTask.class, task -> {
                     task.getSourceDirectory().set(
                             applyNeoFormTask.flatMap(ApplyLoaderPatchesTask::getOutputDirectory));
+                    task.getAtsDirectory().set(
+                            extractAtsTask.flatMap(ExtractLoaderAccessTransformersTask::getOutputDirectory));
+                    task.getLibraryJars().from(resolveLibraries.map(t ->
+                            t.getLibrariesDirectory().get().getAsFileTree()
+                                    .matching(s -> s.include("**/*.jar"))));
+                    task.getJstClasspath().from(jstConfig);
+                    task.getOutputDirectory().fileValue(atPatchedSrcDir);
+                });
+
+        project.getTasks().register(
+                APPLY_LOADER_PATCHES_TASK, ApplyLoaderPatchesTask.class, task -> {
+                    // Read the AT-applied tree (output of
+                    // applyLoaderAccessTransformers) rather than the
+                    // raw NeoForm-normalized tree. AT-modified
+                    // visibility is what makes the loader's userdev
+                    // patches' context lines match.
+                    task.getSourceDirectory().set(
+                            applyAtsTask.flatMap(ApplyLoaderAccessTransformersTask::getOutputDirectory));
                     task.getPatchesDirectory().set(
                             extractLoaderTask.flatMap(ExtractLoaderPatchesTask::getOutputDirectory));
                     task.getDiagnosticContext().set(loaderId + "@" + loaderVersion + ", MC " + mcVersion);
                     task.getOutputDirectory().fileValue(loaderPatchedSrcDir);
                     task.getContinueOnError().set(continueOnError);
                 });
+    }
+
+    /**
+     * Idempotent registration of the {@code jst} Configuration on the
+     * given loader subproject. {@link ApplyLoaderAccessTransformersTask}
+     * resolves its forked-JVM classpath from this configuration.
+     *
+     * <p>Per-loader-subproject rather than root-hoisted: cross-project
+     * Configuration access (registering on root, reading from a
+     * subproject) trips Gradle 9's CC "configuration resolved without
+     * an exclusive lock" guard. Per-subproject registration is fine
+     * because Gradle's module-download cache deduplicates the actual
+     * artifact across N loader subprojects — the per-subproject cost
+     * is just the Configuration object.
+     *
+     * <p>Repository registration for {@code net.neoforged.jst} group
+     * lives in {@link SourcesConfigurator#ensureVineflowerConfiguration(Project)}
+     * — that configurator's NeoForged Maven repo (registered on root)
+     * is keyed {@code includeGroupAndSubgroups("net.neoforged")} so it
+     * resolves vineflower-plugins, installertools, and JST through one
+     * shared repo registration. Loader subprojects inherit root
+     * repositories by default, so JST resolves through the same shared
+     * repo from per-loader configurations.
+     */
+    private static void ensureJstConfiguration(Project loaderProject) {
+        if (loaderProject.getConfigurations().findByName(JST_CONFIGURATION) != null) {
+            return;
+        }
+        loaderProject.getConfigurations().create(JST_CONFIGURATION, cfg -> {
+            cfg.setCanBeConsumed(false);
+            cfg.setCanBeResolved(true);
+            cfg.setDescription(
+                    "JST CLI classpath for `applyLoaderAccessTransformers` (AL-046 Phase 1.7). "
+                            + "Resolves at task time so JST's IntelliJ-Community-shaded deps stay "
+                            + "off the plugin's own runtime classpath and the consumer's compile "
+                            + "classpath.");
+        });
+        loaderProject.getDependencies().add(JST_CONFIGURATION, JST_COORDINATES);
     }
 
     /**
