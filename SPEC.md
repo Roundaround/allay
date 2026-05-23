@@ -2134,10 +2134,12 @@ patched JAR goes on `compileOnly` (Java compiler sees the modified
 contracts). The runtime JAR on `runtimeOnly` is loader-dependent —
 Fabric runs against the raw Mojang JAR plus runtime access-widener
 transforms its loader applies at class load; NeoForge and Forge run
-against a JAR that's been source-patched by their respective build
-tools (NeoGradle / ForgeGradle / ModDevGradle) at build time. Allay
-re-implements the NeoForge / Forge source-patch step in-house — see
-§5.20.
+against a JAR that's been binpatched + access-transformed at build
+time by their respective build tools (NeoGradle / ForgeGradle /
+ModDevGradle). Allay re-implements those tools' dev-launch pipeline
+in-house — see §5.20, which covers both the source patch / decompile
+chain (for IDE source attach) and the binary patch / bytecode AT
+chain (for the actual runtime jar).
 
 #### 5.19.1. `patchGameJarForInjection` task
 
@@ -2237,88 +2239,241 @@ applies library tweakers via the merged `.classtweaker` /
 library-tweaker merge to the bytecode patch plan if a consumer needs
 compile-time visibility into library-declared widening.
 
-### 5.20. Loader source-patch application (NeoForge / Forge)
+### 5.20. Loader patch application (NeoForge / Forge)
 
 NeoForge and Forge dev runs require a *patched* Minecraft JAR — the
 vanilla Mojang JAR isn't enough. The patches that turn raw Mojang
 26.1+ bytecode into a NeoForge / Forge-compatible runtime ship inside
-each loader's userdev artifact as a set of `*.java.patch` diffs (plus
-binpatches in older Forge formats); ModDevGradle and ForgeGradle each
-apply those patches as a normal step of their dev-launch pipeline.
-Allay does the equivalent in-house under this section. Without this
-step, the loader's source patches that insert
+each loader's userdev artifact in **two parallel forms**:
+
+* A set of `*.java.patch` unified-diff files (`patches/**` inside
+  the userdev jar) generated against the loader's expected decompile
+  baseline.
+* A binary patch archive (`binpatches.pack.lzma` for NeoForge,
+  `joined.lzma` for Forge) carrying the equivalent class-level
+  modifications in a codechicken / Pack200-derived binary diff
+  format.
+
+The two patch sets describe the same logical modifications but serve
+different consumers in the official toolchain. NeoFormRuntime (NFRT —
+what ModDevGradle and NeoGradle drive) runs **both** as independent
+pipelines, and so does Allay under this section.
+
+Without these patches applied, the loader's modifications that insert
 `ClientModLoader.begin()` / `gatherAndInitializeMods()` calls into
-`Minecraft.<init>` and `Main.main` are never applied, the loader's
-mod-loading lifecycle never fires, and `@Mod`-annotated classes load
-their bytecode but never run their constructors — the symptom is "the
-game launches, no mods do anything." Equivalent patches narrow field
-access on classes that the loader's bytecode transformers expect to
-see in a specific shape (e.g., `Structure.settings` private for
-NeoForge's `ReplaceFieldWithGetterAccess`, `FireBlock.fluid` private
-for Forge's `FieldToMethodTransformer`); skipping the patches makes
+`Minecraft.<init>` and `Main.main` never reach the runtime, the
+loader's mod-loading lifecycle never fires, and `@Mod`-annotated
+classes load their bytecode but never run their constructors — the
+symptom is "the game launches, no mods do anything." Other patches
+narrow field access on classes that the loader's bytecode transformers
+expect to see in a specific shape (e.g., `Structure.settings` private
+for NeoForge's `ReplaceFieldWithGetterAccess`, `FireBlock.fluid`
+private for Forge's `FieldToMethodTransformer`); skipping them makes
 those transformers crash with `IllegalStateException: Field … is not
-private and an instance field` at `Bootstrap.bootStrap`. All of these
-are downstream of the same root: NeoForge / Forge dev runs need the
-loader's source patches applied to MC at build time.
+private and an instance field` at `Bootstrap.bootStrap`.
 
 This is in scope per the §1.1 architectural commitments. Allay re-
-implements the patch-application pipeline directly; it does not pull
-in NeoGradle / ForgeGradle / ModDevGradle to do it.
+implements both patch-application pipelines directly; it does not
+pull in NeoGradle / ForgeGradle / ModDevGradle to do it.
 
-#### 5.20.1. Pipeline shape
+#### 5.20.1. Dual pipeline overview
 
-The loader source-patch step is a per-loader-subproject build-time
-chain. For NeoForge and Forge subprojects (Fabric does not need any
-of this — Fabric runs against vanilla MC bytecode):
+NFRT — and now Allay — runs two independent per-loader pipelines that
+both consume the unpatched merged Minecraft jar from §5.15:
 
-1. **Extract patches from userdev.** NeoForge ships
-   `patches/**/*.java.patch` inside `neoforge-{ver}-userdev.jar`
-   alongside `patches.lzma` (the LZMA-compressed binary form of the
-   same patches, used by ModDevGradle's faster path). Forge ships
-   `patches/**/*.java.patch` inside `forge-{ver}-userdev.jar`
-   alongside `joined.lzma` (its analogous binpatch archive). Allay
-   reads the userdev JAR Allay already resolves for the loader's
-   compile-time library list (see §5.3.2) and pulls the patch set
-   from the same artifact.
-2. **Decompile MC sources.** §5.18's `genGameSources` already
-   produces decompiled Mojang sources for IDE attach. The same
-   decompile output (or a parallel one configured for compile-
-   correctness) becomes the input to the patch step.
-3. **Apply source patches.** Walk each patch in declaration order;
-   apply via standard unified-diff semantics against the decompiled
-   sources. Loaders publish their patches against a stable Mojang
-   version baseline, so a clean diff apply is expected; a failing
-   hunk is a build error with the loader-version + MC-version
-   actionably named.
-4. **Recompile patched sources.** A loader-scoped `javac` invocation
-   over the patched source tree produces a patched-MC class output.
-5. **Wire onto `runtimeOnly`.** The patched-MC classes replace the
-   raw Mojang client JAR on NeoForge / Forge `runtimeOnly`. The
-   `runClient` / `runServer` JavaExec classpath therefore sees the
-   patched bytecode where the loader expects it. The compile-time
-   side (§5.19) is unchanged — `compileOnly` still gets the AL-015
-   `patchGameJarForInjection` output.
+```
+fetchGameJars ─→ mergeMinecraftJars (joined.jar) ──────┐
+                                                        │
+                            ┌───────────────────────────┴───────────────────────────┐
+                            │                                                       │
+                  IDE / source-editing path                              Runtime / launch path
+                            │                                                       │
+                  genGameSources (Vineflower)                          extractBinpatches
+                            │                                                       │
+                  extractNeoFormPatches                                applyBinpatches
+                  applyNeoFormPatches                                  (clean MC bytecode
+                            │                                          + loader class mods)
+                  extractLoaderAccessTransformers                                    │
+                  applyLoaderAccessTransformers (JST)                  extractLoaderAccessTransformers
+                            │                                          applyBytecodeAccessTransformers
+                  extractLoaderPatches                                  (ASM)
+                  applyLoaderPatches                                               │
+                            │                                                       ▼
+                            ▼                                            runtimeOnly classpath
+                  patched-MC source tree
+                  (for IDE source-attach + maintainer-editing —
+                   NOT load-bearing for runtime)
+```
 
-#### 5.20.2. Caching contract
+The two pipelines are deliberately independent because the patch
+formats are independent and serve different purposes:
 
-The full chain is incremental: a userdev-version bump invalidates
-patch-extract; a decompile-output change invalidates patch-apply; a
-patch-apply re-run invalidates recompile. Each task declares its
-inputs / outputs with the same fidelity as §5.15 / §5.18 / §5.19.
-The patch step is the most expensive new piece (full MC recompile),
-so caching is required-to-be-correct, not a polish item.
+* **IDE / source-editing path** (§5.20.2). Source patches require a
+  per-loader-decompile of MC to apply against. The pipeline mirrors
+  NeoForm 26.1.2-1's `config.json` decompile step bit-for-bit
+  (Vineflower 1.11.2 + vineflower-plugins 0.1.5 + the full NeoForm
+  flag set + JST 2.0.8 for source-level access transformers). Output
+  is a patched .java tree under
+  `<gradleUserHome>/caches/allay/loader/{loader}/{loaderVer}-mc{mcVer}/patched-src/`,
+  intended for IDE attach + maintainer source-editing only. Source
+  patches do **not** need to apply 100% cleanly — NFRT itself
+  tolerates rejects (uses DiffPatch's `OFFSET` mode, ships an
+  `outputRejects` zip nothing reads), and Allay's
+  `-Pallay.loaderpatch.continueOnError=true` flag exists for the
+  same reason. AL-046 Phase 1.5 / 1.6 / 1.7 landings achieve a
+  98.6% combined apply rate, comparable to NFRT.
+* **Runtime / launch path** (§5.20.3). Binary patches apply directly
+  to the unpatched merged Mojang class bytecode, with unpatched
+  classes copied through unchanged (NFRT's `CopyUnpatchedClassesAction`
+  equivalent). The loader's source-level access transformers are
+  then re-applied at the bytecode level via ASM — a sibling of
+  §5.19's `patchGameJarForInjection`. The output is the runtime jar
+  that backs `runClient` / `runServer` `runtimeOnly`. There is no
+  source decompile + recompile on this path; the runtime jar is
+  produced entirely from bytecode operations against the clean
+  Mojang bytes.
 
-#### 5.20.3. Versioning + drift
+The split is important: **without the runtime / launch pipeline, no
+amount of source-patch perfection makes a dev launch work.** And
+**without the IDE / source-editing pipeline, IDE source-attach gives
+the consumer raw Mojang code with no loader hooks visible.** Both
+are first-class.
 
-Patches are pinned to a specific loader version (`loader_version` in
-`gradle.properties`). A loader-version bump changes the patch set;
-Allay's cache invalidates and reapplies. Drift between the consumer's
-MC version and the loader's expected MC baseline is detectable: an
-unclean patch apply names the file, the patch, and the MC version
-in the build error. There's no "best-effort apply" — the contract is
-clean apply or build fail.
+#### 5.20.2. IDE / source-editing pipeline
 
-#### 5.20.4. Relationship to the AL-040 series of fixes
+Per-loader-subproject; only registered for NeoForge and Forge
+(Fabric runs against vanilla MC bytecode at runtime AND ships raw
+Mojang sources in its dev environment, so no decompile-side work is
+needed).
+
+1. **Decompile the merged MC jar.** `mergeMinecraftJars` (§5.15)
+   produces a single client+server joined jar with a dist-manifest
+   sidecar. `genGameSources` (§5.18) decompiles it via Vineflower
+   with the `vineflower-plugins` SPI pack on the classpath. The
+   `unfinal-params` plugin strips `final` from method parameters;
+   the `add-onlyin` plugin attributes `@OnlyIn(Dist.CLIENT/SERVER)`
+   annotations from the dist-manifest. The Vineflower flag set
+   mirrors NeoForm 26.1.2-1's `config.json` `decompile` function
+   verbatim — matching bit-for-bit is what keeps downstream patch
+   apply rates high.
+2. **Extract + apply NeoForm normalization patches.** NeoForge
+   userdev's `config.json` declares its NeoForm baseline as
+   `mcp: net.neoforged:neoform:<version>@zip`; Forge's userdev
+   declares `mcp: de.oceanlabs.mcp:mcp_config:<version>@zip`. Both
+   zips ship a `patches/**` tree of normalization patches that
+   reshape Vineflower's output to the baseline the loader's own
+   patches were generated against (modifier rewrites,
+   formatting normalizations). Allay reads the `mcp` coord from
+   the resolved userdev's config.json, fetches the zip, extracts
+   the patches, and applies them.
+3. **Extract + apply loader source-level access transformers.**
+   NeoForge and Forge userdev ship `ats/*.cfg` access-transformer
+   files in NeoGradle's standard format. Allay extracts them and
+   feeds them to NeoForge's JST CLI tool (`net.neoforged.jst:jst-cli-bundle`)
+   via `--enable-accesstransformers --access-transformer=<file>` per
+   .cfg, `--libraries-list=<file>` for type resolution. The output
+   tree has visibility / final modifiers rewritten per the AT
+   directives, matching what the loader's own userdev patches were
+   generated against.
+4. **Extract + apply loader's own userdev source patches.** The
+   `patches/**/*.java.patch` tree inside the loader's userdev jar.
+   Applied via Allay's in-house unified-diff applier
+   (`me.roundaround.allay.loaderpatch.UnifiedDiffApplier`) which
+   handles both Forge's standard hunk-header format and NeoForge's
+   `+_,d` placeholder dialect. The applier tracks both
+   patch-impact drift (delta from prior hunks' newCount − oldCount)
+   and baseline-divergence drift (offset between the patch's
+   declared coordinates and where matching content actually lives
+   in our source) so late hunks resolve correctly against per-file
+   drift the fuzz matcher absorbs in earlier hunks.
+
+The combined output of this chain is a per-loader patched .java
+tree. The IDE attaches this tree as the source for the runtime jar
+the loader-specific runtime path (below) writes — so a consumer
+stepping into `Minecraft.<init>` sees NeoForge's
+`ClientModLoader.begin(...)` hook, the AT-modified `boolean isDown`
+field, and so on.
+
+**Apply contract.** SPEC §5.20.3 originally specified "clean apply
+or build fail." The architectural pivot to a dual-pipeline model
+relaxes that: source patches are best-effort with a hard-fail
+default and a `-Pallay.loaderpatch.continueOnError=true` opt-out
+that logs + skips failing patches. Hunk failures DON'T break dev
+launches because the runtime path doesn't depend on this pipeline's
+output. Source-patch rejects degrade IDE source quality (a few MC
+classes whose source view falls back to unpatched Vineflower output
++ partial loader patches) but don't affect what executes.
+
+#### 5.20.3. Runtime / launch pipeline
+
+Per-loader-subproject; only registered for NeoForge and Forge.
+
+1. **Extract binary patches.** The loader's userdev jar ships its
+   binary patches at:
+   * NeoForge: `binpatches.pack.lzma` — LZMA-compressed Pack200
+     archive of codechicken binpatch entries.
+   * Forge: `joined.lzma` — same format under a different filename.
+
+   Allay extracts the archive into per-loader cache.
+2. **Apply binary patches.** Walk the unpatched merged MC jar's
+   class entries; for each class with a matching binpatch, apply
+   the binary diff; for each class without one, copy through
+   unchanged. Same shape as NFRT's pipeline
+   (`applyNeoForgeBinaryPatchProcessTransforms` + the codechicken
+   binpatcher tool's apply path). Output is a binpatched MC jar
+   with the loader's class-level modifications applied to clean
+   Mojang bytecode.
+3. **Apply bytecode-level access transformers.** Same `ats/*.cfg`
+   set the IDE path consumes, applied to bytecode via ASM (a
+   sibling of §5.19's `patchGameJarForInjection`). The output is
+   the final runtime jar.
+4. **Wire onto `runtimeOnly`.** Replaces the raw Mojang client JAR
+   on NeoForge / Forge `runtimeOnly`. The compile-time side (§5.19)
+   is unchanged — `compileOnly` still gets the AL-015
+   `patchGameJarForInjection` output. The NeoForge sentinel-TOML +
+   main-manifest overlay from AL-040 (`PatchClientJarForLaunchTask`)
+   either folds into the bytecode AT step or runs as a final
+   post-AT splice; either way the sentinel still needs to ride
+   along on the runtime jar so NeoForge's `GameLocator` heuristic
+   passes.
+
+#### 5.20.4. Caching contract
+
+Both pipelines are incremental. Cache layout under per-Gradle-user-
+home so multiple consumer projects on the same `(loader, loaderVer,
+mcVer)` triple share artifacts:
+
+```
+<gradleUserHome>/caches/allay/loader/{loaderId}/{loaderVer}-mc{mcVer}/
+  patches/                    # loader's userdev source patches
+  neoform-patches/            # NeoForm/MCP normalization patches
+  ats/                        # loader's access-transformer .cfg files
+  neoform-patched-src/        # IDE path step 2 output
+  at-patched-src/             # IDE path step 3 output
+  patched-src/                # IDE path step 4 output (final patched source tree)
+  binpatches/                 # runtime path step 1 output
+  binpatched-mc.jar           # runtime path step 2 output
+  runtime-mc.jar              # runtime path step 3 output (binpatched + AT'd)
+```
+
+Each task declares its inputs / outputs with the same fidelity as
+§5.15 / §5.18 / §5.19. The binary-patch + AT pass is the cheaper
+runtime path; the source-decompile chain is the expensive one but
+runs only when IDE source attach is invalidated.
+
+#### 5.20.5. Versioning + drift
+
+Patches (both source and binary) are pinned to a specific loader
+version (`loader_version` in `gradle.properties`). A loader-version
+bump changes both patch sets; Allay's cache invalidates and
+reapplies. The source-patch apply rate at any given loader/MC pair
+is observable via Allay's diagnostic log line and tracks NFRT's
+own rate closely; the binary-patch apply rate is expected to be
+100% because binary patches carry full class-replacement payloads
+rather than context-sensitive hunks (a class either has a binpatch
+or it doesn't).
+
+#### 5.20.6. Relationship to the AL-040 series of fixes
 
 A first round of work on Linux dev launches (AL-040 through AL-045)
 predates this section. Each fix landed a contained workaround
@@ -2328,23 +2483,23 @@ classes+resources) in response to the surface symptom that came up.
 Each one unblocked the next layer of the same underlying gap —
 running NeoForge / Forge against an unpatched MC JAR — until the
 final symptom (`@Mod` classes register but never construct) made
-that root cause unambiguous. Once §5.20 lands, several of those
-workarounds become unnecessary:
+that root cause unambiguous. Once the §5.20.3 runtime / launch
+pipeline lands, several of those workarounds become unnecessary:
 
-| Fix | Status post-§5.20 |
+| Fix | Status post-§5.20.3 |
 |---|---|
 | AL-040 (`client-extra` rename for Forge) | Retained. Forge's launch handler still wants the `client-extra` prefix on the classpath; the rename is separate from patch application. |
-| AL-041 (NeoForge coremod-service strip) | Retired. With patched MC, `Structure.settings` is private as the coremod expects; no precondition crash. |
+| AL-041 (NeoForge coremod-service strip) | Retired. With binpatch+AT'd MC, `Structure.settings` is private as the coremod expects; no precondition crash. |
 | AL-042 (TOML `mandatory` + `type` dual emit) | Retained. Forge's TOML parser requires `mandatory` regardless of patches; the field shape is a manifest-format compatibility issue, not a patch one. |
 | AL-043 (consumer classes+resources merge) | Retained. Forge's JPMS module-name uniqueness check applies to the consumer's source-set output, independent of MC patches. |
-| AL-044 (Forge transformer-service strip) | Retired. With patched MC, `FireBlock.fluid` (and the other fields Forge's transformer expects) is private; no precondition crash. |
-| AL-045 (fmlearlydisplay disable via fml.toml) | Reassess. The crash without patches was that fmlearlydisplay tripped on Wayland before MC's GLFW init could hint X11. With patches applied, MC.<init>'s GLFW init runs in the right order, and fmlearlydisplay's Wayland behavior may no longer be a fatal-error path. Verify post-§5.20; remove if the Wayland symptom is gone. |
+| AL-044 (Forge transformer-service strip) | Retired. With binpatch+AT'd MC, `FireBlock.fluid` (and the other fields Forge's transformer expects) is private; no precondition crash. |
+| AL-045 (fmlearlydisplay disable via fml.toml) | Reassess. The crash without patches was that fmlearlydisplay tripped on Wayland before MC's GLFW init could hint X11. With binpatch+AT'd MC, MC.<init>'s GLFW init runs in the right order, and fmlearlydisplay's Wayland behavior may no longer be a fatal-error path. Verify post-runtime-pipeline; remove if the Wayland symptom is gone. |
 
 The retired fixes' implementation code is kept around as opt-out
 opt-ins (the `allay_neoforge_strip_coremods`, `allay_forge_strip_transformers`,
 `allay_forge_disable_early_window` flags) so a maintainer can flip
-back to the workaround if §5.20 is regressing or unavailable, but
-defaults flip to "off" once §5.20 is verified end-to-end.
+back to the workaround if §5.20.3 is regressing or unavailable, but
+defaults flip to "off" once §5.20.3 is verified end-to-end.
 
 ---
 
