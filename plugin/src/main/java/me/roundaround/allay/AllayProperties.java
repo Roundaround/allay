@@ -54,6 +54,33 @@ public final class AllayProperties {
     public final Provider<String> modVersion;
     public final Provider<String> minecraftVersion;
     public final Provider<String> loaderVersion;
+    /**
+     * MC version SEGMENT used in the loader's launcher maven coord.
+     * Defaults to {@link #minecraftVersion}; overridable when the loader's
+     * published versioning convention pegs its coord to a different MC
+     * version than the consumer wants on the runtime classpath.
+     *
+     * <p>Canonical use: <strong>Forge</strong>. Forge publishes
+     * {@code net.minecraftforge:forge:{mc.major.minor}-{forge}} (e.g.,
+     * {@code 26.1-62.0.9}) where the MC segment is the MC <em>major.minor</em>
+     * (e.g., {@code 26.1}) even though the userdev was actually built
+     * against a specific patch (e.g., {@code 26.1.2}). Consumers who want
+     * MC 26.1.2 bytecode for binpatch checksum-matching (SPEC §5.20.3)
+     * must set {@code minecraft_version=26.1.2} for the Mojang JAR fetch
+     * + {@code loader_mc_segment=26.1} for the Forge coord resolution.
+     *
+     * <p>NeoForge: irrelevant. NeoForge's coord ({@code
+     * net.neoforged:neoforge:{full-loader-version}}) doesn't include an
+     * MC segment; this property has no effect. The default
+     * ({@code minecraft_version}) is fine and consistent with the
+     * single-MC-version case.
+     *
+     * <p>Fabric / Quilt: irrelevant for the same reason — their loader
+     * coords are MC-version-independent.
+     *
+     * <p>AL-046 Phase 3.5.
+     */
+    public final Provider<String> loaderMcSegment;
 
     public final Provider<String> loader;
     public final Provider<Boolean> allayDisabled;
@@ -161,6 +188,10 @@ public final class AllayProperties {
         this.modVersion = property("mod_version");
         this.minecraftVersion = property("minecraft_version");
         this.loaderVersion = property("loader_version");
+        // Defaults to minecraft_version; consumers override when the
+        // loader's coord pegs to a different MC segment (Forge's
+        // major.minor vs Mojang's patch).
+        this.loaderMcSegment = property("loader_mc_segment").orElse(this.minecraftVersion);
 
         this.loader = property("loader").orElse("fabric");
         this.allayDisabled = property("allay_disabled").map(Boolean::parseBoolean).orElse(false);

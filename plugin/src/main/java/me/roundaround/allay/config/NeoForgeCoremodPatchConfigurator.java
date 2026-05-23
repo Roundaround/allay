@@ -65,8 +65,10 @@ public final class NeoForgeCoremodPatchConfigurator implements Configurator {
         }
 
         String loaderVersion = properties.resolvedLoaderVersion().get();
-        String minecraftVersion = properties.minecraftVersion.get();
-        String coord = activeLoader.launcherCoordinate(loaderVersion, minecraftVersion);
+        // NeoForge's coord doesn't actually take a MC segment, so this
+        // is a no-op for the active loader; using loaderMcSegment here
+        // keeps the call shape consistent with the Forge counterpart.
+        String coord = activeLoader.launcherCoordinate(loaderVersion, properties.loaderMcSegment.get());
 
         // Detached configuration to resolve the neoforge-universal JAR
         // file without polluting any visible bucket — same shape

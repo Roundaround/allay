@@ -79,7 +79,7 @@ public final class ForgeTransformerStripConfigurator implements Configurator {
         // carry the full string, e.g.
         // `net.minecraftforge:forge-transformers:26.1-62.0.9` →
         // `forge-transformers-26.1-62.0.9.jar`.
-        String fullVersion = properties.minecraftVersion.get() + "-"
+        String fullVersion = properties.loaderMcSegment.get() + "-"
                 + properties.resolvedLoaderVersion().get();
         String coord = "net.minecraftforge:forge-transformers:" + fullVersion;
 

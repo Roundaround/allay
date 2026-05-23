@@ -336,7 +336,7 @@ public final class CompilationConfigurator implements Configurator {
         // (loader_version=latest → curated table lookup); see
         // AllayProperties#resolvedLoaderVersion javadoc for the contract.
         String coord = activeLoader.launcherCoordinate(
-                properties.resolvedLoaderVersion().get(), properties.minecraftVersion.get());
+                properties.resolvedLoaderVersion().get(), properties.loaderMcSegment.get());
         String classifier = activeLoader.launcherClassifier();
         if (classifier != null) {
             coord = coord + ":" + classifier;
@@ -371,7 +371,7 @@ public final class CompilationConfigurator implements Configurator {
             return;
         }
         String coord = activeLoader.launcherCoordinate(
-                properties.resolvedLoaderVersion().get(), properties.minecraftVersion.get());
+                properties.resolvedLoaderVersion().get(), properties.loaderMcSegment.get());
 
         // Detached configuration so the loader resolution doesn't pollute
         // any visible bucket. Resolved at Provider materialization time;
@@ -447,7 +447,7 @@ public final class CompilationConfigurator implements Configurator {
             return;
         }
         String coord = activeLoader.launcherCoordinate(
-                properties.resolvedLoaderVersion().get(), properties.minecraftVersion.get()) + ":userdev@jar";
+                properties.resolvedLoaderVersion().get(), properties.loaderMcSegment.get()) + ":userdev@jar";
 
         Configuration userdevResolver = project.getConfigurations()
                 .detachedConfiguration(dependencies.create(coord));

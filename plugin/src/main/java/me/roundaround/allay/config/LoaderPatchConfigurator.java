@@ -149,6 +149,11 @@ public final class LoaderPatchConfigurator implements Configurator {
         String loaderId = activeLoader.id();
         String loaderVersion = properties.resolvedLoaderVersion().get();
         String mcVersion = properties.minecraftVersion.get();
+        // Forge's userdev jar is published under the loader-coord MC
+        // segment (e.g. 26.1) which can differ from the Mojang jar
+        // version the consumer pins (e.g. 26.1.2 for binpatch
+        // checksums). Phase 3.5.
+        String loaderMcSegment = properties.loaderMcSegment.get();
 
         Path loaderCache = loaderCacheRoot(
                 project.getGradle().getGradleUserHomeDir().toPath(), loaderId, loaderVersion, mcVersion);
@@ -176,7 +181,7 @@ public final class LoaderPatchConfigurator implements Configurator {
         // CompilationConfigurator#addNeoForgeForgeUserdevLibraries uses
         // for reading the libs from the same JAR — non-transitive
         // detached configuration carrying `<launcher-coord>:userdev@jar`.
-        String userdevCoord = activeLoader.launcherCoordinate(loaderVersion, mcVersion) + ":userdev@jar";
+        String userdevCoord = activeLoader.launcherCoordinate(loaderVersion, loaderMcSegment) + ":userdev@jar";
         DependencyHandler deps = project.getDependencies();
         Configuration userdevResolver = project.getConfigurations()
                 .detachedConfiguration(deps.create(userdevCoord));
