@@ -9,13 +9,16 @@ import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.gamepatch.PatchClientJarForLaunchTask;
 import me.roundaround.allay.loaderpatch.ApplyBinpatchesTask;
 import me.roundaround.allay.loaderpatch.ApplyBytecodeAccessTransformersTask;
+import me.roundaround.allay.loaderpatch.ApplyForgeSidedAnnotationStrippersTask;
 import me.roundaround.allay.loaderpatch.ApplyLoaderAccessTransformersTask;
 import me.roundaround.allay.loaderpatch.ApplyLoaderPatchesTask;
 import me.roundaround.allay.loaderpatch.ExtractBinpatchesTask;
+import me.roundaround.allay.loaderpatch.ExtractForgeSidedAnnotationStrippersTask;
 import me.roundaround.allay.loaderpatch.ExtractLoaderAccessTransformersTask;
 import me.roundaround.allay.loaderpatch.ExtractLoaderPatchesTask;
 import me.roundaround.allay.properties.LoaderBinpatcherConfigValueSource;
 import me.roundaround.allay.properties.LoaderNormalizationZipCoordValueSource;
+import me.roundaround.allay.properties.LoaderSideAnnotationStrippersValueSource;
 import me.roundaround.allay.runs.LoaderProfile;
 import me.roundaround.allay.sources.GenGameSourcesTask;
 import org.gradle.api.Project;
@@ -27,6 +30,7 @@ import org.gradle.api.tasks.TaskProvider;
 
 import java.io.File;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -96,9 +100,19 @@ public final class LoaderPatchConfigurator implements Configurator {
     public static final String EXTRACT_BINPATCHES_TASK = "extractBinpatches";
     public static final String APPLY_BINPATCHES_TASK = "applyBinpatches";
     public static final String APPLY_BYTECODE_ATS_TASK = "applyBytecodeAccessTransformers";
+    public static final String EXTRACT_FORGE_SAS_TASK = "extractForgeSidedAnnotationStrippers";
+    public static final String APPLY_FORGE_SAS_TASK = "applyForgeSidedAnnotationStrippers";
 
     /** Configuration that resolves the binarypatcher CLI tool's fatjar. */
     private static final String BINARYPATCHER_CONFIGURATION = "binarypatcher";
+
+    // NFRT pins net.minecraftforge:mergetool:1.1.7:fatjar for the
+    // SAS pass, but its bundled ASM doesn't understand Java 25
+    // class-file version 69; mergetool hasn't been refreshed for the
+    // modern Java cadence (NeoForge has no `sass` field so they never
+    // run it). Allay's ApplyForgeSidedAnnotationStrippersTask uses
+    // its own ASM 9.8 transformation instead, so no mergetool
+    // configuration / coord is needed.
 
     /**
      * Per-loader installertools configuration name + coord. The same
@@ -166,6 +180,8 @@ public final class LoaderPatchConfigurator implements Configurator {
         File binpatchesFile = loaderCache.resolve("binpatches.lzma").toFile();
         File binpatchedMcJar = loaderCache.resolve("binpatched-mc.jar").toFile();
         File runtimeMcJar = loaderCache.resolve("runtime-mc.jar").toFile();
+        File sasDir = loaderCache.resolve("sas").toFile();
+        File sasStrippedMcJar = loaderCache.resolve("sas-stripped-mc.jar").toFile();
 
         // Per-loader-subproject JST configuration. Cross-project
         // Configuration access (registering JST on root and reading
@@ -385,9 +401,50 @@ public final class LoaderPatchConfigurator implements Configurator {
                 .named(HoistedTaskNames.forVersion("mergeMinecraftJars", mcVersion),
                         MergeMinecraftJarsTask.class);
 
+        // ── Phase 3.6: SAS (Forge-only, no-op for NeoForge) ─────────────
+        // Forge's userdev declares a `sass` array of .sas files; the
+        // mergetool --strip pass on the joined jar transforms class
+        // bytecode in ways that change checksums, and Forge's
+        // binpatches are generated against the SAS-transformed
+        // checksums. NeoForge has no `sass` field → empty entry list
+        // → extract task writes nothing → apply task fast-paths to
+        // jar-copy. No configurator-level loader gating needed.
+        Provider<List<String>> sasEntryPaths = project.getProviders().of(
+                LoaderSideAnnotationStrippersValueSource.class, spec ->
+                        spec.parameters(p -> p.getUserdevJar().fileProvider(userdevJarProvider)));
+
+        TaskProvider<ExtractForgeSidedAnnotationStrippersTask> extractSasTask = project.getTasks().register(
+                EXTRACT_FORGE_SAS_TASK, ExtractForgeSidedAnnotationStrippersTask.class, task -> {
+                    task.getUserdevJar().fileProvider(userdevJarProvider);
+                    task.getEntryPaths().set(sasEntryPaths);
+                    task.getOutputDirectory().fileValue(sasDir);
+                });
+
+        TaskProvider<ApplyForgeSidedAnnotationStrippersTask> applySasTask = project.getTasks().register(
+                APPLY_FORGE_SAS_TASK, ApplyForgeSidedAnnotationStrippersTask.class, task -> {
+                    task.getInputJar().set(mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));
+                    task.getSasDirectory().set(
+                            extractSasTask.flatMap(ExtractForgeSidedAnnotationStrippersTask::getOutputDirectory));
+                    // Forge's binpatches expect the joined jar to
+                    // have NO @OnlyIn annotations anywhere (NFRT's
+                    // Forge path uses mergetool with --inject false
+                    // for this). Allay's installertools merge stamps
+                    // @OnlyIn on every sided class, so for Forge we
+                    // strip them all back off. NeoForge's binpatches
+                    // expect the @OnlyIn-bearing baseline; leave the
+                    // default false there. Phase 3.6.
+                    task.getStripAllSideAnnotations()
+                            .set(activeLoader == LoaderProfile.FORGE);
+                    task.getOutputJar().fileValue(sasStrippedMcJar);
+                });
+
         TaskProvider<ApplyBinpatchesTask> applyBinpatchesTask = project.getTasks().register(
                 APPLY_BINPATCHES_TASK, ApplyBinpatchesTask.class, task -> {
-                    task.getCleanJar().set(mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));
+                    // Read the SAS-stripped jar (no-op pass-through
+                    // for NeoForge) rather than the raw merged jar.
+                    // Phase 3.6.
+                    task.getCleanJar().set(
+                            applySasTask.flatMap(ApplyForgeSidedAnnotationStrippersTask::getOutputJar));
                     task.getPatchesFile().set(
                             extractBinpatchesTask.flatMap(ExtractBinpatchesTask::getOutputFile));
                     task.getArgs().set(binpatcherConfigProvider.map(
@@ -509,6 +566,7 @@ public final class LoaderPatchConfigurator implements Configurator {
                             + "is read from the loader userdev's config.json at task time.");
         });
     }
+
 
     /**
      * Idempotent registration of the {@code jst} Configuration on the
