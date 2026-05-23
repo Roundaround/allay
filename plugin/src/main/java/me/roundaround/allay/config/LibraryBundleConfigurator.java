@@ -163,10 +163,32 @@ public final class LibraryBundleConfigurator implements Configurator {
         // targets fabric.mod.json on Fabric and META-INF/neoforge.mods.toml
         // / META-INF/mods.toml on NeoForge / Forge.
         String manifestPath = activeLoader.modManifestPath();
+        // Derive the set of BundleInfo FQNs to strip from each library's
+        // resolved identity — same Provider chain generateBundleInfo
+        // walks. Each library's stripped JAR loses its stub
+        // {libGroup}.{libId}.gen.BundleInfo so the consumer's exploded
+        // build/classes copy (carrying the consumer-specific values) is
+        // the only one on the runtime classpath. Without this, Forge's
+        // JPMS classpath sees two modules (the stripped library + the
+        // consumer's auto-module) both exporting {libGroup}.{libId}.gen
+        // and rejects the configuration with a ResolutionException.
+        // Loader-agnostic: safe on Fabric (flat classloader, would just
+        // skip the duplicate) and NeoForge alike, so always applied.
+        org.gradle.api.provider.Provider<java.util.Set<String>> bundleInfoFqns =
+                bundle.getIncoming().getArtifacts().getResolvedArtifacts()
+                        .map(LibraryBundleConfigurator::toBundledArtifacts)
+                        .map(artifacts -> {
+                            java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+                            for (LibraryIdentity identity : uniqueIdentities(artifacts)) {
+                                out.add(identity.bundleInfoClass());
+                            }
+                            return out;
+                        });
         TaskProvider<StripLibraryLoaderManifestsTask> stripTask = project.getTasks().register(
                 "stripLibraryLoaderManifests", StripLibraryLoaderManifestsTask.class, task -> {
                     task.getLibraryJars().from(bundle);
                     task.getManifestPath().set(manifestPath);
+                    task.getGeneratedClassFqns().set(bundleInfoFqns);
                     task.getOutputDirectory().set(project.getLayout().getBuildDirectory()
                             .dir("allay/stripped-libraries"));
                 });

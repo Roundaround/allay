@@ -4,6 +4,7 @@ import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.provider.Property;
+import org.gradle.api.provider.SetProperty;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.OutputDirectory;
@@ -16,6 +17,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarInputStream;
 import java.util.jar.JarOutputStream;
@@ -74,6 +77,29 @@ public abstract class StripLibraryLoaderManifestsTask extends DefaultTask {
     @Input
     public abstract Property<String> getManifestPath();
 
+    /**
+     * Fully-qualified class names of {@code BundleInfo} stubs that this
+     * task should also strip from each library JAR. The consumer's
+     * exploded {@code build/classes/.../{pkg}/BundleInfo.class} carries
+     * the consumer-specific values (group, modId, version, mc version);
+     * the library JAR ships a stub at the same FQN as a compile-time
+     * holder for library code that imports it. Both end up on the dev
+     * runtime classpath — fine on Fabric's flat classloader, but Forge's
+     * JPMS auto-module setup sees two modules exporting the same package
+     * and bails with a {@code ResolutionException}. Stripping the stubs
+     * here removes the duplicate; consumer code at runtime resolves to
+     * its own generated copy.
+     *
+     * <p>Values are dotted FQNs (e.g. {@code me.roundaround.trove.gen.BundleInfo});
+     * the task also strips any nested classes
+     * ({@code me.roundaround.trove.gen.BundleInfo$X.class}).
+     * Empty default — fed by
+     * {@link me.roundaround.allay.config.LibraryBundleConfigurator} from
+     * the resolved {@code libBundle} library identities at task wiring time.
+     */
+    @Input
+    public abstract SetProperty<String> getGeneratedClassFqns();
+
     @OutputDirectory
     public abstract DirectoryProperty getOutputDirectory();
 
@@ -90,7 +116,10 @@ public abstract class StripLibraryLoaderManifestsTask extends DefaultTask {
         }
 
         String manifestPath = getManifestPath().get();
-        int stripped = 0;
+        Set<String> classEntries = toClassEntrySet(getGeneratedClassFqns().getOrElse(Set.of()));
+        Set<String> classPrefixes = toClassPrefixSet(getGeneratedClassFqns().getOrElse(Set.of()));
+        int manifestStripped = 0;
+        int classStripped = 0;
         int copiedThrough = 0;
 
         for (File jar : getLibraryJars().getFiles()) {
@@ -98,30 +127,58 @@ public abstract class StripLibraryLoaderManifestsTask extends DefaultTask {
                 continue;
             }
             Path output = outputDir.resolve(jar.getName());
-            boolean removed = copyWithoutEntry(jar.toPath(), output, manifestPath);
-            if (removed) {
-                stripped++;
-            } else {
+            StripResult result = stripJar(jar.toPath(), output, manifestPath, classEntries, classPrefixes);
+            if (result.removedManifest) {
+                manifestStripped++;
+            }
+            classStripped += result.removedClassCount;
+            if (!result.removedManifest && result.removedClassCount == 0) {
                 copiedThrough++;
             }
         }
 
         getLogger().lifecycle(
-                "Allay: stripped {} libBundle JAR(s) of {}; {} JAR(s) copied through "
-                        + "(no matching entry)",
-                stripped, manifestPath, copiedThrough);
+                "Allay: stripped {} libBundle JAR(s) of {}; stripped {} generated stub class entries; "
+                        + "{} JAR(s) copied through (no matching entry)",
+                manifestStripped, manifestPath, classStripped, copiedThrough);
     }
 
     /**
-     * @return {@code true} when the input jar contained {@code entryToSkip}
-     *         and the output is genuinely a stripped version, {@code false}
-     *         when the entry wasn't found and the output is byte-equivalent
-     *         to the input. The bookkeeping is for the lifecycle log only —
-     *         either way the output is written.
+     * Convert dotted FQNs to JAR-entry names with {@code .class}.
+     * {@code me.roundaround.trove.gen.BundleInfo} →
+     * {@code me/roundaround/trove/gen/BundleInfo.class}.
      */
-    private static boolean copyWithoutEntry(Path input, Path output, String entryToSkip)
-            throws IOException {
-        boolean foundEntry = false;
+    private static Set<String> toClassEntrySet(Set<String> fqns) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String fqn : fqns) {
+            out.add(fqn.replace('.', '/') + ".class");
+        }
+        return out;
+    }
+
+    /**
+     * Convert dotted FQNs to nested-class entry prefixes — entries
+     * matching {@code {prefix}$*.class} are nested classes of the
+     * named outer class and get stripped alongside it.
+     */
+    private static Set<String> toClassPrefixSet(Set<String> fqns) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String fqn : fqns) {
+            out.add(fqn.replace('.', '/') + "$");
+        }
+        return out;
+    }
+
+    private record StripResult(boolean removedManifest, int removedClassCount) {}
+
+    private static StripResult stripJar(
+            Path input,
+            Path output,
+            String manifestEntryToSkip,
+            Set<String> classEntriesToSkip,
+            Set<String> classPrefixesToSkip) throws IOException {
+        boolean foundManifest = false;
+        int removedClasses = 0;
         try (JarInputStream in = new JarInputStream(Files.newInputStream(input))) {
             Manifest manifest = in.getManifest();
             try (JarOutputStream out = manifest == null
@@ -130,8 +187,12 @@ public abstract class StripLibraryLoaderManifestsTask extends DefaultTask {
                 JarEntry entry;
                 while ((entry = in.getNextJarEntry()) != null) {
                     String name = entry.getName();
-                    if (name.equals(entryToSkip)) {
-                        foundEntry = true;
+                    if (name.equals(manifestEntryToSkip)) {
+                        foundManifest = true;
+                        continue;
+                    }
+                    if (classEntriesToSkip.contains(name) || matchesNestedClass(name, classPrefixesToSkip)) {
+                        removedClasses++;
                         continue;
                     }
                     // META-INF/MANIFEST.MF was already written by the
@@ -155,6 +216,18 @@ public abstract class StripLibraryLoaderManifestsTask extends DefaultTask {
                 }
             }
         }
-        return foundEntry;
+        return new StripResult(foundManifest, removedClasses);
+    }
+
+    private static boolean matchesNestedClass(String entryName, Set<String> prefixes) {
+        if (!entryName.endsWith(".class")) {
+            return false;
+        }
+        for (String prefix : prefixes) {
+            if (entryName.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
     }
 }
