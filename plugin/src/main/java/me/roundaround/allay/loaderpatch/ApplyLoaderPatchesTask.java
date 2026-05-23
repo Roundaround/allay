@@ -8,94 +8,125 @@ import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputDirectory;
 import org.gradle.api.tasks.InputFile;
+import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
 
 /**
- * AL-046 step 2 (SPEC §5.20.1): apply the extracted source patches
- * against AL-011's decompiled MC sources JAR, writing a patched
- * source tree to disk.
+ * AL-046 (SPEC §5.20.1): apply a unified-diff patch set against a
+ * decompiled MC source tree, writing a patched .java tree to disk.
+ *
+ * <h2>Two registration sites</h2>
+ *
+ * The same task class powers two stages of the §5.20 pipeline (one
+ * registration each on every NeoForge / Forge loader subproject):
+ *
+ * <ol>
+ *   <li>{@code :applyNeoFormPatches} — applies NeoForm's
+ *       normalization patch set against the raw {@code genGameSources}
+ *       output (a JAR). Result is a directory tree of .java files
+ *       Allay's Vineflower output should have produced if NeoForm's
+ *       baseline-normalization step had run inline. Phase 1.6.</li>
+ *   <li>{@code :applyLoaderPatches} — applies the loader's own
+ *       userdev patch set against the NeoForm-normalized tree (a
+ *       directory). Result is the patched-MC source tree the
+ *       {@code :compileLoaderPatchedMc} step will recompile. Phase 1
+ *       primary.</li>
+ * </ol>
  *
  * <h2>Inputs</h2>
  *
+ * Exactly one of:
  * <ul>
- *   <li>{@link #getRawSourcesJar()} — the {@code client.jar} sources
- *       output by {@code genGameSources} (Vineflower decompile,
- *       shared {@code <gradleUserHome>/caches/allay/game/sources/{ver}/}).
- *       Treated as immutable.</li>
- *   <li>{@link #getPatchesDirectory()} — the
- *       {@code <loaderCache>/patches/} tree from
- *       {@link ExtractLoaderPatchesTask}. Each {@code *.java.patch}
- *       file inside maps to a {@code *.java} source under
- *       {@link #getRawSourcesJar()}.</li>
+ *   <li>{@link #getSourceJar()} — a JAR whose {@code .java} entries
+ *       form the source tree (the {@code genGameSources} output).</li>
+ *   <li>{@link #getSourceDirectory()} — a directory whose
+ *       {@code .java} files form the source tree (the output of a
+ *       prior patch-apply pass).</li>
+ * </ul>
+ *
+ * Plus:
+ * <ul>
+ *   <li>{@link #getPatchesDirectory()} — extracted patch tree from
+ *       {@link ExtractLoaderPatchesTask}. Each
+ *       {@code *.java.patch} file inside maps to a {@code *.java}
+ *       source under the source input.</li>
  * </ul>
  *
  * <h2>Output</h2>
  *
  * A flat source tree at {@link #getOutputDirectory()} containing
- * <em>every</em> .java entry from the raw sources JAR — patched ones
- * have hunks applied; unpatched ones are passed through verbatim.
- * Non-.java entries are dropped (the patched tree is fed into
- * {@code javac}, which doesn't need them). The recompile in
- * {@link CompileLoaderPatchedMcTask} consumes this tree directly.
+ * <em>every</em> .java file from the source input — patched ones have
+ * hunks applied; unpatched ones are passed through verbatim. Non-.java
+ * entries are dropped (the patched tree is fed into {@code javac},
+ * which doesn't need them).
  *
  * <h2>Error contract (SPEC §5.20.3)</h2>
  *
- * Clean apply or build fail — no "best-effort apply." Every parse
- * failure / hunk failure throws a {@link GradleException} that names:
- * <ol>
- *   <li>the loader id + loader version</li>
- *   <li>the MC version baseline</li>
- *   <li>the relative {@code patches/...} path the failure came from</li>
- *   <li>the parser- or applier-supplied detail (line number, hunk
- *       index, expected old-side content, etc.)</li>
- * </ol>
- * so the build log surfaces the actionable information without
- * spelunking.
+ * Clean apply or build fail — no "best-effort apply." Parse + hunk
+ * failures throw {@link GradleException} with
+ * {@link #getDiagnosticContext()} prepended to the message so the
+ * build log names the loader / patch-set / MC version actionably.
  */
 public abstract class ApplyLoaderPatchesTask extends DefaultTask {
 
     public ApplyLoaderPatchesTask() {
         setGroup("Allay");
         setDescription(
-                "Apply NeoForge or Forge source patches to AL-011's decompiled MC sources; "
-                        + "write the patched .java tree for the loader-patched MC recompile. "
-                        + "AL-046 (SPEC §5.20.1).");
+                "Apply a unified-diff patch set to a decompiled MC source tree "
+                        + "(JAR or directory input); write the patched .java tree. AL-046 (SPEC §5.20.1).");
     }
 
+    /**
+     * Source JAR — the {@code genGameSources} output for the NeoForm
+     * normalization pass, or unset when {@link #getSourceDirectory()}
+     * carries the input instead.
+     */
     @InputFile
     @PathSensitive(PathSensitivity.NONE)
-    public abstract RegularFileProperty getRawSourcesJar();
+    @Optional
+    public abstract RegularFileProperty getSourceJar();
+
+    /**
+     * Source directory — the output of a prior patch-apply pass for
+     * the chained loader patches step, or unset when
+     * {@link #getSourceJar()} carries the input instead.
+     */
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    @Optional
+    public abstract DirectoryProperty getSourceDirectory();
 
     @InputDirectory
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract DirectoryProperty getPatchesDirectory();
 
-    /** Used only for the error message — names the loader in build-log diagnostics. */
+    /**
+     * Free-form context string surfaced in error messages — e.g.
+     * {@code "NeoForge 26.1.2.41-beta, MC 26.1.2"} or
+     * {@code "NeoForm 26.1.2-1, MC 26.1.2"}. Lets a hunk-apply
+     * failure name both which patch set and which MC baseline the
+     * failure is against without spelunking the task graph.
+     */
     @Input
-    public abstract Property<String> getLoaderId();
-
-    /** Used only for the error message — names the loader version. */
-    @Input
-    public abstract Property<String> getLoaderVersion();
-
-    /** Used only for the error message — names the MC baseline. */
-    @Input
-    public abstract Property<String> getMinecraftVersion();
+    public abstract Property<String> getDiagnosticContext();
 
     @OutputDirectory
     public abstract DirectoryProperty getOutputDirectory();
@@ -104,94 +135,122 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
     public void applyAll() throws IOException {
         Path outDir = getOutputDirectory().get().getAsFile().toPath();
         Path patchesDir = getPatchesDirectory().get().getAsFile().toPath();
-        Path rawJar = getRawSourcesJar().get().getAsFile().toPath();
-        String loaderId = getLoaderId().get();
-        String loaderVer = getLoaderVersion().get();
-        String mcVer = getMinecraftVersion().get();
+        String ctx = getDiagnosticContext().get();
+
+        boolean haveJar = getSourceJar().isPresent();
+        boolean haveDir = getSourceDirectory().isPresent();
+        if (haveJar == haveDir) {
+            throw new GradleException(
+                    "AL-046 (" + ctx + "): exactly one of sourceJar / sourceDirectory must be set "
+                            + "(have sourceJar=" + haveJar + ", sourceDirectory=" + haveDir + ").");
+        }
 
         cleanDirectory(outDir);
 
-        int totalEntries = 0;
-        int copiedJavaEntries = 0;
+        Map<String, byte[]> sources = haveJar
+                ? readSourcesFromJar(getSourceJar().get().getAsFile().toPath())
+                : readSourcesFromDirectory(getSourceDirectory().get().getAsFile().toPath());
+
         int patchedEntries = 0;
         int patchFilesSeen = 0;
 
-        try (JarFile jar = new JarFile(rawJar.toFile())) {
-            var entries = jar.entries();
-            while (entries.hasMoreElements()) {
-                JarEntry entry = entries.nextElement();
-                totalEntries++;
-                String name = entry.getName();
-                if (entry.isDirectory() || !name.endsWith(".java")) {
-                    continue;
-                }
-                copiedJavaEntries++;
+        for (Map.Entry<String, byte[]> entry : sources.entrySet()) {
+            String name = entry.getKey();
+            byte[] raw = entry.getValue();
+            String sourceText = new String(raw, StandardCharsets.UTF_8);
+            List<String> sourceLines = splitPreservingTrailingEmpty(sourceText);
 
-                // Decompile output uses the same a/b path shape patches do
-                // (no `src/main/java/` prefix; the .java entry IS the path).
-                // The matching patch file lives at <patchesDir>/<rel>.patch.
-                String sourceText = new String(jar.getInputStream(entry).readAllBytes(), StandardCharsets.UTF_8);
-                List<String> sourceLines = splitPreservingTrailingEmpty(sourceText);
-
-                Path patchFile = patchesDir.resolve(name + ".patch");
-                if (Files.isRegularFile(patchFile)) {
-                    patchFilesSeen++;
-                    UnifiedDiffPatch patch = parseWithContext(patchFile, name, loaderId, loaderVer, mcVer);
-                    List<String> patched = applyWithContext(
-                            sourceLines, patch, patchFile, loaderId, loaderVer, mcVer);
-                    sourceLines = patched;
-                    patchedEntries++;
-                }
-
-                Path dest = outDir.resolve(name);
-                Files.createDirectories(dest.getParent());
-                Files.writeString(dest, joinLines(sourceLines), StandardCharsets.UTF_8);
+            Path patchFile = patchesDir.resolve(name + ".patch");
+            if (Files.isRegularFile(patchFile)) {
+                patchFilesSeen++;
+                UnifiedDiffPatch patch = parseWithContext(patchFile, name, ctx);
+                sourceLines = applyWithContext(sourceLines, patch, patchFile, ctx);
+                patchedEntries++;
             }
+
+            Path dest = outDir.resolve(name);
+            Files.createDirectories(dest.getParent());
+            Files.writeString(dest, joinLines(sourceLines), StandardCharsets.UTF_8);
         }
 
         // Sanity check: every patch file under patchesDir SHOULD have
         // been matched to a source entry above. A patch that doesn't
         // find a target indicates either a stale patch tree or that
-        // we resolved the wrong sources JAR — either way the build
-        // can't produce a coherent patched MC, so fail loud.
+        // we resolved the wrong sources — either way the build can't
+        // produce a coherent patched MC, so fail loud.
         long totalPatchFiles = countPatchFiles(patchesDir);
         if (patchFilesSeen != totalPatchFiles) {
             throw new GradleException(
-                    "AL-046 (" + loaderId + "@" + loaderVer + ", MC " + mcVer
-                            + "): saw " + patchFilesSeen + " patch matches but the patches directory "
-                            + "contains " + totalPatchFiles + " *.java.patch files. Orphan patches:\n"
-                            + describeOrphans(patchesDir, rawJar));
+                    "AL-046 (" + ctx + "): saw " + patchFilesSeen + " patch matches but the patches "
+                            + "directory contains " + totalPatchFiles + " *.java.patch files. Orphan "
+                            + "patches:\n" + describeOrphans(patchesDir, sources.keySet()));
         }
 
         getLogger().lifecycle(
-                "Allay: applied {} of {} loader patches against {} .java entries (loader={}@{}, MC={})",
-                patchedEntries, totalPatchFiles, copiedJavaEntries, loaderId, loaderVer, mcVer);
-
-        if (totalEntries == 0) {
-            throw new IOException("Raw sources JAR " + rawJar.getFileName() + " contained no entries.");
-        }
+                "Allay: applied {} of {} patches against {} .java sources ({})",
+                patchedEntries, totalPatchFiles, sources.size(), ctx);
     }
 
-    private static UnifiedDiffPatch parseWithContext(
-            Path patchFile, String targetRel, String loaderId, String loaderVer, String mcVer) throws IOException {
+    /**
+     * Read every {@code .java} entry from {@code jarPath} into a
+     * relative-path-keyed map. Preserves iteration order (LinkedHashMap)
+     * so the write order matches the input JAR's entry order — useful
+     * for caching + debug-diffing.
+     */
+    private static Map<String, byte[]> readSourcesFromJar(Path jarPath) throws IOException {
+        Map<String, byte[]> out = new LinkedHashMap<>();
+        try (JarFile jar = new JarFile(jarPath.toFile())) {
+            var entries = jar.entries();
+            while (entries.hasMoreElements()) {
+                JarEntry entry = entries.nextElement();
+                if (entry.isDirectory() || !entry.getName().endsWith(".java")) {
+                    continue;
+                }
+                try (InputStream in = jar.getInputStream(entry)) {
+                    out.put(entry.getName(), in.readAllBytes());
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Recursively read every {@code .java} file under {@code srcDir}. */
+    private static Map<String, byte[]> readSourcesFromDirectory(Path srcDir) throws IOException {
+        Map<String, byte[]> out = new LinkedHashMap<>();
+        try (Stream<Path> walk = Files.walk(srcDir)) {
+            walk.sorted()
+                    .filter(p -> Files.isRegularFile(p) && p.toString().endsWith(".java"))
+                    .forEach(p -> {
+                        String rel = srcDir.relativize(p).toString().replace('\\', '/');
+                        try {
+                            out.put(rel, Files.readAllBytes(p));
+                        } catch (IOException e) {
+                            throw new RuntimeException("Failed to read " + p, e);
+                        }
+                    });
+        }
+        return out;
+    }
+
+    private static UnifiedDiffPatch parseWithContext(Path patchFile, String targetRel, String ctx)
+            throws IOException {
         String body = Files.readString(patchFile, StandardCharsets.UTF_8);
         try {
             return UnifiedDiffParser.parse(targetRel, body);
         } catch (UnifiedDiffParser.PatchParseException e) {
             throw new GradleException(
-                    "AL-046 (" + loaderId + "@" + loaderVer + ", MC " + mcVer + "): failed to parse "
+                    "AL-046 (" + ctx + "): failed to parse "
                             + patchRelFromAbsolute(patchFile) + " — " + e.getMessage(), e);
         }
     }
 
     private static List<String> applyWithContext(
-            List<String> source, UnifiedDiffPatch patch, Path patchFile,
-            String loaderId, String loaderVer, String mcVer) {
+            List<String> source, UnifiedDiffPatch patch, Path patchFile, String ctx) {
         try {
             return UnifiedDiffApplier.apply(source, patch);
         } catch (UnifiedDiffApplier.PatchApplyException e) {
             throw new GradleException(
-                    "AL-046 (" + loaderId + "@" + loaderVer + ", MC " + mcVer + "): failed to apply "
+                    "AL-046 (" + ctx + "): failed to apply "
                             + patchRelFromAbsolute(patchFile) + " — " + e.getMessage(), e);
         }
     }
@@ -231,7 +290,7 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
         }
     }
 
-    private static String describeOrphans(Path patchesDir, Path rawJar) throws IOException {
+    private static String describeOrphans(Path patchesDir, java.util.Set<String> seenSources) throws IOException {
         List<String> rels = new ArrayList<>();
         try (Stream<Path> walk = Files.walk(patchesDir)) {
             walk.filter(p -> p.getFileName().toString().endsWith(".java.patch")).forEach(p -> {
@@ -239,29 +298,16 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
                 rels.add(rel);
             });
         }
-        // Build a set of source-relative .java entries we DO see in the
-        // raw sources JAR, so the orphan list is the cross-difference.
-        java.util.Set<String> seen = new java.util.HashSet<>();
-        try (JarFile jar = new JarFile(rawJar.toFile())) {
-            var entries = jar.entries();
-            while (entries.hasMoreElements()) {
-                JarEntry entry = entries.nextElement();
-                if (!entry.isDirectory() && entry.getName().endsWith(".java")) {
-                    seen.add(entry.getName());
-                }
-            }
-        }
         List<String> orphans = new ArrayList<>();
         for (String rel : rels) {
             String src = rel.substring(0, rel.length() - ".patch".length());
-            if (!seen.contains(src)) {
+            if (!seenSources.contains(src)) {
                 orphans.add("  " + rel);
             }
         }
         Collections.sort(orphans);
         // Cap the listing — a large drift can otherwise dump thousands
-        // of lines into the build log. The full diff is recoverable from
-        // the cache + jar listing if needed.
+        // of lines into the build log.
         if (orphans.size() > 20) {
             int extra = orphans.size() - 20;
             orphans = new ArrayList<>(orphans.subList(0, 20));
@@ -272,16 +318,13 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
 
     /**
      * Java's {@code String.split} drops trailing empties by default; the
-     * regex-arg overload with limit=-1 preserves them, but the original
-     * file might or might not end with {@code \n}. Standardize on
-     * "every newline produces a list element" so applying hunks at the
-     * very end of the file behaves consistently.
+     * regex-arg overload with limit=-1 preserves them. CRLF → LF
+     * normalization first so the hunk side and source side agree on
+     * line termination (Vineflower writes LF; some diff tooling writes
+     * CRLF). Patches in NeoForge / Forge userdev are LF, so symmetric
+     * CR-only handling isn't needed.
      */
     private static List<String> splitPreservingTrailingEmpty(String text) {
-        // Normalize CRLF → LF first so the hunk side and source side
-        // agree on line termination (Vineflower writes LF; some diff
-        // tooling writes CRLF). Patches in NeoForge/Forge userdev are
-        // LF, so we don't have to symmetrize CR-only.
         text = text.replace("\r\n", "\n");
         return new ArrayList<>(Arrays.asList(text.split("\n", -1)));
     }

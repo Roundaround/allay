@@ -4,11 +4,13 @@ import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.loaderpatch.ApplyLoaderPatchesTask;
 import me.roundaround.allay.loaderpatch.ExtractLoaderPatchesTask;
+import me.roundaround.allay.properties.LoaderNormalizationZipCoordValueSource;
 import me.roundaround.allay.runs.LoaderProfile;
 import me.roundaround.allay.sources.GenGameSourcesTask;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.TaskProvider;
 
 import java.io.File;
@@ -19,19 +21,44 @@ import java.util.Set;
  * Wires the SPEC §5.20 / AL-046 loader source-patch pipeline for
  * NeoForge and Forge subprojects.
  *
- * <h2>Phase 1 (this commit): extract + apply.</h2>
+ * <h2>Pipeline shape</h2>
  *
- * Registers two tasks per loader subproject:
+ * Per loader subproject:
+ *
+ * <pre>
+ * fetchGameJars ─┐
+ *                 ├─→ mergeMinecraftJars ─→ genGameSources ─┐
+ * (installertools)┘                                          │
+ *                                                            ▼
+ *               extractNeoFormPatches (from userdev's `mcp` zip)
+ *                                                            │
+ *                                                            ▼
+ *                                            applyNeoFormPatches
+ *                                                            │
+ *               extractLoaderPatches (from userdev jar)      │
+ *                                                            ▼
+ *                                            applyLoaderPatches
+ *                                                            │
+ *                                                            ▼
+ *                                      (Phase 2: compile + AT pass)
+ * </pre>
  *
  * <ol>
- *   <li>{@code :extractLoaderPatches} — pull the
- *       {@code patches/**}{@code /*.java.patch} tree out of the resolved
- *       userdev JAR into
- *       {@code <gradleUserHome>/caches/allay/loader/{loaderId}/{loaderVer}-mc{mcVer}/patches/}.</li>
- *   <li>{@code :applyLoaderPatches} — apply each patch against the
- *       AL-011 decompiled MC sources, writing a flat patched-source
- *       tree to {@code <loaderCache>/patched-src/}. Hunk failures fail
- *       the build per SPEC §5.20.3.</li>
+ *   <li>{@code :extractNeoFormPatches} / {@code :applyNeoFormPatches}
+ *       (Phase 1.6) — pulls the {@code mcp} coord (e.g.
+ *       {@code net.neoforged:neoform:26.1.2-1@zip} for NeoForge or
+ *       {@code de.oceanlabs.mcp:mcp_config:...@zip} for Forge) out of
+ *       the userdev {@code config.json}, resolves the zip, extracts
+ *       its {@code patches/**} tree, and applies them against the raw
+ *       {@code genGameSources} output. The result is a normalized
+ *       source tree matching the baseline the loader's own patches
+ *       were generated against (modifier rewrites like
+ *       {@code private boolean isDown} → {@code boolean isDown}).</li>
+ *   <li>{@code :extractLoaderPatches} / {@code :applyLoaderPatches}
+ *       (Phase 1) — extracts the {@code patches/**} tree from the
+ *       userdev JAR and applies them against the NeoForm-normalized
+ *       source tree. Output is the patched-MC source tree the
+ *       Phase 2 compile step will recompile.</li>
  * </ol>
  *
  * Phase 2 will add {@code :compileLoaderPatchedMc} +
@@ -45,19 +72,13 @@ import java.util.Set;
  * patched-MC artifact. The triple is encoded in the directory name so
  * a loader-version bump or MC-version bump doesn't quietly invalidate
  * a sibling that's still pinned.
- *
- * <h2>Why per-loader-subproject registration (not root-hoisted)</h2>
- *
- * Each loader subproject has a different {@code (loaderId, loaderVer)}
- * pair, so the outputs are unique by construction. Hoisting onto the
- * root the way {@link GameArtifactConfigurator} does {@code fetchGameJars}
- * is unnecessary here and would force a single-loader-per-build constraint
- * the rest of Allay's multi-loader architecture deliberately avoids.
  */
 public final class LoaderPatchConfigurator implements Configurator {
 
     public static final String EXTRACT_LOADER_PATCHES_TASK = "extractLoaderPatches";
     public static final String APPLY_LOADER_PATCHES_TASK = "applyLoaderPatches";
+    public static final String EXTRACT_NEOFORM_PATCHES_TASK = "extractNeoFormPatches";
+    public static final String APPLY_NEOFORM_PATCHES_TASK = "applyNeoFormPatches";
 
     private final AllayProperties properties;
     private final LoaderProfile activeLoader;
@@ -77,40 +98,38 @@ public final class LoaderPatchConfigurator implements Configurator {
         String loaderVersion = properties.resolvedLoaderVersion().get();
         String mcVersion = properties.minecraftVersion.get();
 
-        Path loaderCache = project.getGradle().getGradleUserHomeDir().toPath()
-                .resolve("caches/allay/loader")
-                .resolve(loaderId)
-                .resolve(loaderVersion + "-mc" + mcVersion);
-        File patchesDir = loaderCache.resolve("patches").toFile();
-        File patchedSrcDir = loaderCache.resolve("patched-src").toFile();
+        Path loaderCache = loaderCacheRoot(
+                project.getGradle().getGradleUserHomeDir().toPath(), loaderId, loaderVersion, mcVersion);
+        File loaderPatchesDir = loaderCache.resolve("patches").toFile();
+        File loaderPatchedSrcDir = loaderCache.resolve("patched-src").toFile();
+        File neoformPatchesDir = loaderCache.resolve("neoform-patches").toFile();
+        File neoformPatchedSrcDir = loaderCache.resolve("neoform-patched-src").toFile();
 
-        // Userdev artifact resolution mirrors the shape
+        // Userdev resolver. Same shape
         // CompilationConfigurator#addNeoForgeForgeUserdevLibraries uses
-        // for the same JAR — a non-transitive detached configuration
-        // carrying `<launcher-coord>:userdev@jar`. We resolve it again
-        // here rather than threading the file in from the compile-side
-        // configurator because that side's resolver lives inside a
-        // ValueSource and isn't directly exposed as a TaskProvider /
-        // FileProperty.
+        // for reading the libs from the same JAR — non-transitive
+        // detached configuration carrying `<launcher-coord>:userdev@jar`.
         String userdevCoord = activeLoader.launcherCoordinate(loaderVersion, mcVersion) + ":userdev@jar";
         DependencyHandler deps = project.getDependencies();
         Configuration userdevResolver = project.getConfigurations()
                 .detachedConfiguration(deps.create(userdevCoord));
         userdevResolver.setTransitive(false);
+        Provider<File> userdevJarProvider = project.provider(() -> {
+            Set<File> files = userdevResolver.getFiles();
+            if (files.isEmpty()) {
+                throw new IllegalStateException(
+                        "Allay AL-046: userdev resolution returned no files for "
+                                + userdevCoord + " — check loader_version + the loader's "
+                                + "official Maven repo registration in CompilationConfigurator.");
+            }
+            return files.iterator().next();
+        });
 
-        TaskProvider<ExtractLoaderPatchesTask> extractTask = project.getTasks().register(
+        // Phase 1: extract loader's own userdev patches.
+        TaskProvider<ExtractLoaderPatchesTask> extractLoaderTask = project.getTasks().register(
                 EXTRACT_LOADER_PATCHES_TASK, ExtractLoaderPatchesTask.class, task -> {
-                    task.getUserdevJar().fileProvider(project.provider(() -> {
-                        Set<File> files = userdevResolver.getFiles();
-                        if (files.isEmpty()) {
-                            throw new IllegalStateException(
-                                    "Allay AL-046: userdev resolution returned no files for "
-                                            + userdevCoord + " — check loader_version + the loader's "
-                                            + "official Maven repo registration in CompilationConfigurator.");
-                        }
-                        return files.iterator().next();
-                    }));
-                    task.getOutputDirectory().fileValue(patchesDir);
+                    task.getUserdevJar().fileProvider(userdevJarProvider);
+                    task.getOutputDirectory().fileValue(loaderPatchesDir);
                 });
 
         // genGameSources lives on the root project (hoisted by
@@ -121,15 +140,82 @@ public final class LoaderPatchConfigurator implements Configurator {
         TaskProvider<GenGameSourcesTask> genGameSources = project.getRootProject().getTasks()
                 .named("genGameSources", GenGameSourcesTask.class);
 
+        // Phase 1.6: read the `mcp` coord from userdev's config.json,
+        // resolve the zip, extract its patches/**, apply them.
+        // Result feeds into applyLoaderPatches below as the source dir
+        // (replacing the direct genGameSources jar wiring that Phase 1
+        // had before this configurator extension).
+        Provider<String> neoformCoordProvider = project.getProviders().of(
+                LoaderNormalizationZipCoordValueSource.class, spec ->
+                        spec.parameters(p -> p.getUserdevJar().fileProvider(userdevJarProvider)));
+
+        // Detached configuration that resolves the NeoForm zip lazily
+        // at task time. The dep is created from the coord string the
+        // userdev's config.json declares; if the userdev parsing fails
+        // (returns null) we throw a useful error at task time rather
+        // than at apply time, since at apply time the userdev jar may
+        // not exist yet (cold cache).
+        Configuration neoformResolver = project.getConfigurations()
+                .detachedConfiguration();
+        neoformResolver.setTransitive(false);
+        // Defer dep registration until the coord is known. Use a
+        // withDependencies block on the configuration so the dep gets
+        // added when Gradle materializes the configuration.
+        neoformResolver.getDependencies().addLater(project.provider(() -> {
+            String coord = neoformCoordProvider.getOrNull();
+            if (coord == null) {
+                throw new IllegalStateException(
+                        "Allay AL-046: could not read `mcp` coord from " + userdevCoord
+                                + "'s config.json — the loader's userdev shape may be unexpected. "
+                                + "Without the NeoForm/MCP normalization patches, loader patches "
+                                + "won't apply against Vineflower output.");
+            }
+            return deps.create(coord);
+        }));
+        Provider<File> neoformZipProvider = project.provider(() -> {
+            Set<File> files = neoformResolver.getFiles();
+            if (files.isEmpty()) {
+                throw new IllegalStateException(
+                        "Allay AL-046: NeoForm/MCP zip resolution returned no files for "
+                                + neoformCoordProvider.getOrElse("<unresolved>")
+                                + " — check the loader's official Maven repo registration.");
+            }
+            return files.iterator().next();
+        });
+
+        TaskProvider<ExtractLoaderPatchesTask> extractNeoFormTask = project.getTasks().register(
+                EXTRACT_NEOFORM_PATCHES_TASK, ExtractLoaderPatchesTask.class, task -> {
+                    // ExtractLoaderPatchesTask is general "pull
+                    // patches/**/*.java.patch out of a zip" — works for
+                    // both userdev JARs and NeoForm zips (same internal
+                    // tree shape, same `patches/` prefix).
+                    task.getUserdevJar().fileProvider(neoformZipProvider);
+                    task.getOutputDirectory().fileValue(neoformPatchesDir);
+                });
+
+        TaskProvider<ApplyLoaderPatchesTask> applyNeoFormTask = project.getTasks().register(
+                APPLY_NEOFORM_PATCHES_TASK, ApplyLoaderPatchesTask.class, task -> {
+                    task.getSourceJar().set(genGameSources.flatMap(GenGameSourcesTask::getSourcesJar));
+                    task.getPatchesDirectory().set(
+                            extractNeoFormTask.flatMap(ExtractLoaderPatchesTask::getOutputDirectory));
+                    task.getDiagnosticContext().set(neoformCoordProvider.map(c ->
+                            c + " (loader=" + loaderId + "@" + loaderVersion + ", MC " + mcVersion + ")"));
+                    task.getOutputDirectory().fileValue(neoformPatchedSrcDir);
+                });
+
         project.getTasks().register(
                 APPLY_LOADER_PATCHES_TASK, ApplyLoaderPatchesTask.class, task -> {
-                    task.getRawSourcesJar().set(genGameSources.flatMap(GenGameSourcesTask::getSourcesJar));
+                    // Read the NeoForm-normalized source tree (a
+                    // directory) rather than the raw genGameSources jar.
+                    // The intermediate normalization is what makes
+                    // loader patches' context lines (which assume
+                    // NeoForm-rewritten modifiers) actually match.
+                    task.getSourceDirectory().set(
+                            applyNeoFormTask.flatMap(ApplyLoaderPatchesTask::getOutputDirectory));
                     task.getPatchesDirectory().set(
-                            extractTask.flatMap(ExtractLoaderPatchesTask::getOutputDirectory));
-                    task.getLoaderId().set(loaderId);
-                    task.getLoaderVersion().set(loaderVersion);
-                    task.getMinecraftVersion().set(mcVersion);
-                    task.getOutputDirectory().fileValue(patchedSrcDir);
+                            extractLoaderTask.flatMap(ExtractLoaderPatchesTask::getOutputDirectory));
+                    task.getDiagnosticContext().set(loaderId + "@" + loaderVersion + ", MC " + mcVersion);
+                    task.getOutputDirectory().fileValue(loaderPatchedSrcDir);
                 });
     }
 
