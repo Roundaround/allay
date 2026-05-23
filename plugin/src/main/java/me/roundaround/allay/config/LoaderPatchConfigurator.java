@@ -1,17 +1,23 @@
 package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
+import me.roundaround.allay.game.FetchGameJarsTask;
 import me.roundaround.allay.game.GameCachePaths;
+import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
+import me.roundaround.allay.loaderpatch.ApplyBinpatchesTask;
 import me.roundaround.allay.loaderpatch.ApplyLoaderAccessTransformersTask;
 import me.roundaround.allay.loaderpatch.ApplyLoaderPatchesTask;
+import me.roundaround.allay.loaderpatch.ExtractBinpatchesTask;
 import me.roundaround.allay.loaderpatch.ExtractLoaderAccessTransformersTask;
 import me.roundaround.allay.loaderpatch.ExtractLoaderPatchesTask;
+import me.roundaround.allay.properties.LoaderBinpatcherConfigValueSource;
 import me.roundaround.allay.properties.LoaderNormalizationZipCoordValueSource;
 import me.roundaround.allay.runs.LoaderProfile;
 import me.roundaround.allay.sources.GenGameSourcesTask;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.artifacts.Dependency;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.TaskProvider;
@@ -84,6 +90,11 @@ public final class LoaderPatchConfigurator implements Configurator {
     public static final String APPLY_NEOFORM_PATCHES_TASK = "applyNeoFormPatches";
     public static final String EXTRACT_LOADER_ATS_TASK = "extractLoaderAccessTransformers";
     public static final String APPLY_LOADER_ATS_TASK = "applyLoaderAccessTransformers";
+    public static final String EXTRACT_BINPATCHES_TASK = "extractBinpatches";
+    public static final String APPLY_BINPATCHES_TASK = "applyBinpatches";
+
+    /** Configuration that resolves the binarypatcher CLI tool's fatjar. */
+    private static final String BINARYPATCHER_CONFIGURATION = "binarypatcher";
 
     /**
      * Root-project configuration that resolves the JST CLI bundle. Idempotent
@@ -127,6 +138,8 @@ public final class LoaderPatchConfigurator implements Configurator {
         File neoformPatchedSrcDir = loaderCache.resolve("neoform-patched-src").toFile();
         File loaderAtsDir = loaderCache.resolve("ats").toFile();
         File atPatchedSrcDir = loaderCache.resolve("at-patched-src").toFile();
+        File binpatchesFile = loaderCache.resolve("binpatches.lzma").toFile();
+        File binpatchedMcJar = loaderCache.resolve("binpatched-mc.jar").toFile();
 
         // Per-loader-subproject JST configuration. Cross-project
         // Configuration access (registering JST on root and reading
@@ -295,6 +308,92 @@ public final class LoaderPatchConfigurator implements Configurator {
                     task.getOutputDirectory().fileValue(loaderPatchedSrcDir);
                     task.getContinueOnError().set(continueOnError);
                 });
+
+        // ── Phase 2a/2b: runtime / launch pipeline ───────────────────────
+        // Read the binpatcher coord + args + binpatches path out of
+        // userdev's config.json, resolve the binpatcher tool lazily
+        // (mirror of how the NeoForm zip is resolved), extract +
+        // apply the binary patches against the unpatched merged MC
+        // jar. Output is the runtime-ready binpatched MC jar. The
+        // Phase 2c bytecode-AT step + Phase 2d runtimeOnly wiring
+        // sit downstream of this.
+        Provider<LoaderBinpatcherConfigValueSource.Result> binpatcherConfigProvider =
+                project.getProviders().of(
+                        LoaderBinpatcherConfigValueSource.class, spec ->
+                                spec.parameters(p -> p.getUserdevJar().fileProvider(userdevJarProvider)));
+
+        ensureBinarypatcherConfiguration(project);
+        Configuration binarypatcherConfig = project.getConfigurations()
+                .getByName(BINARYPATCHER_CONFIGURATION);
+        // Dep is registered lazily: the binarypatcher coord is what
+        // userdev's config.json declares, which we don't know until
+        // task time on cold cache. addLater defers dep creation until
+        // the configuration is materialized. Mirror of the NeoForm
+        // resolver pattern earlier in this file.
+        binarypatcherConfig.getDependencies().addLater(project.provider(() -> {
+            LoaderBinpatcherConfigValueSource.Result cfg = binpatcherConfigProvider.getOrNull();
+            if (cfg == null) {
+                throw new IllegalStateException(
+                        "Allay AL-046: could not read `binpatcher.version` coord from " + userdevCoord
+                                + "'s config.json — without it the binpatch pipeline can't resolve "
+                                + "the tool to run.");
+            }
+            return deps.create(cfg.binpatcherCoord());
+        }));
+
+        TaskProvider<ExtractBinpatchesTask> extractBinpatchesTask = project.getTasks().register(
+                EXTRACT_BINPATCHES_TASK, ExtractBinpatchesTask.class, task -> {
+                    task.getUserdevJar().fileProvider(userdevJarProvider);
+                    task.getEntryPath().set(binpatcherConfigProvider.map(
+                            LoaderBinpatcherConfigValueSource.Result::binpatchesPath));
+                    task.getOutputFile().fileValue(binpatchesFile);
+                });
+
+        // Merged client+server jar from MergeMinecraftJarsTask
+        // (root-hoisted by GameArtifactConfigurator). Read via
+        // named() lookup on root for the same pattern genGameSources
+        // uses; same CC-safety reasoning.
+        TaskProvider<MergeMinecraftJarsTask> mergeJars = project.getRootProject().getTasks()
+                .named("mergeMinecraftJars", MergeMinecraftJarsTask.class);
+
+        project.getTasks().register(
+                APPLY_BINPATCHES_TASK, ApplyBinpatchesTask.class, task -> {
+                    task.getCleanJar().set(mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));
+                    task.getPatchesFile().set(
+                            extractBinpatchesTask.flatMap(ExtractBinpatchesTask::getOutputFile));
+                    task.getArgs().set(binpatcherConfigProvider.map(
+                            LoaderBinpatcherConfigValueSource.Result::args));
+                    task.getBinarypatcherClasspath().from(binarypatcherConfig);
+                    task.getOutputJar().fileValue(binpatchedMcJar);
+                });
+    }
+
+    /**
+     * Idempotent registration of the {@code binarypatcher} Configuration
+     * on the loader subproject. The coord that resolves through this
+     * config comes from userdev's {@code binpatcher.version} field; it's
+     * registered lazily via {@code addLater} so the userdev jar can be
+     * cold-cache at apply time without breaking config-cache storage.
+     *
+     * <p>{@code transitive=false} because the {@code :fatjar} classifier
+     * bundles every transitive dep the binarypatcher tool needs (LZMA,
+     * XDelta, srgutils, jopt-simple). Same posture as the
+     * {@code installertools} configuration in
+     * {@link GameArtifactConfigurator}.
+     */
+    private static void ensureBinarypatcherConfiguration(Project loaderProject) {
+        if (loaderProject.getConfigurations().findByName(BINARYPATCHER_CONFIGURATION) != null) {
+            return;
+        }
+        loaderProject.getConfigurations().create(BINARYPATCHER_CONFIGURATION, cfg -> {
+            cfg.setCanBeConsumed(false);
+            cfg.setCanBeResolved(true);
+            cfg.setTransitive(false);
+            cfg.setDescription(
+                    "Binarypatcher CLI classpath for `applyBinpatches` (AL-046 Phase 2b). "
+                            + "The coord (typically net.neoforged.installertools:binarypatcher:V:fatjar) "
+                            + "is read from the loader userdev's config.json at task time.");
+        });
     }
 
     /**
