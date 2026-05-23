@@ -3,7 +3,10 @@
 **Allay** is a Gradle plugin for Minecraft mod development. It provides project
 bootstrapping, annotation-driven mod metadata, build-time constants, library
 bundling, Maven and mod-hosting-platform publishing, and dev-loop ergonomics out
-of one cohesive package, with no upstream mod-toolchain plugin underneath.
+of one cohesive package. Allay does not apply any other mod-toolchain plugin
+beneath itself (no Loom, no ForgeGradle, no ModDevGradle, no Architectury-style
+composition); instead, Allay re-implements every piece of dev-time toolchain
+those plugins collectively provide, end to end.
 
 This document is the design contract for Allay: every responsibility, behavior,
 configuration-surface element, and custom task the plugin provides. It is written so
@@ -44,11 +47,22 @@ Two architectural rules are core to Allay's design and are referenced throughout
 rest of this spec:
 
 1. **No upstream mod-toolchain plugin.** Allay applies no Gradle plugins beyond stock
-   Gradle (`java-library`, `maven-publish`) and the shading plugin. Game-artifact
-   resolution, asset provisioning, native-library extraction, and run-configuration
-   generation are handled directly by Allay (see §5.15 and §5.16). This eliminates the
-   coupling to Fabric Loom (or any equivalent) and gives Allay direct ownership of its
-   caching, parallelism, and incremental-build behavior.
+   Gradle (`java-library`, `maven-publish`) and the shading plugin. **This is a rule
+   about plugin dependencies, not about the functionality those plugins provide.**
+   Game-artifact resolution, asset provisioning, native-library extraction,
+   run-configuration generation, **loader source-patch application, runtime
+   classpath layering, dev-mode access-transformer pipeline, and every other piece
+   of the dev-time toolchain a mod project requires** are all implemented inside
+   Allay itself (see §5.15, §5.16, and §5.20). The goal is no Architectury-style
+   composition of Loom + ForgeGradle + ModDevGradle plugins under Allay's coordination
+   — but Allay must replicate whatever they each do to make a dev run launch.
+   Concretely: stripping a coremod or environmentally side-stepping a loader's own
+   patches is NOT "avoiding the upstream toolchain"; it's avoiding the work the
+   toolchain was doing. The correct response when a dev-launch path requires
+   Loom-style or ForgeGradle-style or ModDevGradle-style functionality is to land
+   the equivalent task in Allay, not to bypass the requirement. This rule
+   eliminates the coupling to those plugins while keeping Allay accountable for
+   every piece of dev-time infrastructure they collectively provide.
 2. **All work happens in tasks; configuration time only registers them.** Every
    operation that produces files, opens JARs, downloads artifacts, or otherwise reads
    inputs is implemented as a Gradle task with explicit `@Input`/`@InputFiles`/
@@ -63,8 +77,13 @@ rest of this spec:
 
 - **Self-contained toolchain.** Allay owns the full mod-development pipeline directly:
   game-artifact resolution from Mojang's manifests, asset and native-library
-  provisioning, run-configuration generation, and per-build caching. No upstream
-  mod-toolchain plugin is applied or required.
+  provisioning, run-configuration generation, loader source-patch application
+  (NeoForge / Forge ship patches that turn vanilla MC into a runnable
+  mod-loading host; Allay applies them in-house instead of delegating to
+  ModDevGradle / ForgeGradle), runtime classpath layering for each loader's
+  module / classloader contract, dev-mode access-transformer handling, and
+  per-build caching. No upstream mod-toolchain plugin is applied or required —
+  but every dev-time capability those plugins offer is reproduced inside Allay.
 - **Project bootstrapping.** Pre-configure all the standard plugins, repositories,
   and dependencies that a Minecraft mod project needs, so an empty `build.gradle.kts`
   plus a small set of `gradle.properties` is enough to produce a working dev environment.
@@ -2102,19 +2121,23 @@ manifest.
 
 ### 5.19. Compile-time game JAR patching
 
-The runtime loader applies access wideners + interface injections at
-class load (Fabric Loader's `accessWidener` transformer, NeoForge /
-Forge's AccessTransformer), but until those transforms exist on the
-bytecode the Java compiler reads, consumer code can't reference any
-widened field/method or injected interface method without an explicit
-cast or reflection. AL-015's `patchGameJarForInjection` closes that
-gap by producing a compile-time view of the Mojang client JAR with
-the consumer's directives baked into class signatures.
+Consumer code references widened fields / injected interface methods
+without explicit casts only if the Java compiler sees the modified
+contracts; until those edits exist in the bytecode the compiler reads,
+every consumer call site needs a manual cast or reflection. AL-015's
+`patchGameJarForInjection` closes that gap by producing a compile-time
+view of the Mojang client JAR with the consumer's directives baked
+into class signatures.
 
 This mimics Fabric Loom's compile/runtime classpath split: the
 patched JAR goes on `compileOnly` (Java compiler sees the modified
-contracts); the raw Mojang JAR goes on `runtimeOnly` (loader applies
-its own class-load-time transforms).
+contracts). The runtime JAR on `runtimeOnly` is loader-dependent —
+Fabric runs against the raw Mojang JAR plus runtime access-widener
+transforms its loader applies at class load; NeoForge and Forge run
+against a JAR that's been source-patched by their respective build
+tools (NeoGradle / ForgeGradle / ModDevGradle) at build time. Allay
+re-implements the NeoForge / Forge source-patch step in-house — see
+§5.20.
 
 #### 5.19.1. `patchGameJarForInjection` task
 
@@ -2213,6 +2236,115 @@ applies library tweakers via the merged `.classtweaker` /
 `accesstransformer.cfg` that SPEC §5.17.5 emits. A follow-up may add
 library-tweaker merge to the bytecode patch plan if a consumer needs
 compile-time visibility into library-declared widening.
+
+### 5.20. Loader source-patch application (NeoForge / Forge)
+
+NeoForge and Forge dev runs require a *patched* Minecraft JAR — the
+vanilla Mojang JAR isn't enough. The patches that turn raw Mojang
+26.1+ bytecode into a NeoForge / Forge-compatible runtime ship inside
+each loader's userdev artifact as a set of `*.java.patch` diffs (plus
+binpatches in older Forge formats); ModDevGradle and ForgeGradle each
+apply those patches as a normal step of their dev-launch pipeline.
+Allay does the equivalent in-house under this section. Without this
+step, the loader's source patches that insert
+`ClientModLoader.begin()` / `gatherAndInitializeMods()` calls into
+`Minecraft.<init>` and `Main.main` are never applied, the loader's
+mod-loading lifecycle never fires, and `@Mod`-annotated classes load
+their bytecode but never run their constructors — the symptom is "the
+game launches, no mods do anything." Equivalent patches narrow field
+access on classes that the loader's bytecode transformers expect to
+see in a specific shape (e.g., `Structure.settings` private for
+NeoForge's `ReplaceFieldWithGetterAccess`, `FireBlock.fluid` private
+for Forge's `FieldToMethodTransformer`); skipping the patches makes
+those transformers crash with `IllegalStateException: Field … is not
+private and an instance field` at `Bootstrap.bootStrap`. All of these
+are downstream of the same root: NeoForge / Forge dev runs need the
+loader's source patches applied to MC at build time.
+
+This is in scope per the §1.1 architectural commitments. Allay re-
+implements the patch-application pipeline directly; it does not pull
+in NeoGradle / ForgeGradle / ModDevGradle to do it.
+
+#### 5.20.1. Pipeline shape
+
+The loader source-patch step is a per-loader-subproject build-time
+chain. For NeoForge and Forge subprojects (Fabric does not need any
+of this — Fabric runs against vanilla MC bytecode):
+
+1. **Extract patches from userdev.** NeoForge ships
+   `patches/**/*.java.patch` inside `neoforge-{ver}-userdev.jar`
+   alongside `patches.lzma` (the LZMA-compressed binary form of the
+   same patches, used by ModDevGradle's faster path). Forge ships
+   `patches/**/*.java.patch` inside `forge-{ver}-userdev.jar`
+   alongside `joined.lzma` (its analogous binpatch archive). Allay
+   reads the userdev JAR Allay already resolves for the loader's
+   compile-time library list (see §5.3.2) and pulls the patch set
+   from the same artifact.
+2. **Decompile MC sources.** §5.18's `genGameSources` already
+   produces decompiled Mojang sources for IDE attach. The same
+   decompile output (or a parallel one configured for compile-
+   correctness) becomes the input to the patch step.
+3. **Apply source patches.** Walk each patch in declaration order;
+   apply via standard unified-diff semantics against the decompiled
+   sources. Loaders publish their patches against a stable Mojang
+   version baseline, so a clean diff apply is expected; a failing
+   hunk is a build error with the loader-version + MC-version
+   actionably named.
+4. **Recompile patched sources.** A loader-scoped `javac` invocation
+   over the patched source tree produces a patched-MC class output.
+5. **Wire onto `runtimeOnly`.** The patched-MC classes replace the
+   raw Mojang client JAR on NeoForge / Forge `runtimeOnly`. The
+   `runClient` / `runServer` JavaExec classpath therefore sees the
+   patched bytecode where the loader expects it. The compile-time
+   side (§5.19) is unchanged — `compileOnly` still gets the AL-015
+   `patchGameJarForInjection` output.
+
+#### 5.20.2. Caching contract
+
+The full chain is incremental: a userdev-version bump invalidates
+patch-extract; a decompile-output change invalidates patch-apply; a
+patch-apply re-run invalidates recompile. Each task declares its
+inputs / outputs with the same fidelity as §5.15 / §5.18 / §5.19.
+The patch step is the most expensive new piece (full MC recompile),
+so caching is required-to-be-correct, not a polish item.
+
+#### 5.20.3. Versioning + drift
+
+Patches are pinned to a specific loader version (`loader_version` in
+`gradle.properties`). A loader-version bump changes the patch set;
+Allay's cache invalidates and reapplies. Drift between the consumer's
+MC version and the loader's expected MC baseline is detectable: an
+unclean patch apply names the file, the patch, and the MC version
+in the build error. There's no "best-effort apply" — the contract is
+clean apply or build fail.
+
+#### 5.20.4. Relationship to the AL-040 series of fixes
+
+A first round of work on Linux dev launches (AL-040 through AL-045)
+predates this section. Each fix landed a contained workaround
+(strip a coremod service registration, strip a transformer service
+registration, disable fmlearlydisplay, swap a renamed JAR, merge
+classes+resources) in response to the surface symptom that came up.
+Each one unblocked the next layer of the same underlying gap —
+running NeoForge / Forge against an unpatched MC JAR — until the
+final symptom (`@Mod` classes register but never construct) made
+that root cause unambiguous. Once §5.20 lands, several of those
+workarounds become unnecessary:
+
+| Fix | Status post-§5.20 |
+|---|---|
+| AL-040 (`client-extra` rename for Forge) | Retained. Forge's launch handler still wants the `client-extra` prefix on the classpath; the rename is separate from patch application. |
+| AL-041 (NeoForge coremod-service strip) | Retired. With patched MC, `Structure.settings` is private as the coremod expects; no precondition crash. |
+| AL-042 (TOML `mandatory` + `type` dual emit) | Retained. Forge's TOML parser requires `mandatory` regardless of patches; the field shape is a manifest-format compatibility issue, not a patch one. |
+| AL-043 (consumer classes+resources merge) | Retained. Forge's JPMS module-name uniqueness check applies to the consumer's source-set output, independent of MC patches. |
+| AL-044 (Forge transformer-service strip) | Retired. With patched MC, `FireBlock.fluid` (and the other fields Forge's transformer expects) is private; no precondition crash. |
+| AL-045 (fmlearlydisplay disable via fml.toml) | Reassess. The crash without patches was that fmlearlydisplay tripped on Wayland before MC's GLFW init could hint X11. With patches applied, MC.<init>'s GLFW init runs in the right order, and fmlearlydisplay's Wayland behavior may no longer be a fatal-error path. Verify post-§5.20; remove if the Wayland symptom is gone. |
+
+The retired fixes' implementation code is kept around as opt-out
+opt-ins (the `allay_neoforge_strip_coremods`, `allay_forge_strip_transformers`,
+`allay_forge_disable_early_window` flags) so a maintainer can flip
+back to the workaround if §5.20 is regressing or unavailable, but
+defaults flip to "off" once §5.20 is verified end-to-end.
 
 ---
 
