@@ -201,9 +201,16 @@ public final class AllayProperties {
         this.modMenuVersion = property("mod_menu_version");
         this.modMenuCompileOnly = property("mod_menu_compile_only").map(Boolean::parseBoolean).orElse(false);
         this.initLoaderTesting = property("init_loader_testing").map(Boolean::parseBoolean).orElse(false);
-        this.neoforgeStripCoremods = property("allay_neoforge_strip_coremods").map(Boolean::parseBoolean).orElse(true);
-        this.forgeStripTransformers = property("allay_forge_strip_transformers").map(Boolean::parseBoolean).orElse(true);
-        this.forgeDisableEarlyWindow = property("allay_forge_disable_early_window").map(Boolean::parseBoolean).orElse(true);
+        // AL-046 Phase 4: flip these three defaults from true → false.
+        // The runtime binary-patch + bytecode-AT pipeline (SPEC §5.20.3)
+        // makes the underlying crashes these workarounds masked no
+        // longer happen — binpatched MC has the field access the
+        // coremods/transformers expect, and runs the correct GLFW init
+        // order. Flags stay so a maintainer hitting a §5.20-pipeline
+        // regression can flip back manually for diagnostic comparison.
+        this.neoforgeStripCoremods = property("allay_neoforge_strip_coremods").map(Boolean::parseBoolean).orElse(false);
+        this.forgeStripTransformers = property("allay_forge_strip_transformers").map(Boolean::parseBoolean).orElse(false);
+        this.forgeDisableEarlyWindow = property("allay_forge_disable_early_window").map(Boolean::parseBoolean).orElse(false);
         this.qslVersion = property("qsl_version");
         this.jetbrainsAnnotations = property("jetbrains_annotations");
         this.allayPluginMavenLocal = property("allay_plugin_maven_local").map(Boolean::parseBoolean).orElse(true);

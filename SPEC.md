@@ -2489,17 +2489,18 @@ pipeline lands, several of those workarounds become unnecessary:
 | Fix | Status post-§5.20.3 |
 |---|---|
 | AL-040 (`client-extra` rename for Forge) | Retained. Forge's launch handler still wants the `client-extra` prefix on the classpath; the rename is separate from patch application. |
-| AL-041 (NeoForge coremod-service strip) | Retired. With binpatch+AT'd MC, `Structure.settings` is private as the coremod expects; no precondition crash. |
+| AL-041 (NeoForge coremod-service strip) | **Retired (default off, opt-in).** Verified 2026-05-23 — with the §5.20.3 binpatched+AT'd MC, `Structure.settings` is private as the coremod expects; `:neoforge:runClient` boots through Bootstrap and reaches mod construction with `allay_neoforge_strip_coremods=false`. |
 | AL-042 (TOML `mandatory` + `type` dual emit) | Retained. Forge's TOML parser requires `mandatory` regardless of patches; the field shape is a manifest-format compatibility issue, not a patch one. |
 | AL-043 (consumer classes+resources merge) | Retained. Forge's JPMS module-name uniqueness check applies to the consumer's source-set output, independent of MC patches. |
-| AL-044 (Forge transformer-service strip) | Retired. With binpatch+AT'd MC, `FireBlock.fluid` (and the other fields Forge's transformer expects) is private; no precondition crash. |
-| AL-045 (fmlearlydisplay disable via fml.toml) | Reassess. The crash without patches was that fmlearlydisplay tripped on Wayland before MC's GLFW init could hint X11. With binpatch+AT'd MC, MC.<init>'s GLFW init runs in the right order, and fmlearlydisplay's Wayland behavior may no longer be a fatal-error path. Verify post-runtime-pipeline; remove if the Wayland symptom is gone. |
+| AL-044 (Forge transformer-service strip) | **Retired (default off, opt-in).** Verified 2026-05-23 — with the §5.20.3 binpatched+AT'd MC produced via Forge's mergetool `--inject false` + binpatcher chain, `FireBlock.fluid` (and the other fields Forge's transformer expects) is private; `:forge:runClient` boots through Bootstrap with `allay_forge_strip_transformers=false`. |
+| AL-045 (fmlearlydisplay disable via fml.toml) | **Retired (default off, opt-in).** Verified 2026-05-23 — with the §5.20.3 pipeline producing the correctly-binpatched MC, MC's own GLFW init runs in the order fmlearlydisplay expects and the Wayland-vs-X11 selection no longer trips. `:forge:runClient` reaches mod construction on Linux Wayland with `allay_forge_disable_early_window=false`. |
 
 The retired fixes' implementation code is kept around as opt-out
 opt-ins (the `allay_neoforge_strip_coremods`, `allay_forge_strip_transformers`,
-`allay_forge_disable_early_window` flags) so a maintainer can flip
-back to the workaround if §5.20.3 is regressing or unavailable, but
-defaults flip to "off" once §5.20.3 is verified end-to-end.
+`allay_forge_disable_early_window` flags) — defaults flipped to "off"
+2026-05-23 once §5.20.3 was verified end-to-end. A maintainer hitting
+a §5.20-pipeline regression can flip back to the workaround manually
+for diagnostic comparison; the code paths stay alive but inert.
 
 ---
 
