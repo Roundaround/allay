@@ -131,11 +131,26 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
     @OutputDirectory
     public abstract DirectoryProperty getOutputDirectory();
 
+    /**
+     * Diagnostic-only knob. When {@code true}, hunk apply failures
+     * are logged as warnings and the failing patch is SKIPPED (the
+     * unpatched source falls through to the output). Useful for
+     * surveying how many patches in a set apply against the current
+     * pipeline without aborting on the first failure. Default
+     * {@code false} — per SPEC §5.20.3, clean apply or build fail
+     * is the production contract. Set via project property
+     * {@code -Pallay.loaderpatch.continueOnError=true}.
+     */
+    @Input
+    @Optional
+    public abstract Property<Boolean> getContinueOnError();
+
     @TaskAction
     public void applyAll() throws IOException {
         Path outDir = getOutputDirectory().get().getAsFile().toPath();
         Path patchesDir = getPatchesDirectory().get().getAsFile().toPath();
         String ctx = getDiagnosticContext().get();
+        boolean continueOnError = getContinueOnError().getOrElse(false);
 
         boolean haveJar = getSourceJar().isPresent();
         boolean haveDir = getSourceDirectory().isPresent();
@@ -153,6 +168,7 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
 
         int patchedEntries = 0;
         int patchFilesSeen = 0;
+        int skippedEntries = 0;
 
         for (Map.Entry<String, byte[]> entry : sources.entrySet()) {
             String name = entry.getKey();
@@ -164,8 +180,18 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
             if (Files.isRegularFile(patchFile)) {
                 patchFilesSeen++;
                 UnifiedDiffPatch patch = parseWithContext(patchFile, name, ctx);
-                sourceLines = applyWithContext(sourceLines, patch, patchFile, ctx);
-                patchedEntries++;
+                try {
+                    sourceLines = applyWithContext(sourceLines, patch, patchFile, ctx);
+                    patchedEntries++;
+                } catch (RuntimeException e) {
+                    if (!continueOnError) {
+                        throw e;
+                    }
+                    getLogger().warn(
+                            "Allay AL-046 ({}): SKIPPING patch (continueOnError=true): {}",
+                            ctx, e.getMessage().split("\n", 2)[0]);
+                    skippedEntries++;
+                }
             }
 
             Path dest = outDir.resolve(name);
@@ -187,8 +213,8 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
         }
 
         getLogger().lifecycle(
-                "Allay: applied {} of {} patches against {} .java sources ({})",
-                patchedEntries, totalPatchFiles, sources.size(), ctx);
+                "Allay: applied {} of {} patches against {} .java sources ({} skipped due to continue-on-error) ({})",
+                patchedEntries, totalPatchFiles, sources.size(), skippedEntries, ctx);
     }
 
     /**

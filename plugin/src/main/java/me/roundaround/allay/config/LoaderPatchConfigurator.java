@@ -193,6 +193,19 @@ public final class LoaderPatchConfigurator implements Configurator {
                     task.getOutputDirectory().fileValue(neoformPatchesDir);
                 });
 
+        // Diagnostic knob: when -Pallay.loaderpatch.continueOnError=true
+        // is on the CLI / gradle.properties, failed hunks log + skip
+        // instead of aborting the build. Useful for measuring the
+        // success rate of a patch set against the current pipeline
+        // (e.g. "how many of the 156 NeoForm patches apply right now?")
+        // without needing to fix each blocker before seeing the next.
+        // Defaults false so the SPEC §5.20.3 "clean apply or build
+        // fail" contract holds for normal runs.
+        Provider<Boolean> continueOnError = project.getProviders()
+                .gradleProperty("allay.loaderpatch.continueOnError")
+                .map(Boolean::parseBoolean)
+                .orElse(false);
+
         TaskProvider<ApplyLoaderPatchesTask> applyNeoFormTask = project.getTasks().register(
                 APPLY_NEOFORM_PATCHES_TASK, ApplyLoaderPatchesTask.class, task -> {
                     task.getSourceJar().set(genGameSources.flatMap(GenGameSourcesTask::getSourcesJar));
@@ -201,6 +214,7 @@ public final class LoaderPatchConfigurator implements Configurator {
                     task.getDiagnosticContext().set(neoformCoordProvider.map(c ->
                             c + " (loader=" + loaderId + "@" + loaderVersion + ", MC " + mcVersion + ")"));
                     task.getOutputDirectory().fileValue(neoformPatchedSrcDir);
+                    task.getContinueOnError().set(continueOnError);
                 });
 
         project.getTasks().register(
@@ -216,6 +230,7 @@ public final class LoaderPatchConfigurator implements Configurator {
                             extractLoaderTask.flatMap(ExtractLoaderPatchesTask::getOutputDirectory));
                     task.getDiagnosticContext().set(loaderId + "@" + loaderVersion + ", MC " + mcVersion);
                     task.getOutputDirectory().fileValue(loaderPatchedSrcDir);
+                    task.getContinueOnError().set(continueOnError);
                 });
     }
 
