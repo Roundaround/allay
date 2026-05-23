@@ -14,6 +14,7 @@ import me.roundaround.allay.config.GameArtifactConfigurator;
 import me.roundaround.allay.config.InterfaceInjectionsConfigurator;
 import me.roundaround.allay.config.LaunchPatchConfigurator;
 import me.roundaround.allay.config.LibraryBundleConfigurator;
+import me.roundaround.allay.config.LoaderPatchConfigurator;
 import me.roundaround.allay.config.ModHostingPublishingConfigurator;
 import me.roundaround.allay.config.NeoForgeCoremodPatchConfigurator;
 import me.roundaround.allay.config.PatchGameJarConfigurator;
@@ -232,6 +233,13 @@ public class AllayPlugin implements Plugin<Project> {
                 // adds the patched JAR to compileOnly, otherwise both
                 // raw and patched land on the compile classpath together).
                 new PatchGameJarConfigurator(properties),
+                // AL-046 / SPEC §5.20 — loader source-patch pipeline.
+                // Phase 1 wires `:extractLoaderPatches` + `:applyLoaderPatches`
+                // for NeoForge / Forge subprojects; no-ops on Fabric / Quilt.
+                // Must run AFTER SourcesConfigurator so `genGameSources` is
+                // registered on the root project by the time
+                // LoaderPatchConfigurator's named() lookup fires.
+                new LoaderPatchConfigurator(properties, activeLoader),
                 // PublishingConfigurator runs LAST among the maven-publish wirings
                 // so it sees the final state of jar/sourcesJar/shadowJar task wiring
                 // when it wires the publication's primary artifact in afterEvaluate.
