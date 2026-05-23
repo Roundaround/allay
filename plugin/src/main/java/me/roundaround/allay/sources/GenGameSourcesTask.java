@@ -121,22 +121,14 @@ public abstract class GenGameSourcesTask extends DefaultTask {
 
         Files.createDirectories(outDir);
 
-        // Vineflower writes the output JAR with the filename of the
-        // input. Our output path declaration uses that same filename
-        // (see SourcesConfigurator), but if a future caller wires a
-        // different output name we'd silently produce the wrong file —
-        // catch that mismatch loudly here.
-        if (!outJar.getFileName().toString().equals(clientJar.getFileName().toString())) {
-            throw new IOException(
-                    "GenGameSourcesTask requires output filename to match the input client JAR filename "
-                            + "(Vineflower writes {destDir}/{inputFilename}). Got input='"
-                            + clientJar.getFileName() + "', output='" + outJar.getFileName() + "'.");
-        }
-
-        // Vineflower writes the output JAR with the same name as the
-        // input file. If the user happens to have a stale leftover (e.g.
-        // from a partial run), delete it so the decompile's output is
-        // clean.
+        // Vineflower 1.10+ output-mode rules: a destination ending in
+        // `.jar` writes a JAR; a destination that is an existing
+        // directory writes a loose .java tree under it. Older docs
+        // (and Loom's older genSources) used the dest-dir form because
+        // older Vineflower auto-packed to a JAR named after the input.
+        // 1.11.x no longer does that, so pass the JAR filename directly.
+        // A stale leftover from a partial prior run would make Vineflower
+        // append to / refuse the existing JAR, so wipe first.
         if (Files.exists(outJar)) {
             Files.delete(outJar);
         }
@@ -154,6 +146,14 @@ public abstract class GenGameSourcesTask extends DefaultTask {
         // -log=WARN: suppress Vineflower's per-class INFO chatter so the
         // build log only sees the start banner + any actual problems.
         args.add("-log=WARN");
+        // --indent-string="    " (4 spaces). Vineflower's default is 3
+        // spaces, but NeoForge and Forge generate their source patches
+        // (SPEC §5.20) against a 4-space-indented baseline (the Java
+        // standard, what their own decompiler config emits). A
+        // mismatched indent string makes every loader patch fail at
+        // context-line equality; pinning the indent here is the
+        // upstream-style fix.
+        args.add("--indent-string=    ");
 
         for (java.io.File libJar : getLibraryJars().getFiles()) {
             if (libJar.isFile() && libJar.getName().endsWith(".jar")) {
@@ -162,7 +162,7 @@ public abstract class GenGameSourcesTask extends DefaultTask {
         }
 
         args.add(clientJar.toAbsolutePath().toString());
-        args.add(outDir.toAbsolutePath().toString());
+        args.add(outJar.toAbsolutePath().toString());
 
         getLogger().lifecycle(
                 "Allay: decompiling {} ({} bytes) via Vineflower with {} external libs",
