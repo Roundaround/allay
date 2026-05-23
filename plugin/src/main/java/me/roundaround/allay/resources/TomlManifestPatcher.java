@@ -384,7 +384,17 @@ public final class TomlManifestPatcher implements ManifestPatcher {
     private static TomlTable buildDependency(String modId, String versionRange) {
         TomlTable dep = TomlDocument.newTable();
         dep.set("modId", modId);
+        // Both fields say "this dep is required". NeoForge reads `type`
+        // and accepts {"required","optional","incompatible","discouraged"};
+        // Forge reads `mandatory` (boolean) only and throws
+        // InvalidModFileException("Missing required field mandatory in
+        // dependency") if it's absent — even though the consumer ships a
+        // semantically-equivalent `type = "required"` next to it. Emitting
+        // BOTH lets one consumer manifest parse cleanly on either loader's
+        // TOML reader. The two reads are independent inside ModInfo so
+        // there's no "which one wins" conflict.
         dep.set("type", "required");
+        dep.set("mandatory", true);
         dep.set("versionRange", versionRange);
         dep.set("ordering", "NONE");
         dep.set("side", "BOTH");
