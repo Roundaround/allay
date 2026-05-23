@@ -287,6 +287,17 @@ public final class RunConfigConfigurator implements Configurator {
                 // the compiled mod classes AND the FMJ / mods.toml the
                 // loader auto-discovers) is deliberately omitted.
                 task.classpath(runtimeClasspath);
+            } else if (activeLoader == LoaderProfile.FORGE) {
+                // AL-043 Forge carve-out: instead of feeding the
+                // source-set's split classes+resources dirs to the
+                // classpath (which becomes two same-leaf-named
+                // auto-modules that JPMS rejects with split-package
+                // against the consumer's mods.toml-discovered module),
+                // use :mergeForgeMainOutputs's merged dir as a single
+                // entry. See MergeForgeMainOutputsTask's javadoc for
+                // the full chain.
+                forgeMergedConsumerOutputs(project, task);
+                task.classpath(runtimeClasspath);
             } else {
                 task.classpath(
                         project.getExtensions().getByType(JavaPluginExtension.class)
@@ -295,6 +306,23 @@ public final class RunConfigConfigurator implements Configurator {
             }
             augmentClasspathForLibraryMode(project, task);
         });
+    }
+
+    /**
+     * AL-043 Forge wiring: add the merged classes+resources dir
+     * (produced by {@code :mergeForgeMainOutputs}) to the JavaExec
+     * classpath as a single entry, taking the place of the source set's
+     * default split output. The task dependency makes the merge re-run
+     * whenever {@code classes} or {@code processResources} changes.
+     */
+    private void forgeMergedConsumerOutputs(Project project, JavaExec task) {
+        TaskProvider<me.roundaround.allay.gamepatch.MergeForgeMainOutputsTask> mergeTask =
+                project.getTasks().named(
+                        me.roundaround.allay.config.LaunchPatchConfigurator.MERGE_FORGE_MAIN_OUTPUTS_TASK,
+                        me.roundaround.allay.gamepatch.MergeForgeMainOutputsTask.class);
+        task.dependsOn(mergeTask);
+        task.classpath(project.files(
+                mergeTask.flatMap(me.roundaround.allay.gamepatch.MergeForgeMainOutputsTask::getMergedDirectory)));
     }
 
     /**

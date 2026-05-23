@@ -94,6 +94,16 @@ public final class LaunchPatchConfigurator implements Configurator {
     public static final String PRODUCE_CLIENT_EXTRA_FOR_FORGE_TASK = "produceClientExtraForForge";
 
     /**
+     * Task name {@link me.roundaround.allay.config.RunConfigConfigurator}
+     * looks up to retrieve the merged classes+resources directory for
+     * Forge's JavaExec classpath. AL-043 — see
+     * {@link me.roundaround.allay.gamepatch.MergeForgeMainOutputsTask}
+     * for the split-package this works around.
+     */
+    public static final String MERGE_FORGE_MAIN_OUTPUTS_TASK = "mergeForgeMainOutputs";
+
+
+    /**
      * Template for the {@code META-INF/neoforge.mods.toml} content injected
      * into the runtime-side client.jar. Two roles:
      *
@@ -191,6 +201,29 @@ public final class LaunchPatchConfigurator implements Configurator {
         TaskProvider<FetchGameJarsTask> fetchGameJars = project.getRootProject().getTasks()
                 .named("fetchGameJars", FetchGameJarsTask.class);
 
+        org.gradle.api.tasks.SourceSet mainSourceSet = project.getExtensions()
+                .getByType(org.gradle.api.plugins.JavaPluginExtension.class)
+                .getSourceSets().getByName(org.gradle.api.tasks.SourceSet.MAIN_SOURCE_SET_NAME);
+        File mergedDir = new File(project.getProjectDir(), ".gradle/allay/loader/forge-main-merged");
+        project.getTasks().register(
+                MERGE_FORGE_MAIN_OUTPUTS_TASK,
+                me.roundaround.allay.gamepatch.MergeForgeMainOutputsTask.class, task -> {
+                    // Source-set output: classesDirs (one per JVM
+                    // language) + resourcesDir. Wired as a FileCollection
+                    // so Gradle's @InputFiles fingerprinting picks each
+                    // up; ordering follows the declaration order
+                    // (classesDirs first, resourcesDir second) so any
+                    // file collision keeps the resources copy.
+                    task.getInputDirectories().from(mainSourceSet.getOutput().getClassesDirs());
+                    task.getInputDirectories().from(project.provider(() ->
+                            mainSourceSet.getOutput().getResourcesDir()));
+                    task.getMergedDirectory().set(mergedDir);
+                    // The merge must observe finished classes + resources
+                    // outputs so its mirror reflects what the next runClient
+                    // will pull from the same dirs.
+                    task.dependsOn(project.getTasks().named("classes"));
+                });
+
         project.getTasks().register(
                 PRODUCE_CLIENT_EXTRA_FOR_FORGE_TASK, PatchClientJarForLaunchTask.class, task -> {
                     task.getRawClientJar().set(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile));
@@ -211,5 +244,6 @@ public final class LaunchPatchConfigurator implements Configurator {
                     // copied).
                     task.getPatchedJar().fileValue(outJar);
                 });
+
     }
 }
