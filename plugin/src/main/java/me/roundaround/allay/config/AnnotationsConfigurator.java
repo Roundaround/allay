@@ -5,6 +5,7 @@ import me.roundaround.allay.annotations.ProcessAnnotationsTask;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
 import me.roundaround.allay.game.FetchGameJarsTask;
+import me.roundaround.allay.game.HoistedTaskNames;
 import org.gradle.api.Project;
 import org.gradle.api.UnknownTaskException;
 import org.gradle.api.artifacts.Configuration;
@@ -133,7 +134,8 @@ public final class AnnotationsConfigurator implements Configurator {
         TaskProvider<FetchGameJarsTask> fetchGameJars;
         try {
             fetchGameJars = project.getRootProject().getTasks()
-                    .named("fetchGameJars", FetchGameJarsTask.class);
+                    .named(HoistedTaskNames.forVersion("fetchGameJars",
+                            properties.minecraftVersion.get()), FetchGameJarsTask.class);
         } catch (UnknownTaskException ex) {
             return;
         }

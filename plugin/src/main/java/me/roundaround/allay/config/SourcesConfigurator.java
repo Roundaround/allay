@@ -2,6 +2,7 @@ package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.game.GameCachePaths;
+import me.roundaround.allay.game.HoistedTaskNames;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.sources.GenGameSourcesTask;
@@ -185,16 +186,17 @@ public final class SourcesConfigurator implements Configurator {
     }
 
     /**
-     * Idempotent registration of {@code genGameSources} on the root
-     * project. Wired to {@code fetchGameJars}'s client JAR output +
-     * {@code resolveGameLibraries}'s downloaded library JARs (both
-     * already hoisted onto the root by GameArtifactConfigurator).
+     * Idempotent registration of {@code genGameSources_v{ver}} on the
+     * root project. Wired to {@code mergeMinecraftJars_v{ver}}'s joined
+     * JAR output (Phase 3.5 — per-MC-version task names) +
+     * {@code resolveGameLibraries_v{ver}}'s downloaded library JARs.
      */
     private static TaskProvider<GenGameSourcesTask> ensureGenGameSourcesRegistered(
             Project root, GameCachePaths paths, String version) {
         TaskContainer tasks = root.getTasks();
-        if (tasks.getNames().contains("genGameSources")) {
-            return tasks.named("genGameSources", GenGameSourcesTask.class);
+        String genName = HoistedTaskNames.forVersion("genGameSources", version);
+        if (tasks.getNames().contains(genName)) {
+            return tasks.named(genName, GenGameSourcesTask.class);
         }
         // AL-046: genGameSources now decompiles the joined client+server
         // JAR from `mergeMinecraftJars` (also root-hoisted, registered by
@@ -205,12 +207,14 @@ public final class SourcesConfigurator implements Configurator {
         // `clientJar` for now to avoid a property rename ripple; the
         // JAR being passed is semantically the merged artifact.
         TaskProvider<MergeMinecraftJarsTask> mergeJars =
-                tasks.named("mergeMinecraftJars", MergeMinecraftJarsTask.class);
+                tasks.named(HoistedTaskNames.forVersion("mergeMinecraftJars", version),
+                        MergeMinecraftJarsTask.class);
         TaskProvider<ResolveGameLibrariesTask> resolveLibraries =
-                tasks.named("resolveGameLibraries", ResolveGameLibrariesTask.class);
+                tasks.named(HoistedTaskNames.forVersion("resolveGameLibraries", version),
+                        ResolveGameLibrariesTask.class);
         Configuration vineflower = root.getConfigurations().getByName(VINEFLOWER_CONFIGURATION);
 
-        return tasks.register("genGameSources", GenGameSourcesTask.class, task -> {
+        return tasks.register(genName, GenGameSourcesTask.class, task -> {
             task.getClientJar().set(mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));
             task.getLibraryJars().from(resolveLibraries.map(t ->
                     t.getLibrariesDirectory().get().getAsFileTree()

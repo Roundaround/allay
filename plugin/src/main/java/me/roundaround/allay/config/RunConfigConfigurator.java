@@ -9,6 +9,7 @@ import me.roundaround.allay.auth.CredentialsStore;
 import me.roundaround.allay.auth.MicrosoftAuthClient;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.game.GameCachePaths;
+import me.roundaround.allay.game.HoistedTaskNames;
 import me.roundaround.allay.game.RuleEvaluator;
 import me.roundaround.allay.properties.LoaderUserdevRunsValueSource;
 import me.roundaround.allay.runs.GenerateRunConfigsTask;
@@ -107,10 +108,12 @@ public final class RunConfigConfigurator implements Configurator {
         // look them up there rather than on the current project — in a
         // single-project build rootProject == project so the lookup still
         // works either way.
-        TaskProvider<Task> fetchAssetsTask = project.getRootProject().getTasks().named("fetchAssets");
-        TaskProvider<Task> extractNativesTask = project.getRootProject().getTasks().named("extractNatives");
-        TaskProvider<Task> fetchVersionMetadataTask =
-                project.getRootProject().getTasks().named("fetchVersionMetadata");
+        TaskProvider<Task> fetchAssetsTask = project.getRootProject().getTasks()
+                .named(HoistedTaskNames.forVersion("fetchAssets", version));
+        TaskProvider<Task> extractNativesTask = project.getRootProject().getTasks()
+                .named(HoistedTaskNames.forVersion("extractNatives", version));
+        TaskProvider<Task> fetchVersionMetadataTask = project.getRootProject().getTasks()
+                .named(HoistedTaskNames.forVersion("fetchVersionMetadata", version));
 
         SourceSet mainSourceSet = project.getExtensions()
                 .getByType(JavaPluginExtension.class)

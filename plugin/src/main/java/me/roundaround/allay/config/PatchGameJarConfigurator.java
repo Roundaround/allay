@@ -2,6 +2,7 @@ package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.game.FetchGameJarsTask;
+import me.roundaround.allay.game.HoistedTaskNames;
 import me.roundaround.allay.gamepatch.PatchGameJarForInjectionTask;
 import org.gradle.api.Project;
 import org.gradle.api.plugins.JavaPluginExtension;
@@ -61,7 +62,7 @@ public final class PatchGameJarConfigurator implements Configurator {
         SourceSet main = javaExt.getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME);
 
         TaskProvider<FetchGameJarsTask> fetchGameJars = project.getRootProject().getTasks()
-                .named("fetchGameJars", FetchGameJarsTask.class);
+                .named(HoistedTaskNames.forVersion("fetchGameJars", version), FetchGameJarsTask.class);
 
         // Filter srcDirs to user-authored locations only. Allay's own
         // generated-sources tasks (generateConstants, generateBundleInfo)

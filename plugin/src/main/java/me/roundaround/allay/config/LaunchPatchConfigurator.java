@@ -2,6 +2,7 @@ package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.game.FetchGameJarsTask;
+import me.roundaround.allay.game.HoistedTaskNames;
 import me.roundaround.allay.gamepatch.PatchClientJarForLaunchTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
@@ -181,7 +182,7 @@ public final class LaunchPatchConfigurator implements Configurator {
         File outJar = new File(outDir, "runtime-client.jar");
 
         TaskProvider<FetchGameJarsTask> fetchGameJars = project.getRootProject().getTasks()
-                .named("fetchGameJars", FetchGameJarsTask.class);
+                .named(HoistedTaskNames.forVersion("fetchGameJars", version), FetchGameJarsTask.class);
 
         project.getTasks().register(
                 PATCH_CLIENT_JAR_FOR_LAUNCH_TASK, PatchClientJarForLaunchTask.class, task -> {
@@ -211,7 +212,7 @@ public final class LaunchPatchConfigurator implements Configurator {
         File outJar = new File(outDir, "client-extra-" + version + ".jar");
 
         TaskProvider<FetchGameJarsTask> fetchGameJars = project.getRootProject().getTasks()
-                .named("fetchGameJars", FetchGameJarsTask.class);
+                .named(HoistedTaskNames.forVersion("fetchGameJars", version), FetchGameJarsTask.class);
 
         // AL-045 Forge fmlearlydisplay opt-out — written only when the
         // opt-out flag is `true` AND the active OS is Linux. The

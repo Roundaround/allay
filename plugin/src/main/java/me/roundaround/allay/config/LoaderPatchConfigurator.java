@@ -3,6 +3,7 @@ package me.roundaround.allay.config;
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.game.FetchGameJarsTask;
 import me.roundaround.allay.game.GameCachePaths;
+import me.roundaround.allay.game.HoistedTaskNames;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.gamepatch.PatchClientJarForLaunchTask;
@@ -204,7 +205,8 @@ public final class LoaderPatchConfigurator implements Configurator {
         // GameCachePaths helper but the TaskProvider is the canonical
         // source for the source-jar location.
         TaskProvider<GenGameSourcesTask> genGameSources = project.getRootProject().getTasks()
-                .named("genGameSources", GenGameSourcesTask.class);
+                .named(HoistedTaskNames.forVersion("genGameSources", mcVersion),
+                        GenGameSourcesTask.class);
 
         // Phase 1.6: read the `mcp` coord from userdev's config.json,
         // resolve the zip, extract its patches/**, apply them.
@@ -297,7 +299,8 @@ public final class LoaderPatchConfigurator implements Configurator {
                 });
 
         TaskProvider<ResolveGameLibrariesTask> resolveLibraries = project.getRootProject().getTasks()
-                .named("resolveGameLibraries", ResolveGameLibrariesTask.class);
+                .named(HoistedTaskNames.forVersion("resolveGameLibraries", mcVersion),
+                        ResolveGameLibrariesTask.class);
         Configuration jstConfig = project.getConfigurations().getByName(JST_CONFIGURATION);
 
         TaskProvider<ApplyLoaderAccessTransformersTask> applyAtsTask = project.getTasks().register(
@@ -374,7 +377,8 @@ public final class LoaderPatchConfigurator implements Configurator {
         // named() lookup on root for the same pattern genGameSources
         // uses; same CC-safety reasoning.
         TaskProvider<MergeMinecraftJarsTask> mergeJars = project.getRootProject().getTasks()
-                .named("mergeMinecraftJars", MergeMinecraftJarsTask.class);
+                .named(HoistedTaskNames.forVersion("mergeMinecraftJars", mcVersion),
+                        MergeMinecraftJarsTask.class);
 
         TaskProvider<ApplyBinpatchesTask> applyBinpatchesTask = project.getTasks().register(
                 APPLY_BINPATCHES_TASK, ApplyBinpatchesTask.class, task -> {
