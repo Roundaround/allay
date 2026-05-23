@@ -14,6 +14,7 @@ import org.gradle.process.ExecOperations;
 
 import javax.inject.Inject;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -134,32 +135,64 @@ public abstract class GenGameSourcesTask extends DefaultTask {
         }
 
         List<String> args = new ArrayList<>();
-        // -iib=1 includes the input bytecode alongside the decompiled
-        // sources in the output JAR. Useful for IDEs that present
-        // "synthetic class" / "bridge method" listings, and matches
-        // what Loom's `genSources` produces.
-        args.add("-iib=1");
-        // -jrt=1 lets Vineflower consult the running JRE's module path
-        // for java.* type info. Without it, references to JDK types
-        // come out as raw names.
-        args.add("-jrt=1");
-        // -log=WARN: suppress Vineflower's per-class INFO chatter so the
-        // build log only sees the start banner + any actual problems.
-        args.add("-log=WARN");
-        // --indent-string="    " (4 spaces). Vineflower's default is 3
-        // spaces, but NeoForge and Forge generate their source patches
-        // (SPEC §5.20) against a 4-space-indented baseline (the Java
-        // standard, what their own decompiler config emits). A
-        // mismatched indent string makes every loader patch fail at
-        // context-line equality; pinning the indent here is the
-        // upstream-style fix.
+        // Flag set mirrors NeoForm 26.1.2-1's `decompile` function
+        // verbatim (config.json on https://maven.neoforged.net/releases/
+        // net/neoforged/neoform/26.1.2-1/neoform-26.1.2-1.zip). Matching
+        // bit-for-bit is what makes the AL-046 loader-patch pipeline
+        // work — NeoForge / Forge generate their `patches/**` against
+        // the output of THIS exact flag combination, so any added /
+        // dropped / re-ordered flag risks per-file line drift that
+        // pushes hunks out of the applier's fuzz window. Order kept
+        // identical to NeoForm's `args` array for direct comparison.
+        args.add("--decompile-inner");        // default true, made explicit
+        args.add("--remove-bridge");          // default true, made explicit
+        args.add("--decompile-generics");     // default true, made explicit
+        // --ascii-strings encodes non-ASCII chars as a unicode escape; required
+        // for patch baselines that ship with the same convention (the
+        // `販` literal in DirectStateAccess hunk 3 is one example).
+        args.add("--ascii-strings");
+        args.add("--remove-synthetic");       // default true, made explicit
+        // --include-classpath gives Vineflower type info from the JRE
+        // and library classpath. Same role -jrt=1 used to serve, with
+        // wider scope. NeoForm sets it; without it generic-bound
+        // reconstruction may emit raw names that drift from the patch
+        // baseline.
+        args.add("--include-classpath");
+        // --ignore-invalid-bytecode lets Vineflower carry on through
+        // malformed bytecode rather than failing the whole decompile.
+        // NeoForm sets this; some Mojang classes in 26.1 trip the
+        // default validator.
+        args.add("--ignore-invalid-bytecode");
+        // --bytecode-source-mapping + --dump-code-lines add line-table
+        // info as zip-entry extra data (NOT as inline source). Doesn't
+        // affect text output line count; included to match NeoForm
+        // verbatim so any future Vineflower behavior that's gated on
+        // these flags also matches.
+        args.add("--bytecode-source-mapping");
+        args.add("--dump-code-lines");
+        // --indent-string="    " (4 spaces). Vineflower's default is 3.
         args.add("--indent-string=    ");
+        // --log-level=WARN: suppress per-class INFO chatter; matches
+        // NeoForm and keeps the build log readable.
+        args.add("--log-level=WARN");
 
-        for (java.io.File libJar : getLibraryJars().getFiles()) {
-            if (libJar.isFile() && libJar.getName().endsWith(".jar")) {
-                args.add("-e=" + libJar.getAbsolutePath());
+        // NeoForm passes libraries via `-cfg=<file>` — a text file with
+        // one library JAR path per line — rather than repeating `-e=`
+        // per JAR. Functionally similar but the `-cfg` path tends to be
+        // exercised more in Vineflower's main flow and any future
+        // version-specific quirks around library loading manifest there
+        // first. Match NeoForm verbatim by writing a sibling cfg file
+        // and pointing at it.
+        Path libsCfg = outDir.resolve("vineflower-libraries.cfg");
+        try (var writer = Files.newBufferedWriter(libsCfg, StandardCharsets.UTF_8)) {
+            for (java.io.File libJar : getLibraryJars().getFiles()) {
+                if (libJar.isFile() && libJar.getName().endsWith(".jar")) {
+                    writer.write(libJar.getAbsolutePath());
+                    writer.newLine();
+                }
             }
         }
+        args.add("-cfg=" + libsCfg.toAbsolutePath());
 
         args.add(clientJar.toAbsolutePath().toString());
         args.add(outJar.toAbsolutePath().toString());

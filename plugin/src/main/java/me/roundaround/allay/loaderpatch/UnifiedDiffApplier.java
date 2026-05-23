@@ -30,22 +30,57 @@ import java.util.List;
  */
 public final class UnifiedDiffApplier {
 
-    private static final int FUZZ_WINDOW = 32;
+    /**
+     * Half-width of the fuzz search window around each hunk's expected
+     * 0-based position. Standard {@code patch(1)} uses 2 lines of fuzz
+     * by default and up to ~3 hunks worth at maximum; we use a much
+     * wider window because Allay's Vineflower output diverges from
+     * NeoForge / Forge's patch baselines in per-file ways we don't yet
+     * fully normalize — the patch's coordinates can land hundreds of
+     * lines off from where the matching content actually lives in our
+     * output. The applier's ambiguity check (loud throw when more than
+     * one offset matches) defends against false positives in the wider
+     * window. 200 is empirically the smallest value that lets the NeoForge
+     * 26.1.2.41-beta patch set apply against AL-011's
+     * vineflower-plugins-enabled output; revisit when AL-046 lands the
+     * client+server jar-merge step (PROCESS_MINECRAFT_JAR equivalent)
+     * which may close the remaining per-file drift entirely and let us
+     * drop the window back to the standard ~32.
+     */
+    private static final int FUZZ_WINDOW = 200;
 
     private UnifiedDiffApplier() {
     }
 
     public static List<String> apply(List<String> source, UnifiedDiffPatch patch) {
         List<String> out = new ArrayList<>(source);
-        int driftAccum = 0;
+        // Two drift accumulators are load-bearing:
+        //   patchImpact = sum of (newCount - oldCount) for hunks applied so
+        //                 far. Tracks net line growth caused by this patch.
+        //   baselineDrift = sum of (actualIdx - preferredIdx) for hunks
+        //                   applied so far. Tracks divergence between OUR
+        //                   source and the baseline the patch was generated
+        //                   against — captures whatever per-file drift the
+        //                   fuzz matcher absorbed.
+        // The next hunk's preferred 0-based index is therefore
+        //   (oldStart - 1) + patchImpact + baselineDrift.
+        // Without baselineDrift, a hunk that fuzz-matches earlier in our
+        // source than the patch declares would push every subsequent hunk
+        // toward the patch's coordinates instead of OUR file's drifted
+        // coordinates — and once the cumulative miss exceeds FUZZ_WINDOW
+        // the late hunks fail to apply even though the matching content is
+        // sitting right there in the source. This is the exact failure
+        // shape AL-046 Phase 1 hit on GlCommandEncoder hunk #4.
+        int patchImpact = 0;
+        int baselineDrift = 0;
         int hunkIndex = 0;
         for (UnifiedDiffPatch.Hunk hunk : patch.hunks()) {
             hunkIndex++;
-            // Convert 1-based source line to 0-based list index.
-            int targetIdx = (hunk.oldStart() - 1) + driftAccum;
-            int actualIdx = locate(out, hunk, targetIdx, hunkIndex);
+            int preferredIdx = (hunk.oldStart() - 1) + patchImpact + baselineDrift;
+            int actualIdx = locate(out, hunk, preferredIdx, hunkIndex);
             applyAt(out, actualIdx, hunk);
-            driftAccum += (hunk.newCount() - hunk.oldCount());
+            baselineDrift += (actualIdx - preferredIdx);
+            patchImpact += (hunk.newCount() - hunk.oldCount());
         }
         return out;
     }

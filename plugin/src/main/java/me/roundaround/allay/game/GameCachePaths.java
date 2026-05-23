@@ -62,6 +62,18 @@ public final class GameCachePaths {
         return root.resolve("versions").resolve(id).resolve("server.jar");
     }
 
+    /**
+     * Merged client+server JAR produced by
+     * {@link me.roundaround.allay.game.MergeMinecraftJarsTask}. Carries
+     * the dist-manifest the vineflower-plugins {@code add-onlyin}
+     * plugin reads during decompile so {@code @OnlyIn} annotations
+     * land in the source — required for AL-046's loader-source-patch
+     * baseline alignment.
+     */
+    public Path joinedJar(String id) {
+        return root.resolve("versions").resolve(id).resolve("joined.jar");
+    }
+
     public Path assetIndex(String indexId) {
         return root.resolve("assets/indexes").resolve(indexId + ".json");
     }

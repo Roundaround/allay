@@ -9,6 +9,7 @@ import me.roundaround.allay.game.FetchGameJarsTask;
 import me.roundaround.allay.game.FetchVersionManifestTask;
 import me.roundaround.allay.game.FetchVersionMetadataTask;
 import me.roundaround.allay.game.GameCachePaths;
+import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.game.RuleEvaluator;
 import me.roundaround.allay.game.VersionMetadata;
@@ -69,6 +70,18 @@ import java.nio.file.Path;
 public final class GameArtifactConfigurator implements Configurator {
 
     private static final String MC_VERSION_EXTRA_KEY = "allay.gameCache.minecraftVersion";
+
+    /** Name of the Configuration that resolves the installertools fatjar. */
+    private static final String INSTALLERTOOLS_CONFIGURATION = "installertools";
+
+    /**
+     * Installertools coordinate. Pinned to match NeoForm 26.1.2-1's
+     * {@code preProcessJar} classpath verbatim so the merged JAR Allay
+     * feeds into Vineflower is identical to what NFRT produces. Bump
+     * when a NeoForm release pins a newer version.
+     */
+    private static final String INSTALLERTOOLS_COORDINATES =
+            "net.neoforged.installertools:installertools:4.0.16:fatjar";
 
     private final AllayProperties properties;
     private final LoaderProfile activeLoader;
@@ -137,6 +150,23 @@ public final class GameArtifactConfigurator implements Configurator {
                             fetchMetadata.flatMap(FetchVersionMetadataTask::getOutputFile));
                     task.getClientJarFile().fileValue(paths.clientJar(version).toFile());
                     task.getServerJarFile().fileValue(paths.serverJar(version).toFile());
+                });
+
+        // AL-046: register the `installertools` Configuration + the
+        // `mergeMinecraftJars` task on the root project so all loader
+        // subprojects share one merged JAR per MC version. The task is
+        // a prerequisite for `genGameSources` (which now decompiles the
+        // joined JAR rather than the raw client JAR — the joined input
+        // is what lets the vineflower-plugins add-onlyin plugin emit
+        // @OnlyIn annotations the loader patches expect in context).
+        ensureInstallertoolsConfiguration(root);
+        ensureRegistered(
+                root, "mergeMinecraftJars", MergeMinecraftJarsTask.class, task -> {
+                    task.getClientJar().set(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile));
+                    task.getServerJar().set(fetchGameJars.flatMap(FetchGameJarsTask::getServerJarFile));
+                    task.getInstallertoolsClasspath().from(
+                            root.getConfigurations().getByName(INSTALLERTOOLS_CONFIGURATION));
+                    task.getJoinedJar().fileValue(paths.joinedJar(version).toFile());
                 });
 
         TaskProvider<FetchAssetIndexTask> fetchAssetIndex = ensureRegistered(
@@ -268,6 +298,41 @@ public final class GameArtifactConfigurator implements Configurator {
             task.setDescription("Deletes Allay's per-Gradle-user-home game artifact cache.");
             task.delete(cacheRoot.toFile());
         });
+    }
+
+    /**
+     * Idempotent registration of the root-project {@code installertools}
+     * Configuration that {@link MergeMinecraftJarsTask} resolves its
+     * fatjar from. Repository registration for the
+     * {@code net.neoforged.installertools} group lives in
+     * {@link SourcesConfigurator#ensureVineflowerConfiguration(Project)}
+     * — that configurator's NeoForged Maven repo is keyed
+     * {@code includeGroupAndSubgroups("net.neoforged")} specifically so
+     * it serves both {@code net.neoforged:vineflower-plugins} and
+     * {@code net.neoforged.installertools:installertools} without a
+     * second repo registration.
+     */
+    private static void ensureInstallertoolsConfiguration(Project root) {
+        if (root.getConfigurations().findByName(INSTALLERTOOLS_CONFIGURATION) != null) {
+            return;
+        }
+        root.getConfigurations().create(INSTALLERTOOLS_CONFIGURATION, cfg -> {
+            cfg.setCanBeConsumed(false);
+            cfg.setCanBeResolved(true);
+            // The `:fatjar` classifier already bundles every transitive
+            // dep installertools needs (ASM, accesstransformers, binary-
+            // patcher, etc.); flipping transitive=false sidesteps a
+            // variant-ambiguity error on the unbundled
+            // `binarypatcher:runtimeElements vs shadowRuntimeElements`
+            // pair and avoids needing Maven Central registered just to
+            // satisfy installertools' POM transitives.
+            cfg.setTransitive(false);
+            cfg.setDescription(
+                    "Installertools fatjar classpath for `mergeMinecraftJars` (AL-046). "
+                            + "Resolves at task time so the tool's deps stay off the plugin's "
+                            + "own runtime classpath and the consumer's compile classpath.");
+        });
+        root.getDependencies().add(INSTALLERTOOLS_CONFIGURATION, INSTALLERTOOLS_COORDINATES);
     }
 
     /**

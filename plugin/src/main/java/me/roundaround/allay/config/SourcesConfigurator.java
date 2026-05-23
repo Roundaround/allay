@@ -1,8 +1,8 @@
 package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
-import me.roundaround.allay.game.FetchGameJarsTask;
 import me.roundaround.allay.game.GameCachePaths;
+import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.sources.GenGameSourcesTask;
 import me.roundaround.allay.sources.GenPatchedGameSourcesTask;
@@ -58,13 +58,58 @@ public final class SourcesConfigurator implements Configurator {
      * configuration. Bump when a Vineflower release fixes a relevant
      * decompile bug.
      */
-    private static final String VINEFLOWER_COORDINATES = "org.vineflower:vineflower:1.11.1";
+    private static final String VINEFLOWER_COORDINATES = "org.vineflower:vineflower:1.11.2";
+
+    /**
+     * NeoForged's Vineflower SPI plugin pack. Two plugins ship inside:
+     *
+     * <ul>
+     *   <li><strong>Unfinal Parameters</strong> — strips {@code final}
+     *       from method parameters in Vineflower's emitted source.
+     *       Default-on via {@code -unfinal-params=1}. <strong>This is
+     *       what makes the AL-046 loader source-patch pipeline work</strong>
+     *       — NeoForge and Forge generate their {@code patches/**}
+     *       against a {@code final}-free baseline, and without this
+     *       plugin every concrete-method patch (where Mojang's
+     *       MethodParameters attribute carries {@code ACC_FINAL}) fails
+     *       to match Vineflower's default output.</li>
+     *   <li><strong>Add OnlyIn Annotations</strong> — adds
+     *       {@code @OnlyIn(CLIENT/SERVER)} annotations to classes based
+     *       on joined-jar manifest metadata. Default-on via
+     *       {@code -add-onlyin=1}. Requires a joined client+server JAR
+     *       (and a sidecar dist-manifest) to function; with the raw
+     *       client JAR alone the plugin no-ops, which is acceptable for
+     *       AL-011's IDE-attach use case but means AL-046 patches with
+     *       {@code @OnlyIn} context lines will fail until Allay merges
+     *       client+server before decompile.</li>
+     * </ul>
+     *
+     * <p>Plugins are discovered by Vineflower via {@code ServiceLoader}
+     * from anything carrying a {@code Plugin} SPI entry on its
+     * decompile classpath, so the only wiring required is putting this
+     * JAR onto the {@code vineflower} configuration. Coordinate
+     * pinned to match the version NeoForm 26.1.2-1's
+     * {@code config.json} declares on its own decompile classpath, so
+     * Allay's decompile output is bit-equivalent to what NFRT produces
+     * (modulo the joined-jar input that {@code @OnlyIn} needs).
+     */
+    private static final String VINEFLOWER_PLUGINS_COORDINATES =
+            "net.neoforged:vineflower-plugins:0.1.5";
 
     /** Name of the Configuration the {@code vineflower} dep is added to. */
     private static final String VINEFLOWER_CONFIGURATION = "vineflower";
 
     /** Repository name on the root project — used for the idempotency guard. */
     private static final String VINEFLOWER_REPOSITORY_NAME = "AllayVineflower";
+
+    /**
+     * NeoForged Maven hosts {@link #VINEFLOWER_PLUGINS_COORDINATES} —
+     * the plugin pack isn't on Maven Central. Scoped to the
+     * {@code net.neoforged} group so the repository registration
+     * doesn't widen the consumer's overall resolution surface.
+     */
+    private static final String NEOFORGED_REPOSITORY_NAME = "AllayNeoForgedVineflowerPlugins";
+    private static final String NEOFORGED_REPOSITORY_URL = "https://maven.neoforged.net/releases/";
 
     private final AllayProperties properties;
 
@@ -112,11 +157,29 @@ public final class SourcesConfigurator implements Configurator {
                             + "Resolves at task time so the plugin's own runtime classpath stays clean.");
         });
         root.getDependencies().add(VINEFLOWER_CONFIGURATION, VINEFLOWER_COORDINATES);
+        // AL-046 dependency: drops `final` from method parameters in
+        // Vineflower's emitted source so loader patches apply cleanly.
+        // Discovery is purely classpath-side (Vineflower's ServiceLoader);
+        // no flag toggle needed beyond the defaults.
+        root.getDependencies().add(VINEFLOWER_CONFIGURATION, VINEFLOWER_PLUGINS_COORDINATES);
 
         if (root.getRepositories().findByName(VINEFLOWER_REPOSITORY_NAME) == null) {
             root.getRepositories().mavenCentral(r -> {
                 r.setName(VINEFLOWER_REPOSITORY_NAME);
                 r.content(c -> c.includeGroup("org.vineflower"));
+            });
+        }
+        if (root.getRepositories().findByName(NEOFORGED_REPOSITORY_NAME) == null) {
+            root.getRepositories().maven(r -> {
+                r.setName(NEOFORGED_REPOSITORY_NAME);
+                r.setUrl(NEOFORGED_REPOSITORY_URL);
+                // includeGroupAndSubgroups so this repo serves both
+                // `net.neoforged:vineflower-plugins:*` and the deeper
+                // `net.neoforged.installertools:installertools:*` (used
+                // by MergeMinecraftJarsTask for AL-046's joined-jar
+                // input). includeGroup alone only matches the exact
+                // string and would miss subgroups.
+                r.content(c -> c.includeGroupAndSubgroups("net.neoforged"));
             });
         }
     }
@@ -133,13 +196,22 @@ public final class SourcesConfigurator implements Configurator {
         if (tasks.getNames().contains("genGameSources")) {
             return tasks.named("genGameSources", GenGameSourcesTask.class);
         }
-        TaskProvider<FetchGameJarsTask> fetchGameJars = tasks.named("fetchGameJars", FetchGameJarsTask.class);
+        // AL-046: genGameSources now decompiles the joined client+server
+        // JAR from `mergeMinecraftJars` (also root-hoisted, registered by
+        // GameArtifactConfigurator) rather than the raw client JAR. The
+        // dist-manifest the merge step writes is what lets vineflower-
+        // plugins' `add-onlyin` plugin attribute @OnlyIn annotations the
+        // loader patches expect in context. Input naming kept as
+        // `clientJar` for now to avoid a property rename ripple; the
+        // JAR being passed is semantically the merged artifact.
+        TaskProvider<MergeMinecraftJarsTask> mergeJars =
+                tasks.named("mergeMinecraftJars", MergeMinecraftJarsTask.class);
         TaskProvider<ResolveGameLibrariesTask> resolveLibraries =
                 tasks.named("resolveGameLibraries", ResolveGameLibrariesTask.class);
         Configuration vineflower = root.getConfigurations().getByName(VINEFLOWER_CONFIGURATION);
 
         return tasks.register("genGameSources", GenGameSourcesTask.class, task -> {
-            task.getClientJar().set(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile));
+            task.getClientJar().set(mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));
             task.getLibraryJars().from(resolveLibraries.map(t ->
                     t.getLibrariesDirectory().get().getAsFileTree()
                             .matching(s -> s.include("**/*.jar"))));
