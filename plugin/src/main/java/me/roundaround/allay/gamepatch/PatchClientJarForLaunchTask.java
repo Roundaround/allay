@@ -84,19 +84,26 @@ public abstract class PatchClientJarForLaunchTask extends DefaultTask {
 
     /**
      * Path inside the JAR where the sentinel entry is written
-     * ({@code META-INF/neoforge.mods.toml} for NeoForge). Treated as input
-     * for cache invalidation — if we extend this task to Forge later
-     * with a different path ({@code META-INF/mods.toml}), changing it
-     * here re-runs the task.
+     * ({@code META-INF/neoforge.mods.toml} for NeoForge). Optional —
+     * leave unset for consumers that only need the strip-signatures /
+     * manifest-overlay / rename-output behavior without a sentinel
+     * inject (Forge's {@code client-extra} rename, where the
+     * {@code findJarOnClasspath("client-extra")} match is on the
+     * output filename rather than a META-INF marker). When unset, the
+     * task copies entries through unchanged and skips the trailing
+     * inject step. Treated as input for cache invalidation.
      */
     @Input
+    @org.gradle.api.tasks.Optional
     public abstract Property<String> getSentinelEntryPath();
 
     /**
-     * Literal content of the sentinel entry. Treated as input for cache
-     * invalidation, same rationale as {@link #getSentinelEntryPath()}.
+     * Literal content of the sentinel entry. Optional — paired with
+     * {@link #getSentinelEntryPath()}. Treated as input for cache
+     * invalidation, same rationale.
      */
     @Input
+    @org.gradle.api.tasks.Optional
     public abstract Property<String> getSentinelEntryContent();
 
     /**
@@ -126,8 +133,9 @@ public abstract class PatchClientJarForLaunchTask extends DefaultTask {
         Path outJar = getPatchedJar().get().getAsFile().toPath();
         Files.createDirectories(outJar.getParent());
 
-        String entryPath = getSentinelEntryPath().get();
-        byte[] entryContent = getSentinelEntryContent().get().getBytes(StandardCharsets.UTF_8);
+        String entryPath = getSentinelEntryPath().getOrElse("");
+        byte[] entryContent = getSentinelEntryContent().getOrElse("").getBytes(StandardCharsets.UTF_8);
+        boolean injectSentinel = !entryPath.isEmpty();
         Map<String, String> manifestOverlay = getMainManifestOverlay().get();
 
         int totalEntries = 0;
@@ -178,7 +186,7 @@ public abstract class PatchClientJarForLaunchTask extends DefaultTask {
                     if (isSignatureFile(name)) {
                         continue;
                     }
-                    if (name.equals(entryPath)) {
+                    if (injectSentinel && name.equals(entryPath)) {
                         entryAlreadyPresent = true;
                     }
                     JarEntry copy = copyEntry(entry);
@@ -192,7 +200,7 @@ public abstract class PatchClientJarForLaunchTask extends DefaultTask {
                     out.closeEntry();
                 }
 
-                if (!entryAlreadyPresent) {
+                if (injectSentinel && !entryAlreadyPresent) {
                     ZipEntry sentinelEntry = new ZipEntry(entryPath);
                     out.putNextEntry(sentinelEntry);
                     out.write(entryContent);
@@ -201,12 +209,16 @@ public abstract class PatchClientJarForLaunchTask extends DefaultTask {
             }
         }
 
+        String sentinelStatus = injectSentinel
+                ? (entryAlreadyPresent ? "preserved existing sentinel" : "injected sentinel")
+                : "no sentinel inject";
+        int finalEntryCount = totalEntries + (injectSentinel && !entryAlreadyPresent ? 1 : 0);
         getLogger().lifecycle(
-                "Allay: wrote runtime client JAR with {} entry + {} manifest overlay attribute(s) "
+                "Allay: wrote runtime client JAR with {} + {} manifest overlay attribute(s) "
                         + "({} total entries) — {}",
-                entryAlreadyPresent ? "preserved existing" : "injected sentinel",
+                sentinelStatus,
                 manifestOverlay.size(),
-                totalEntries + (entryAlreadyPresent ? 0 : 1),
+                finalEntryCount,
                 outJar.getFileName());
     }
 

@@ -45,12 +45,37 @@ import java.io.File;
  * client JAR works as-is. The configurator early-returns for these loaders
  * so no extra task / no extra cache entry materialises.
  *
- * <h2>Forge: deferred</h2>
+ * <h2>Forge: client-extra rename</h2>
  *
- * Forge's BootstrapLauncher chain has its own discovery path; verifying
- * whether the same sentinel-injection trick works (the analogous file
- * would be {@code META-INF/mods.toml}) is best done after a separate test
- * pass. This configurator currently no-ops for Forge as well.
+ * Forge's {@code ForgeUserdevLaunchHandler.getMinecraftPaths} calls
+ * {@code findJarOnClasspath(legacyCP, "client-extra")} expecting a jar
+ * whose filename starts with {@code client-extra} (the
+ * {@code findJarOnClasspath} match is a plain {@code name.startsWith(prefix)}
+ * check on the basename). FG6 normally produces this by splitting MC's
+ * non-class resources into a sibling artifact at
+ * {@code net.minecraft:client-extra:VERSION}. Allay doesn't run FG6's
+ * split-and-rebuild pipeline, so the raw {@code client.jar} doesn't
+ * satisfy the prefix match and runClient bails at
+ * {@code CommonDevLaunchHandler.findJarOnClasspath} with
+ * {@code IllegalStateException: Could not find client-extra in classpath}.
+ *
+ * {@link PatchClientJarForLaunchTask} repurposes its "rename + strip
+ * signatures" surface (its sentinel inject is optional) to produce a
+ * copy of the raw Mojang client.jar at
+ * {@code .gradle/allay/loader/client-extra-{mcVersion}.jar}. The
+ * resulting jar carries all of Mojang's class + resource content unchanged
+ * (signatures dropped so it loads cleanly). Forge's
+ * {@code getMinecraftOnly(extra, forge)} UnionFS over this jar + the
+ * existing {@code forge-{mcVer}-{forgeVer}-universal.jar} on the
+ * classpath gives FML a complete MC module: MC classes pass through from
+ * the {@code extra} jar (forced by the {@code base.equals(extraPath)}
+ * branch of the union filter), MC resources too, and forge's overlay
+ * pulls in via the {@code forge} side minus its own packages.
+ *
+ * {@link GameArtifactConfigurator}'s Forge runtimeOnly wiring swaps the
+ * raw {@code client.jar} for this renamed copy so the dev classpath
+ * carries one MC-bearing jar with the matching prefix, not two
+ * differently-named copies.
  */
 public final class LaunchPatchConfigurator implements Configurator {
 
@@ -61,6 +86,12 @@ public final class LaunchPatchConfigurator implements Configurator {
      * the registration somewhere else automatically updates both sides.
      */
     public static final String PATCH_CLIENT_JAR_FOR_LAUNCH_TASK = "patchClientJarForLaunch";
+
+    /**
+     * Task name {@link GameArtifactConfigurator}'s Forge branch looks
+     * up to retrieve the {@code client-extra-{mcVersion}.jar} rename.
+     */
+    public static final String PRODUCE_CLIENT_EXTRA_FOR_FORGE_TASK = "produceClientExtraForForge";
 
     /**
      * Template for the {@code META-INF/neoforge.mods.toml} content injected
@@ -114,10 +145,14 @@ public final class LaunchPatchConfigurator implements Configurator {
 
     @Override
     public void apply(Project project) {
-        if (activeLoader != LoaderProfile.NEOFORGE) {
-            return;
+        if (activeLoader == LoaderProfile.NEOFORGE) {
+            applyNeoForge(project);
+        } else if (activeLoader == LoaderProfile.FORGE) {
+            applyForge(project);
         }
+    }
 
+    private void applyNeoForge(Project project) {
         String version = properties.minecraftVersion.get();
         File outDir = new File(project.getProjectDir(),
                 ".gradle/allay/game/versions/" + version);
@@ -138,6 +173,42 @@ public final class LaunchPatchConfigurator implements Configurator {
                     // every class is dist=client). FMLLoader fails with
                     // "neodev_missing_dists_attribute" without it.
                     task.getMainManifestOverlay().put("Minecraft-Dists", "client");
+                    task.getPatchedJar().fileValue(outJar);
+                });
+    }
+
+    private void applyForge(Project project) {
+        String version = properties.minecraftVersion.get();
+        // .gradle/allay/loader/ is the per-loader-subproject cache
+        // location for synthesized loader-specific artifacts
+        // (NeoForgeCoremodPatchConfigurator's patched neoforge-universal
+        // jar lives here too). Filename starts with `client-extra-` so
+        // CommonDevLaunchHandler.findJarOnClasspath's prefix-match
+        // ("client-extra") picks it up regardless of MC version suffix.
+        File outDir = new File(project.getProjectDir(), ".gradle/allay/loader");
+        File outJar = new File(outDir, "client-extra-" + version + ".jar");
+
+        TaskProvider<FetchGameJarsTask> fetchGameJars = project.getRootProject().getTasks()
+                .named("fetchGameJars", FetchGameJarsTask.class);
+
+        project.getTasks().register(
+                PRODUCE_CLIENT_EXTRA_FOR_FORGE_TASK, PatchClientJarForLaunchTask.class, task -> {
+                    task.getRawClientJar().set(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile));
+                    // No sentinel inject for Forge — Forge's
+                    // MinecraftLocator synthesizes the "minecraft"
+                    // mod-file entry in memory from getMinecraftPaths()
+                    // without needing a META-INF/mods.toml on disk. An
+                    // injected sentinel actually trips ClasspathLocator
+                    // with "Missing required field mandatory in
+                    // dependency" because the locator picks up the jar
+                    // as a candidate mod and applies stricter validation
+                    // than the synthetic path does. The rename of the
+                    // output filename is what satisfies Forge's
+                    // findJarOnClasspath("client-extra") prefix match;
+                    // the strip-signatures behavior the task ships by
+                    // default keeps the rename valid (signatures over
+                    // the original filename break once the file is
+                    // copied).
                     task.getPatchedJar().fileValue(outJar);
                 });
     }

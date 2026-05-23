@@ -238,6 +238,25 @@ public final class GameArtifactConfigurator implements Configurator {
                                 PatchClientJarForLaunchTask.class);
                 p.getDependencies().add("runtimeOnly",
                         p.files(patchClientJarForLaunch.flatMap(PatchClientJarForLaunchTask::getPatchedJar)));
+            } else if (activeLoader == LoaderProfile.FORGE) {
+                // Forge carve-out: ForgeUserdevLaunchHandler's
+                // findJarOnClasspath("client-extra") requires a JAR on
+                // the classpath whose basename starts with `client-extra`
+                // (FG6 normally produces this by splitting MC's
+                // non-class resources into net.minecraft:client-extra:V).
+                // LaunchPatchConfigurator registers
+                // `:produceClientExtraForForge` to write a renamed copy
+                // of the raw Mojang client.jar at
+                // .gradle/allay/loader/client-extra-{mcVer}.jar. Swap
+                // the raw jar for the renamed copy so the classpath
+                // carries one MC-bearing JAR matching the prefix
+                // rather than two differently-named copies (would
+                // double-load MC classes across module boundaries).
+                TaskProvider<PatchClientJarForLaunchTask> produceClientExtra =
+                        p.getTasks().named(LaunchPatchConfigurator.PRODUCE_CLIENT_EXTRA_FOR_FORGE_TASK,
+                                PatchClientJarForLaunchTask.class);
+                p.getDependencies().add("runtimeOnly",
+                        p.files(produceClientExtra.flatMap(PatchClientJarForLaunchTask::getPatchedJar)));
             } else {
                 p.getDependencies().add("runtimeOnly",
                         p.files(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile)));
