@@ -217,14 +217,18 @@ public abstract class ApplyBinpatchesTask extends DefaultTask {
     }
 
     /**
-     * Mirror of NFRT's {@code CopyUnpatchedClassesAction}: copy every
-     * entry from the binpatched jar into the output unchanged, then
-     * for each {@code .class} entry in the clean jar that's NOT
-     * already in the binpatched output, copy it into the output too.
-     * Non-class resources from the clean jar are NOT copied — they
-     * either belong to the binpatched output already (if the binpatcher
-     * preserved them) or they're surfaced separately on the runtime
-     * classpath.
+     * Mirror-but-extension of NFRT's {@code CopyUnpatchedClassesAction}:
+     * copy every entry from the binpatched jar into the output, then for
+     * each entry in the clean jar that's NOT already in the binpatched
+     * output, copy it too. NFRT only copies {@code .class} entries
+     * here (resources flow through a separate per-artifact path in
+     * NFRT's task graph); Allay's runtime jar IS the final runtime
+     * artifact — Forge's launch handler picks it up via
+     * {@code findJarOnClasspath("client-extra")} and expects MC's
+     * non-class resources (lang JSONs, assets, data packs) to live
+     * inside it. So Allay folds non-class entries through too. Skipping
+     * them produced an NPE at {@code Language.loadDefault} on Forge
+     * launch because {@code en_us.json} was nowhere on the classpath.
      */
     private static void copyUnpatchedClasses(Path binpatchedOnly, Path cleanJar, Path outJar)
             throws IOException {
@@ -251,7 +255,7 @@ public abstract class ApplyBinpatchesTask extends DefaultTask {
             try (var in = new ZipInputStream(
                     new BufferedInputStream(Files.newInputStream(cleanJar)))) {
                 for (ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
-                    if (!entry.getName().endsWith(".class")) {
+                    if (entry.isDirectory()) {
                         continue;
                     }
                     if (patchedNames.contains(entry.getName())) {
