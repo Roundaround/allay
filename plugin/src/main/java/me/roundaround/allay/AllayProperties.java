@@ -89,6 +89,24 @@ public final class AllayProperties {
      * useful for debugging coremod interactions.
      */
     public final Provider<Boolean> neoforgeStripCoremods;
+    /**
+     * Forge-only opt-out for the {@code :stripForgeTransformers} task.
+     * Defaults to {@code true} because the alternative is a hard crash
+     * during Minecraft's {@code Bootstrap.bootStrap}: Forge's
+     * {@code FieldToMethodTransformer} requires fields like
+     * {@code FireBlock.fluid} to be {@code private} (Forge ships
+     * source patches that narrow Mojang's vanilla access down to
+     * {@code private} so the transformer can safely redirect reads to
+     * Forge's hook methods), but Allay doesn't run Forge's source-patch
+     * pipeline, so the field stays at its 26.1 vanilla access and the
+     * transformer's precondition fails. Set
+     * {@code allay_forge_strip_transformers=false} in
+     * {@code gradle.properties} to skip the task and run against the
+     * unmodified Forge JAR — useful for debugging transformer
+     * interactions. Same structural shape as
+     * {@link #neoforgeStripCoremods}.
+     */
+    public final Provider<Boolean> forgeStripTransformers;
     public final Provider<String> qslVersion;
     public final Provider<String> jetbrainsAnnotations;
     public final Provider<Boolean> allayPluginMavenLocal;
@@ -134,6 +152,7 @@ public final class AllayProperties {
         this.modMenuCompileOnly = property("mod_menu_compile_only").map(Boolean::parseBoolean).orElse(false);
         this.initLoaderTesting = property("init_loader_testing").map(Boolean::parseBoolean).orElse(false);
         this.neoforgeStripCoremods = property("allay_neoforge_strip_coremods").map(Boolean::parseBoolean).orElse(true);
+        this.forgeStripTransformers = property("allay_forge_strip_transformers").map(Boolean::parseBoolean).orElse(true);
         this.qslVersion = property("qsl_version");
         this.jetbrainsAnnotations = property("jetbrains_annotations");
         this.allayPluginMavenLocal = property("allay_plugin_maven_local").map(Boolean::parseBoolean).orElse(true);

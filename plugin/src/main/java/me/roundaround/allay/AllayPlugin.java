@@ -9,6 +9,7 @@ import me.roundaround.allay.config.ConstantsConfigurator;
 import me.roundaround.allay.config.CorePluginsConfigurator;
 import me.roundaround.allay.config.DevWorldConfigurator;
 import me.roundaround.allay.config.ExtensionsConfigurator;
+import me.roundaround.allay.config.ForgeTransformerStripConfigurator;
 import me.roundaround.allay.config.GameArtifactConfigurator;
 import me.roundaround.allay.config.InterfaceInjectionsConfigurator;
 import me.roundaround.allay.config.LaunchPatchConfigurator;
@@ -189,6 +190,11 @@ public class AllayPlugin implements Plugin<Project> {
                 // runClient / runServer try to look it up. No-ops for
                 // every other loader.
                 new NeoForgeCoremodPatchConfigurator(properties, activeLoader),
+                // Forge-only counterpart: register `:stripForgeTransformers`
+                // that produces a transformer-disabled copy of
+                // forge-transformers-{version}.jar. Same ordering
+                // contract relative to RunConfigConfigurator.
+                new ForgeTransformerStripConfigurator(properties, activeLoader),
                 new RunConfigConfigurator(properties, activeLoader),
                 new ConstantsConfigurator(properties, activeLoader),
                 new AnnotationsConfigurator(properties),

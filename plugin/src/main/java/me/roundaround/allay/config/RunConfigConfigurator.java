@@ -280,7 +280,7 @@ public final class RunConfigConfigurator implements Configurator {
             } else {
                 task.dependsOn(assembleTask, fetchAssetsTask, extractNativesTask);
             }
-            FileCollection runtimeClasspath = neoForgeRuntimeClasspathWithCoremodsStripped(project);
+            FileCollection runtimeClasspath = runtimeClasspathWithLoaderPatches(project);
             if (noMod) {
                 // AL-013 no-mod: classpath = loader / game / library deps
                 // only. The consumer's source-set output (which contains
@@ -326,54 +326,74 @@ public final class RunConfigConfigurator implements Configurator {
     }
 
     /**
-     * Compose the runtime classpath for JavaExec, swapping the original
-     * {@code neoforge-{version}-universal.jar} for the coremod-disabled
-     * copy produced by {@code :stripNeoForgeCoremods} when the active
-     * loader is NeoForge and the strip task is registered (i.e.
-     * {@code allay_neoforge_strip_coremods != false}).
+     * Compose the runtime classpath for JavaExec, applying the active
+     * loader's "strip upstream feature" patch when one's registered:
      *
-     * <p>For every other loader (and for NeoForge when the strip opt-out
-     * is set) the method returns the configuration's {@code runtimeClasspath}
-     * unchanged.
+     * <ul>
+     *   <li><b>NeoForge:</b> swap the original
+     *       {@code neoforge-{version}-universal.jar} for the
+     *       coremod-disabled copy produced by
+     *       {@code :stripNeoForgeCoremods}. Gated on
+     *       {@code allay_neoforge_strip_coremods != false}.</li>
+     *   <li><b>Forge:</b> swap the original
+     *       {@code forge-transformers-{version}.jar} for the
+     *       transformer-disabled copy produced by
+     *       {@code :stripForgeTransformers}. Gated on
+     *       {@code allay_forge_strip_transformers != false}.</li>
+     *   <li><b>Otherwise:</b> return {@code runtimeClasspath} unchanged.</li>
+     * </ul>
      *
-     * <p>The swap matches on filename — the original JAR resolves under
-     * its Maven coordinate as {@code neoforge-{loaderVersion}.jar}; the
-     * file collection's {@code filter(Spec)} drops it and we prepend the
-     * patched jar (carrying the same filename pattern but living under
-     * {@code .gradle/allay/loader/}). Order matters because the JVM picks
-     * the first match on the classpath — prepending means the patched
-     * copy wins.
+     * <p>Each swap matches on exact filename — the modules cache lays
+     * the artifact out under a known shape ({@code <module>-<version>.jar}
+     * or {@code <module>-<version>-<classifier>.jar}), the strip task
+     * writes its output to the SAME filename under
+     * {@code .gradle/allay/loader/}. The filtered classpath drops the
+     * modules-cache copy; we prepend the patched copy so the JVM finds
+     * it first (first-match semantics on dev classpaths).
      */
-    private FileCollection neoForgeRuntimeClasspathWithCoremodsStripped(Project project) {
+    private FileCollection runtimeClasspathWithLoaderPatches(Project project) {
         Configuration runtimeClasspath = project.getConfigurations().getByName("runtimeClasspath");
-        if (activeLoader != LoaderProfile.NEOFORGE) {
-            return runtimeClasspath;
-        }
-        TaskProvider<me.roundaround.allay.gamepatch.StripNeoForgeCoremodsTask> stripTask;
-        try {
-            stripTask = project.getTasks().named(
+        if (activeLoader == LoaderProfile.NEOFORGE) {
+            return swapPatchedJar(project, runtimeClasspath,
                     me.roundaround.allay.config.NeoForgeCoremodPatchConfigurator.STRIP_NEOFORGE_COREMODS_TASK,
-                    me.roundaround.allay.gamepatch.StripNeoForgeCoremodsTask.class);
+                    me.roundaround.allay.gamepatch.StripNeoForgeCoremodsTask.class,
+                    me.roundaround.allay.gamepatch.StripNeoForgeCoremodsTask::getPatchedJar,
+                    "neoforge-" + properties.resolvedLoaderVersion().get() + "-universal.jar");
+        }
+        if (activeLoader == LoaderProfile.FORGE) {
+            String forgeFullVersion = properties.minecraftVersion.get() + "-"
+                    + properties.resolvedLoaderVersion().get();
+            return swapPatchedJar(project, runtimeClasspath,
+                    me.roundaround.allay.config.ForgeTransformerStripConfigurator.STRIP_FORGE_TRANSFORMERS_TASK,
+                    me.roundaround.allay.gamepatch.StripForgeTransformersTask.class,
+                    me.roundaround.allay.gamepatch.StripForgeTransformersTask::getPatchedJar,
+                    "forge-transformers-" + forgeFullVersion + ".jar");
+        }
+        return runtimeClasspath;
+    }
+
+    /**
+     * Generic helper for the patched-loader-JAR swap. Looks up the
+     * strip task by name; if absent (e.g. opt-out flag set), returns
+     * the classpath unchanged — without the strip the user is
+     * deliberately reverting to the upstream crash, which is what the
+     * opt-out exists for.
+     */
+    private static <T extends org.gradle.api.Task> FileCollection swapPatchedJar(
+            Project project,
+            FileCollection runtimeClasspath,
+            String stripTaskName,
+            Class<T> stripTaskType,
+            java.util.function.Function<T, org.gradle.api.provider.Provider<org.gradle.api.file.RegularFile>> patchedJarProvider,
+            String originalJarName) {
+        TaskProvider<T> stripTask;
+        try {
+            stripTask = project.getTasks().named(stripTaskName, stripTaskType);
         } catch (org.gradle.api.UnknownTaskException ignored) {
-            // allay_neoforge_strip_coremods=false → no task → original
-            // classpath wins (and runClient hits the Mojang access
-            // mismatch crash, which is what the opt-out is for).
             return runtimeClasspath;
         }
-
-        // Filter by exact filename. The Gradle modules cache lays the
-        // universal JAR out as `neoforge-{loaderVersion}-universal.jar`
-        // (even though LoaderProfile.launcherClassifier() returns null,
-        // NeoForge's published Gradle module metadata routes the default
-        // variant to the `-universal` artifact). The strip task writes
-        // its output to the same filename under `.gradle/allay/loader/`.
-        // The filtered classpath drops the modules-cache copy; we then
-        // prepend the patched copy so the JVM finds it first.
-        String loaderVersion = properties.resolvedLoaderVersion().get();
-        String originalJarName = "neoforge-" + loaderVersion + "-universal.jar";
         FileCollection filtered = runtimeClasspath.filter(f -> !f.getName().equals(originalJarName));
-        FileCollection patched = project.files(
-                stripTask.flatMap(me.roundaround.allay.gamepatch.StripNeoForgeCoremodsTask::getPatchedJar));
+        FileCollection patched = project.files(stripTask.flatMap(patchedJarProvider::apply));
         return patched.plus(filtered);
     }
 
