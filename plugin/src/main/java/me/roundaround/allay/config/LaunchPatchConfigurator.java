@@ -102,6 +102,18 @@ public final class LaunchPatchConfigurator implements Configurator {
      */
     public static final String MERGE_FORGE_MAIN_OUTPUTS_TASK = "mergeForgeMainOutputs";
 
+    /**
+     * Task name {@link RunConfigConfigurator} looks up to gate
+     * Forge's {@code fmlearlydisplay} splash off for runClient.
+     * Linux + Forge + opt-out flag check happens at registration
+     * time; for non-matching combinations the task isn't registered
+     * and the RunConfig-side {@code namedTry} lookup no-ops cleanly.
+     * AL-045 — see
+     * {@link me.roundaround.allay.gamepatch.DisableForgeEarlyWindowTask}
+     * for the Wayland-GLFW interaction this works around.
+     */
+    public static final String DISABLE_FORGE_EARLY_WINDOW_TASK = "disableForgeEarlyWindow";
+
 
     /**
      * Template for the {@code META-INF/neoforge.mods.toml} content injected
@@ -200,6 +212,22 @@ public final class LaunchPatchConfigurator implements Configurator {
 
         TaskProvider<FetchGameJarsTask> fetchGameJars = project.getRootProject().getTasks()
                 .named("fetchGameJars", FetchGameJarsTask.class);
+
+        // AL-045 Forge fmlearlydisplay opt-out — written only when the
+        // opt-out flag is `true` AND the active OS is Linux. The
+        // Wayland-GLFW interaction is only an issue on Linux Wayland
+        // sessions; Windows / macOS get the dev splash unchanged.
+        if (properties.forgeDisableEarlyWindow.get()
+                && "linux".equalsIgnoreCase(
+                        me.roundaround.allay.game.RuleEvaluator.OsInfo.current().name())) {
+            File runDir = new File(project.getProjectDir(), "run");
+            File fmlToml = new File(new File(runDir, "config"), "fml.toml");
+            project.getTasks().register(
+                    DISABLE_FORGE_EARLY_WINDOW_TASK,
+                    me.roundaround.allay.gamepatch.DisableForgeEarlyWindowTask.class, task -> {
+                        task.getFmlTomlFile().fileValue(fmlToml);
+                    });
+        }
 
         org.gradle.api.tasks.SourceSet mainSourceSet = project.getExtensions()
                 .getByType(org.gradle.api.plugins.JavaPluginExtension.class)

@@ -314,6 +314,14 @@ public final class RunConfigConfigurator implements Configurator {
      * classpath as a single entry, taking the place of the source set's
      * default split output. The task dependency makes the merge re-run
      * whenever {@code classes} or {@code processResources} changes.
+     *
+     * <p>Also pulls in the AL-045
+     * {@code :disableForgeEarlyWindow} task as a dependency (when
+     * registered — see {@link me.roundaround.allay.config.LaunchPatchConfigurator}'s
+     * Linux+opt-out gate). The task writes
+     * {@code earlyWindowControl = false} into
+     * {@code <runDir>/config/fml.toml} so Forge's fmlearlydisplay
+     * never runs and never trips on Wayland GLFW interactions.
      */
     private void forgeMergedConsumerOutputs(Project project, JavaExec task) {
         TaskProvider<me.roundaround.allay.gamepatch.MergeForgeMainOutputsTask> mergeTask =
@@ -323,6 +331,16 @@ public final class RunConfigConfigurator implements Configurator {
         task.dependsOn(mergeTask);
         task.classpath(project.files(
                 mergeTask.flatMap(me.roundaround.allay.gamepatch.MergeForgeMainOutputsTask::getMergedDirectory)));
+        try {
+            TaskProvider<me.roundaround.allay.gamepatch.DisableForgeEarlyWindowTask> disableEarlyWindowTask =
+                    project.getTasks().named(
+                            me.roundaround.allay.config.LaunchPatchConfigurator.DISABLE_FORGE_EARLY_WINDOW_TASK,
+                            me.roundaround.allay.gamepatch.DisableForgeEarlyWindowTask.class);
+            task.dependsOn(disableEarlyWindowTask);
+        } catch (org.gradle.api.UnknownTaskException ignored) {
+            // Task not registered: opt-out flag set, or non-Linux OS.
+            // The fmlearlydisplay splash runs as Forge ships it.
+        }
     }
 
     /**

@@ -107,6 +107,25 @@ public final class AllayProperties {
      * {@link #neoforgeStripCoremods}.
      */
     public final Provider<Boolean> forgeStripTransformers;
+    /**
+     * Forge-only opt-out for the
+     * {@code :disableForgeEarlyWindow} task. Defaults to {@code true}
+     * on Linux because Forge's {@code fmlearlydisplay} splash fails
+     * on Wayland sessions in two distinct ways — a
+     * {@code glfwInit failed} GUI dialog and a
+     * position-query crash report (AL-045) — both originating in
+     * the same fmlearlydisplay GLFW init path. Disabling the splash
+     * via FML's own {@code earlyWindowControl} config flag lets MC's
+     * later {@code GLX._initGlfw} (which explicitly hints
+     * {@code GLFW_PLATFORM_X11}) be the first GLFW init, sidestepping
+     * the Wayland selection entirely. The task no-ops on
+     * Windows/macOS (which don't hit the Wayland interaction) and on
+     * Forge-server runs. Set
+     * {@code allay_forge_disable_early_window=false} on a
+     * Wayland-clean machine that wants the dev splash back —
+     * runClient will then run with fmlearlydisplay enabled.
+     */
+    public final Provider<Boolean> forgeDisableEarlyWindow;
     public final Provider<String> qslVersion;
     public final Provider<String> jetbrainsAnnotations;
     public final Provider<Boolean> allayPluginMavenLocal;
@@ -153,6 +172,7 @@ public final class AllayProperties {
         this.initLoaderTesting = property("init_loader_testing").map(Boolean::parseBoolean).orElse(false);
         this.neoforgeStripCoremods = property("allay_neoforge_strip_coremods").map(Boolean::parseBoolean).orElse(true);
         this.forgeStripTransformers = property("allay_forge_strip_transformers").map(Boolean::parseBoolean).orElse(true);
+        this.forgeDisableEarlyWindow = property("allay_forge_disable_early_window").map(Boolean::parseBoolean).orElse(true);
         this.qslVersion = property("qsl_version");
         this.jetbrainsAnnotations = property("jetbrains_annotations");
         this.allayPluginMavenLocal = property("allay_plugin_maven_local").map(Boolean::parseBoolean).orElse(true);
