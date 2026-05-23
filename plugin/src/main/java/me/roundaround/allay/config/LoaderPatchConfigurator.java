@@ -5,6 +5,7 @@ import me.roundaround.allay.game.FetchGameJarsTask;
 import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
+import me.roundaround.allay.gamepatch.PatchClientJarForLaunchTask;
 import me.roundaround.allay.loaderpatch.ApplyBinpatchesTask;
 import me.roundaround.allay.loaderpatch.ApplyBytecodeAccessTransformersTask;
 import me.roundaround.allay.loaderpatch.ApplyLoaderAccessTransformersTask;
@@ -395,7 +396,7 @@ public final class LoaderPatchConfigurator implements Configurator {
         Configuration installertoolsConfig = project.getConfigurations()
                 .getByName(INSTALLERTOOLS_CONFIGURATION);
 
-        project.getTasks().register(
+        TaskProvider<ApplyBytecodeAccessTransformersTask> applyBytecodeAtsTask = project.getTasks().register(
                 APPLY_BYTECODE_ATS_TASK, ApplyBytecodeAccessTransformersTask.class, task -> {
                     task.getInputJar().set(
                             applyBinpatchesTask.flatMap(ApplyBinpatchesTask::getOutputJar));
@@ -404,6 +405,43 @@ public final class LoaderPatchConfigurator implements Configurator {
                     task.getInstallertoolsClasspath().from(installertoolsConfig);
                     task.getOutputJar().fileValue(runtimeMcJar);
                 });
+
+        // ── Phase 2d: rewire `patchClientJarForLaunch` input ────────────
+        // LaunchPatchConfigurator (AL-040, runs earlier in the apply
+        // chain) registered the NeoForge `patchClientJarForLaunch`
+        // task with `fetchGameJars`'s raw Mojang client.jar as input.
+        // That made sense before Phase 2 existed — the task injects
+        // META-INF/neoforge.mods.toml + a Minecraft-Dists manifest
+        // attribute + strips MOJANGCS signature blocks on whatever
+        // jar it receives, and pre-Phase 2 the raw jar was the only
+        // candidate for runtimeOnly.
+        //
+        // Now Phase 2's binpatched+AT'd runtime-mc.jar is the right
+        // input — the sentinel injection still needs to happen so
+        // NeoForge's GameLocator recognises the runtime jar at dev
+        // launch, but it needs to land on the FULLY PATCHED bytecode,
+        // not the raw Mojang bytes. Use a lazy configure() to
+        // overwrite the rawClientJar property — last-write-wins on
+        // Gradle Properties means this supersedes
+        // LaunchPatchConfigurator's earlier wiring.
+        //
+        // GameArtifactConfigurator's NeoForge afterEvaluate
+        // (`patchClientJarForLaunch.flatMap(...)::getPatchedJar` →
+        // runtimeOnly) is unchanged — same task name, same output
+        // property, just a different upstream input.
+        //
+        // Gated NeoForge-only: Forge uses a different task name
+        // (`produceClientExtraForForge`, registered by the same
+        // LaunchPatchConfigurator's Forge branch). Forge's Phase 3
+        // runtimeOnly rewiring will land an analogous override on
+        // its task when the Forge half of Phase 2 lands.
+        if (activeLoader == LoaderProfile.NEOFORGE) {
+            project.getTasks().named(LaunchPatchConfigurator.PATCH_CLIENT_JAR_FOR_LAUNCH_TASK,
+                    PatchClientJarForLaunchTask.class).configure(task -> {
+                task.getRawClientJar().set(
+                        applyBytecodeAtsTask.flatMap(ApplyBytecodeAccessTransformersTask::getOutputJar));
+            });
+        }
     }
 
     /**
