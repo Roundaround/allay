@@ -169,20 +169,25 @@ public class AllayPlugin implements Plugin<Project> {
         List<Configurator> configurators = List.of(
                 new CorePluginsConfigurator(properties),
                 new CompilationConfigurator(properties, activeLoader),
-                // LaunchPatchConfigurator registers `:patchClientJarForLaunch`
-                // (NeoForge sentinel) BEFORE GameArtifactConfigurator so the
-                // latter can look the task up by name when wiring the
-                // NeoForge runtimeOnly client.jar swap. Only NeoForge needs
-                // the sentinel; for Fabric / Quilt / Forge the configurator
-                // no-ops (no task registered) and GameArtifactConfigurator
-                // falls through to the raw-jar wiring.
-                new LaunchPatchConfigurator(properties, activeLoader),
-                // GameArtifactConfigurator stays loader-agnostic for Mojang's
-                // artifact-resolution pipeline, with one carve-out: when
-                // activeLoader == NEOFORGE it swaps the raw client.jar on
-                // runtimeOnly for LaunchPatchConfigurator's
-                // patchClientJarForLaunch output.
+                // GameArtifactConfigurator runs BEFORE LaunchPatchConfigurator
+                // (AL-046 Phase 3.5) so the version-suffixed `fetchGameJars_v{ver}`
+                // task is registered before LaunchPatchConfigurator's per-loader
+                // branch tries to look it up. The reverse dependency
+                // (GameArtifactConfigurator's NeoForge `runtimeOnly` carve-out
+                // looks up LaunchPatchConfigurator's `patchClientJarForLaunch`)
+                // is inside an `afterEvaluate` block on the consumer project,
+                // so it sees LaunchPatchConfigurator's registration when it
+                // resolves. Before Phase 3.5 the order was the opposite,
+                // working only because all loader subprojects shared the
+                // same minecraft_version (so fabric's GameArtifactConfigurator
+                // pre-registered the unsuffixed `fetchGameJars` for everyone
+                // before the second subproject's LaunchPatchConfigurator ran).
                 new GameArtifactConfigurator(properties, activeLoader),
+                // LaunchPatchConfigurator registers `:patchClientJarForLaunch`
+                // (NeoForge sentinel) / `:produceClientExtraForForge` (Forge
+                // client-extra rename). Only NeoForge / Forge instantiate
+                // their branch; Fabric / Quilt no-op.
+                new LaunchPatchConfigurator(properties, activeLoader),
                 // NeoForge-only: register `:stripNeoForgeCoremods` that
                 // produces a coremod-disabled copy of neoforge-universal.jar.
                 // RunConfigConfigurator looks it up by name to swap into
