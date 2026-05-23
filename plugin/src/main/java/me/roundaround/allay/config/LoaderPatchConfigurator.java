@@ -6,6 +6,7 @@ import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.loaderpatch.ApplyBinpatchesTask;
+import me.roundaround.allay.loaderpatch.ApplyBytecodeAccessTransformersTask;
 import me.roundaround.allay.loaderpatch.ApplyLoaderAccessTransformersTask;
 import me.roundaround.allay.loaderpatch.ApplyLoaderPatchesTask;
 import me.roundaround.allay.loaderpatch.ExtractBinpatchesTask;
@@ -92,9 +93,26 @@ public final class LoaderPatchConfigurator implements Configurator {
     public static final String APPLY_LOADER_ATS_TASK = "applyLoaderAccessTransformers";
     public static final String EXTRACT_BINPATCHES_TASK = "extractBinpatches";
     public static final String APPLY_BINPATCHES_TASK = "applyBinpatches";
+    public static final String APPLY_BYTECODE_ATS_TASK = "applyBytecodeAccessTransformers";
 
     /** Configuration that resolves the binarypatcher CLI tool's fatjar. */
     private static final String BINARYPATCHER_CONFIGURATION = "binarypatcher";
+
+    /**
+     * Per-loader installertools configuration name + coord. The same
+     * tool {@link GameArtifactConfigurator}'s root-project
+     * {@code installertools} configuration resolves; we register a
+     * parallel per-loader copy here because
+     * {@link ApplyBytecodeAccessTransformersTask} runs from a loader
+     * subproject and cross-project Configuration access trips
+     * Gradle 9's CC guard. Coord pinned to match
+     * {@link GameArtifactConfigurator}'s pin (bump in lockstep so the
+     * tool version used for both merge and bytecode-AT passes stays
+     * consistent).
+     */
+    private static final String INSTALLERTOOLS_CONFIGURATION = "installertoolsLoader";
+    private static final String INSTALLERTOOLS_COORDINATES =
+            "net.neoforged.installertools:installertools:4.0.16:fatjar";
 
     /**
      * Root-project configuration that resolves the JST CLI bundle. Idempotent
@@ -140,6 +158,7 @@ public final class LoaderPatchConfigurator implements Configurator {
         File atPatchedSrcDir = loaderCache.resolve("at-patched-src").toFile();
         File binpatchesFile = loaderCache.resolve("binpatches.lzma").toFile();
         File binpatchedMcJar = loaderCache.resolve("binpatched-mc.jar").toFile();
+        File runtimeMcJar = loaderCache.resolve("runtime-mc.jar").toFile();
 
         // Per-loader-subproject JST configuration. Cross-project
         // Configuration access (registering JST on root and reading
@@ -356,7 +375,7 @@ public final class LoaderPatchConfigurator implements Configurator {
         TaskProvider<MergeMinecraftJarsTask> mergeJars = project.getRootProject().getTasks()
                 .named("mergeMinecraftJars", MergeMinecraftJarsTask.class);
 
-        project.getTasks().register(
+        TaskProvider<ApplyBinpatchesTask> applyBinpatchesTask = project.getTasks().register(
                 APPLY_BINPATCHES_TASK, ApplyBinpatchesTask.class, task -> {
                     task.getCleanJar().set(mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));
                     task.getPatchesFile().set(
@@ -366,6 +385,52 @@ public final class LoaderPatchConfigurator implements Configurator {
                     task.getBinarypatcherClasspath().from(binarypatcherConfig);
                     task.getOutputJar().fileValue(binpatchedMcJar);
                 });
+
+        // ── Phase 2c: bytecode-level access-transformer pass ─────────────
+        // Same installertools PROCESS_MINECRAFT_JAR task we use for
+        // merging client+server, but in `--access-transformer` mode.
+        // Per-loader installertools configuration so the loader
+        // subproject can resolve it without cross-project CC issues.
+        ensureInstallertoolsConfiguration(project);
+        Configuration installertoolsConfig = project.getConfigurations()
+                .getByName(INSTALLERTOOLS_CONFIGURATION);
+
+        project.getTasks().register(
+                APPLY_BYTECODE_ATS_TASK, ApplyBytecodeAccessTransformersTask.class, task -> {
+                    task.getInputJar().set(
+                            applyBinpatchesTask.flatMap(ApplyBinpatchesTask::getOutputJar));
+                    task.getAtsDirectory().set(
+                            extractAtsTask.flatMap(ExtractLoaderAccessTransformersTask::getOutputDirectory));
+                    task.getInstallertoolsClasspath().from(installertoolsConfig);
+                    task.getOutputJar().fileValue(runtimeMcJar);
+                });
+    }
+
+    /**
+     * Idempotent registration of the {@code installertoolsLoader}
+     * Configuration on the loader subproject. Mirror of
+     * {@link GameArtifactConfigurator#ensureInstallertoolsConfiguration}
+     * but per-loader (cross-project Configuration access for resolved
+     * artifacts trips Gradle 9's CC guard from a subproject context).
+     * Gradle's module-download cache deduplicates the actual artifact
+     * across N loader subprojects + the root project's parallel
+     * registration, so the per-subproject cost is just the
+     * Configuration bookkeeping.
+     */
+    private static void ensureInstallertoolsConfiguration(Project loaderProject) {
+        if (loaderProject.getConfigurations().findByName(INSTALLERTOOLS_CONFIGURATION) != null) {
+            return;
+        }
+        loaderProject.getConfigurations().create(INSTALLERTOOLS_CONFIGURATION, cfg -> {
+            cfg.setCanBeConsumed(false);
+            cfg.setCanBeResolved(true);
+            cfg.setTransitive(false);
+            cfg.setDescription(
+                    "Installertools fatjar classpath for `applyBytecodeAccessTransformers` "
+                            + "(AL-046 Phase 2c). Same tool MergeMinecraftJarsTask uses, but "
+                            + "invoked in `--access-transformer` mode on the binpatched MC jar.");
+        });
+        loaderProject.getDependencies().add(INSTALLERTOOLS_CONFIGURATION, INSTALLERTOOLS_COORDINATES);
     }
 
     /**
