@@ -7,6 +7,7 @@ import org.gradle.api.provider.Property;
 import org.gradle.api.provider.SetProperty;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
+import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
@@ -19,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarInputStream;
 import java.util.jar.JarOutputStream;
@@ -100,6 +102,29 @@ public abstract class StripLibraryLoaderManifestsTask extends DefaultTask {
     @Input
     public abstract SetProperty<String> getGeneratedClassFqns();
 
+    /**
+     * Optional value to stamp into each library JAR's MANIFEST.MF main
+     * attributes as {@code FMLModType: <value>}. Forge uses this
+     * attribute to decide which classloader layer to put a JAR in.
+     * Libraries with no value default to "treat as a JPMS auto-module
+     * in a separate classloader from the GAME layer," which trips
+     * {@code LinkageError: loader constraint violation} when the
+     * library references types Forge defines in the GAME-layer
+     * classloader (event-bus, registries, etc.) because two layers
+     * end up with disjoint copies of the same Class objects.
+     *
+     * <p>Canonical value for libraries used by mods: {@code GAMELIBRARY}
+     * — same value {@code mixinextras-forge} declares for the same
+     * reason. Wired in by
+     * {@link me.roundaround.allay.config.LibraryBundleConfigurator} only when
+     * {@code activeLoader == FORGE}; NeoForge / Fabric / Quilt don't
+     * suffer the loader-constraint issue at runtime and leave this
+     * unset.
+     */
+    @Input
+    @Optional
+    public abstract Property<String> getFmlModType();
+
     @OutputDirectory
     public abstract DirectoryProperty getOutputDirectory();
 
@@ -118,6 +143,7 @@ public abstract class StripLibraryLoaderManifestsTask extends DefaultTask {
         String manifestPath = getManifestPath().get();
         Set<String> classEntries = toClassEntrySet(getGeneratedClassFqns().getOrElse(Set.of()));
         Set<String> classPrefixes = toClassPrefixSet(getGeneratedClassFqns().getOrElse(Set.of()));
+        String fmlModType = getFmlModType().getOrNull();
         int manifestStripped = 0;
         int classStripped = 0;
         int copiedThrough = 0;
@@ -127,7 +153,7 @@ public abstract class StripLibraryLoaderManifestsTask extends DefaultTask {
                 continue;
             }
             Path output = outputDir.resolve(jar.getName());
-            StripResult result = stripJar(jar.toPath(), output, manifestPath, classEntries, classPrefixes);
+            StripResult result = stripJar(jar.toPath(), output, manifestPath, classEntries, classPrefixes, fmlModType);
             if (result.removedManifest) {
                 manifestStripped++;
             }
@@ -176,11 +202,24 @@ public abstract class StripLibraryLoaderManifestsTask extends DefaultTask {
             Path output,
             String manifestEntryToSkip,
             Set<String> classEntriesToSkip,
-            Set<String> classPrefixesToSkip) throws IOException {
+            Set<String> classPrefixesToSkip,
+            String fmlModType) throws IOException {
         boolean foundManifest = false;
         int removedClasses = 0;
         try (JarInputStream in = new JarInputStream(Files.newInputStream(input))) {
             Manifest manifest = in.getManifest();
+            if (fmlModType != null && !fmlModType.isBlank()) {
+                // Stamp FMLModType into the main attributes of the
+                // outgoing manifest. Forge's BootstrapLauncher reads
+                // this to route the JAR into the GAME-layer classloader
+                // alongside mods (sharing event-bus / registry Class
+                // objects) rather than as a separate auto-module.
+                if (manifest == null) {
+                    manifest = new Manifest();
+                    manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+                }
+                manifest.getMainAttributes().putValue("FMLModType", fmlModType);
+            }
             try (JarOutputStream out = manifest == null
                     ? new JarOutputStream(Files.newOutputStream(output))
                     : new JarOutputStream(Files.newOutputStream(output), manifest)) {

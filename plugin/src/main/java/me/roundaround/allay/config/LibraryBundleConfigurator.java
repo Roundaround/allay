@@ -189,6 +189,24 @@ public final class LibraryBundleConfigurator implements Configurator {
                     task.getLibraryJars().from(bundle);
                     task.getManifestPath().set(manifestPath);
                     task.getGeneratedClassFqns().set(bundleInfoFqns);
+                    // Forge-only: stamp FMLModType=GAMELIBRARY into
+                    // each stripped library's MANIFEST.MF so Forge's
+                    // BootstrapLauncher routes the jar into the
+                    // GAME-layer classloader alongside mods, instead
+                    // of as a separate JPMS auto-module. Without the
+                    // marker, library classes referencing Forge
+                    // GAME-layer types (event-bus BUS fields,
+                    // registries, etc.) trip LinkageError: loader
+                    // constraint violation at runtime because the
+                    // auto-module's classloader has its own disjoint
+                    // copies of those Class objects. Same value
+                    // mixinextras-forge declares for the same reason.
+                    // NeoForge / Fabric / Quilt have different
+                    // classloader topology that doesn't trip on the
+                    // loader-constraint issue; leave unset.
+                    if (activeLoader == LoaderProfile.FORGE) {
+                        task.getFmlModType().set("GAMELIBRARY");
+                    }
                     task.getOutputDirectory().set(project.getLayout().getBuildDirectory()
                             .dir("allay/stripped-libraries"));
                 });
