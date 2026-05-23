@@ -17,7 +17,7 @@ Granular commits over batching, even for small intermediate changes. The standin
 
 ## Predecessor reference: `../roundalib-gradle`
 
-A working predecessor lives at `../roundalib-gradle`. It implements much of what `SPEC.md` describes, but predates the "no upstream toolchain" architectural commitment — it applies and depends on Fabric Loom for game-artifact resolution, run configs, and the Minecraft dependency wiring.
+A working predecessor lives at `../roundalib-gradle`. It implements much of what `SPEC.md` describes, but predates the "no upstream toolchain" architectural commitment — it applies and depends on Fabric Loom for game-artifact resolution, run configs, and the Minecraft dependency wiring. (Note: per SPEC §1.1, "no upstream toolchain" forbids depending on Loom / ForgeGradle / ModDevGradle as Gradle plugins; it does NOT forbid implementing the functionality those plugins provide. Allay re-implements everything they do — including loader source-patch application, dev-mode classpath layering, etc. — directly. See SPEC §5.20 for the runtime-side patch pipeline that NeoForge / Forge dev runs require.)
 
 **Worth copying** (architecture, patterns, utilities):
 - DSL extension shapes and the configurator-chain layout.
