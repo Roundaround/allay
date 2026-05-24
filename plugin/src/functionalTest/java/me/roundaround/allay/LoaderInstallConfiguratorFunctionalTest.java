@@ -10,14 +10,14 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Writer;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Configurator registration semantics for the production-install pipeline.
  * Verifies the {@code installProductionLoaderClient} + {@code parseLaunchProfile}
- * pair always registers on NeoForge / Forge subprojects and never on
- * Fabric (no installer step for that loader).
+ * pair registers on every supported loader — Fabric, NeoForge, Forge —
+ * after the Fabric unification routed runClient through the same install +
+ * parseLaunchProfile + configureFromLaunchProfile chain as the FML loaders.
  *
  * <p>Doesn't execute the tasks — that requires network access to Mojang
  * + the loader Maven. End-to-end coverage lives in
@@ -49,13 +49,19 @@ class LoaderInstallConfiguratorFunctionalTest {
     }
 
     @Test
-    void tasksNotRegisteredOnFabric() throws IOException {
+    void tasksRegisteredOnFabric() throws IOException {
+        // The Fabric unification routes runClient through the same
+        // production-install pipeline NeoForge / Forge use — Fabric's
+        // installer drops sponge-mixin / ASM / mixinextras / intermediary
+        // libraries under the launch profile, and parseLaunchProfile
+        // surfaces them on compileClasspath + runtimeClasspath. The pair
+        // therefore registers on Fabric subprojects too.
         writeBuild("", fabricProps());
         String out = run("tasks", "--group", "Allay", "--all").getOutput();
-        assertFalse(out.contains("installProductionLoaderClient"),
-                "installProductionLoaderClient absent on Fabric: " + out);
-        assertFalse(out.contains("parseLaunchProfile"),
-                "parseLaunchProfile absent on Fabric: " + out);
+        assertTrue(out.contains("installProductionLoaderClient"),
+                "installProductionLoaderClient registered on Fabric: " + out);
+        assertTrue(out.contains("parseLaunchProfile"),
+                "parseLaunchProfile registered on Fabric: " + out);
     }
 
     @Test

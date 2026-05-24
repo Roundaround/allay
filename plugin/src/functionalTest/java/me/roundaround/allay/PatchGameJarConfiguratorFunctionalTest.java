@@ -77,14 +77,36 @@ class PatchGameJarConfiguratorFunctionalTest {
                         // for their static paths — the TaskProvider chains
                         // resolve to paths set via fileValue(...) at apply time,
                         // no task execution needed.
+                        //
+                        // The launchClasspath FileCollectionDependency (added
+                        // by GameArtifactConfigurator when Fabric / NeoForge /
+                        // Forge route through the production install pipeline)
+                        // is backed by parseLaunchProfile.flatMap(...), which
+                        // adds a "task must have completed" lock that fires on
+                        // this resolution path because describeClasspaths
+                        // doesn't depend on parseLaunchProfile. Skip those
+                        // entries silently — the assertions below check for
+                        // the PatchGameJar + raw-MC contributions, both of
+                        // which are backed by fileValue-set properties and
+                        // resolve at probe time without task completion.
                         val compileOnly = configs.getByName("compileOnly")
                         val runtimeOnly = configs.getByName("runtimeOnly")
                         compileOnly.dependencies.withType(FileCollectionDependency::class.java)
-                            .flatMap { it.files.files }
-                            .forEach { println("COMPILE_ONLY: " + it.absolutePath) }
+                            .forEach { dep ->
+                                try {
+                                    dep.files.files.forEach { println("COMPILE_ONLY: " + it.absolutePath) }
+                                } catch (e: Exception) {
+                                    // Un-resolvable at probe time — see comment above.
+                                }
+                            }
                         runtimeOnly.dependencies.withType(FileCollectionDependency::class.java)
-                            .flatMap { it.files.files }
-                            .forEach { println("RUNTIME_ONLY: " + it.absolutePath) }
+                            .forEach { dep ->
+                                try {
+                                    dep.files.files.forEach { println("RUNTIME_ONLY: " + it.absolutePath) }
+                                } catch (e: Exception) {
+                                    // Un-resolvable at probe time — see comment above.
+                                }
+                            }
                     }
                 }
                 """);

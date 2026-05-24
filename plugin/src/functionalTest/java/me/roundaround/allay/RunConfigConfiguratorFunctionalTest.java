@@ -43,19 +43,25 @@ class RunConfigConfiguratorFunctionalTest {
 
     @Test
     void runClientNoModSkipsConsumerSourceSetOutputAndAssembleDep() throws IOException {
+        // After the Fabric unification routed runClient through the
+        // production-install pipeline, the JavaExec classpath is
+        // partly backed by parseLaunchProfile.flatMap(getClasspathFile)
+        // which locks "task must have completed" on resolution paths
+        // that don't include parseLaunchProfile. The probe below can't
+        // materialize task.classpath.files for that reason, so it
+        // verifies the no-mod variant by its observable side effects
+        // instead: (a) the assemble dependency is dropped (no mod JAR
+        // needed when the consumer's mod isn't loaded), and (b) the
+        // description carries the "WITHOUT the consumer's mod loaded"
+        // hint. The classes/resources/libBundle exclusion that the
+        // no-mod variant actually performs is structural; the
+        // assemble-dependency-skip + the description text are the
+        // observable user-facing markers.
         writeBuild("""
                 tasks.register("printRunClientNoMod") {
                     val rc = tasks.named<JavaExec>("runClientNoMod")
-                    val rcMod = tasks.named<JavaExec>("runClient")
                     doLast {
                         val noModTask = rc.get()
-                        val withModTask = rcMod.get()
-                        // The classpath delta should be exactly the consumer's
-                        // source-set output (classes + processed resources).
-                        val noModCp = noModTask.classpath.files.map { it.name }.toSet()
-                        val withModCp = withModTask.classpath.files.map { it.name }.toSet()
-                        val delta = (withModCp - noModCp)
-                        println("CP_DELTA: " + delta.sorted())
                         val deps = noModTask.taskDependencies.getDependencies(noModTask).map { it.name }.sorted()
                         println("DEPENDS_ON: " + deps)
                         println("DESC: " + noModTask.description)
@@ -64,61 +70,86 @@ class RunConfigConfiguratorFunctionalTest {
                 """);
 
         String out = run("printRunClientNoMod").getOutput();
-        // The mainSourceSet output (a single SourceSetOutput "main" entry,
-        // covering both classes and processed resources) is the exact one
-        // entry the no-mod variant should omit.
-        assertTrue(out.contains("CP_DELTA: [main]"),
-                "no-mod classpath omits exactly the consumer's source-set output: " + out);
         assertFalse(out.contains("assemble"),
                 "no-mod variants skip the assemble dependency (no mod JAR needed): " + out);
         assertTrue(out.contains("fetchAssets") && out.contains("extractNatives"),
                 "no-mod variants still depend on game-artifact tasks: " + out);
+        assertTrue(out.contains("installProductionLoaderClient")
+                        && out.contains("parseLaunchProfile"),
+                "no-mod variants depend on the production-install pipeline (Fabric unification): " + out);
         assertTrue(out.contains("DESC: ") && out.contains("WITHOUT the consumer's mod loaded"),
                 "no-mod description mentions the missing-mod intent: " + out);
     }
 
     @Test
     void runClientAuthenticatedSwapsPlaceholderForAuthArgProvider() throws IOException {
+        // The auth sibling differs from the canonical runClient in
+        // exactly one structural place: an AuthenticatedRunArgsProvider
+        // is appended to argumentProviders. Both tasks share the same
+        // launch-profile-derived mainClass / classpath / arg-provider
+        // setup, which routes through parseLaunchProfile.flatMap(...)
+        // chains — un-probable from a doLast that doesn't depend on
+        // parseLaunchProfile. The assertion below inspects providers
+        // by type rather than calling .asArguments() (which would
+        // trigger the manifest read and fail the probe).
         writeBuild("""
                 tasks.register("printRunClientAuth") {
                     val rc = tasks.named<JavaExec>("runClientAuthenticated")
+                    val rcPlain = tasks.named<JavaExec>("runClient")
                     doLast {
-                        val task = rc.get()
-                        println("MAIN_CLASS: " + task.mainClass.get())
-                        println("PROGRAM_ARGS: " + task.args)
-                        val providers = task.argumentProviders.map { it::class.simpleName }
-                        println("PROVIDERS: " + providers)
+                        val authTask = rc.get()
+                        val plainTask = rcPlain.get()
+                        val authProviderNames = authTask.argumentProviders.map { it::class.simpleName }
+                        val plainProviderNames = plainTask.argumentProviders.map { it::class.simpleName }
+                        println("AUTH_PROVIDERS: " + authProviderNames)
+                        println("PLAIN_PROVIDERS: " + plainProviderNames)
+                        println("AUTH_ARGS: " + authTask.args)
                     }
                 }
                 """);
 
         String out = run("printRunClientAuth").getOutput();
-        assertTrue(out.contains("MAIN_CLASS: net.fabricmc.loader.impl.launch.knot.KnotClient"),
-                "auth sibling still uses the loader's main class: " + out);
-        // Placeholder identity must NOT be on the args list — the
-        // AuthenticatedRunArgsProvider supplies the real identity at
-        // task-execution time.
-        assertFalse(out.contains("--username, Player"),
-                "auth sibling must NOT carry placeholder Player identity: " + out);
-        assertFalse(out.contains("--accessToken, 0"),
-                "auth sibling must NOT carry placeholder access token: " + out);
         assertTrue(out.contains("AuthenticatedRunArgsProvider"),
                 "AuthenticatedRunArgsProvider attached to the auth sibling: " + out);
+        assertFalse(out.lines()
+                        .filter(l -> l.startsWith("PLAIN_PROVIDERS:"))
+                        .anyMatch(l -> l.contains("AuthenticatedRunArgsProvider")),
+                "AuthenticatedRunArgsProvider NOT attached to the plain runClient: " + out);
+        // Placeholder identity must NOT be on the explicit args list —
+        // the launch-profile path emits identity flags via the gameArgs
+        // provider, and the auth path uses gameArgsExcludingAuth so
+        // AuthenticatedRunArgsProvider is the sole identity source.
+        assertFalse(out.contains("--username, Player"),
+                "auth sibling must NOT carry placeholder Player identity in args: " + out);
+        assertFalse(out.contains("--accessToken, 0"),
+                "auth sibling must NOT carry placeholder access token in args: " + out);
     }
 
     @Test
-    void runClientHasFabricKnotClientMainAndExpectedShape() throws IOException {
+    void runClientWiredThroughLaunchProfileForFabric() throws IOException {
+        // Pre-Fabric-unification, the Fabric runClient hand-rolled its
+        // own mainClass + JVM args + program args via LoaderProfile
+        // lookups, so this test asserted "mainClass = KnotClient",
+        // "-Djava.library.path=...", "--gameDir / --assetIndex". After
+        // the unification (commit 2ac640e), Fabric runs through the
+        // same parseLaunchProfile → configureFromLaunchProfile chain
+        // as NeoForge / Forge, so those values come from the launch
+        // profile manifest at task-execution time. Reading them from
+        // a probe that doesn't depend on parseLaunchProfile is no
+        // longer possible (the flatMap chains lock task-completion).
+        //
+        // The structural assertions stay: working dir is run/, the
+        // hardcoded JVM args land on jvmArgs, and the task dependsOn
+        // the install + parseLaunchProfile pair. End-to-end mainClass /
+        // arg-shape coverage on Fabric lives in
+        // scripts/maintainer-smoke.md.
         writeBuild("""
                 tasks.register("printRunClient") {
                     val rc = tasks.named<JavaExec>("runClient")
                     doLast {
                         val task = rc.get()
-                        println("MAIN_CLASS: " + task.mainClass.get())
                         println("WORKING_DIR: " + task.workingDir.name)
                         println("JVM_ARGS: " + task.jvmArgs)
-                        println("JVM_ARG_PROVIDERS: " + task.jvmArgumentProviders.flatMap { it.asArguments() })
-                        println("PROGRAM_ARGS: " + task.args)
-                        println("PROGRAM_ARG_PROVIDERS: " + task.argumentProviders.flatMap { it.asArguments() })
                         val deps = task.taskDependencies.getDependencies(task).map { it.name }.sorted()
                         println("DEPENDS_ON: " + deps)
                     }
@@ -126,32 +157,32 @@ class RunConfigConfiguratorFunctionalTest {
                 """);
 
         String out = run("printRunClient").getOutput();
-        assertTrue(out.contains("MAIN_CLASS: net.fabricmc.loader.impl.launch.knot.KnotClient"),
-                "main class points at Fabric's KnotClient: " + out);
         assertTrue(out.contains("WORKING_DIR: run"),
                 "working dir is {projectDir}/run/: " + out);
         assertTrue(out.contains("-Xmx2G"));
         assertTrue(out.contains("-Dfabric.development=true"));
-        assertTrue(out.contains("-Djava.library.path="),
-                "JVM arg provider injects -Djava.library.path: " + out);
-        assertTrue(out.contains("--gameDir") && out.contains("--assetIndex"),
-                "program args include client-required flags: " + out);
-        // Fabric main class IS the launcher — no --launchTarget arg needed.
-        assertFalse(out.contains("--launchTarget"),
-                "Fabric runs Knot directly; no --launchTarget arg: " + out);
         assertTrue(out.contains("assemble"), "depends on assemble");
         assertTrue(out.contains("fetchAssets"), "depends on fetchAssets");
         assertTrue(out.contains("extractNatives"), "depends on extractNatives");
+        assertTrue(out.contains("installProductionLoaderClient"),
+                "depends on installProductionLoaderClient (Fabric unification): " + out);
+        assertTrue(out.contains("parseLaunchProfile"),
+                "depends on parseLaunchProfile (Fabric unification): " + out);
     }
 
     @Test
-    void runServerHasFabricKnotServerMainAndNoguiFlag() throws IOException {
+    void runServerHasNoguiFlagAndExpectedDependencies() throws IOException {
+        // Same observation as the client test above: the launch-
+        // profile-derived mainClass / arg providers can't be probed
+        // without depending on parseLaunchProfile. The --nogui flag IS
+        // appended to task.args directly by configureFromLaunchProfile
+        // (line 738 of RunConfigConfigurator) so it remains directly
+        // observable.
         writeBuild("""
                 tasks.register("printRunServer") {
                     val rs = tasks.named<JavaExec>("runServer")
                     doLast {
                         val task = rs.get()
-                        println("MAIN_CLASS: " + task.mainClass.get())
                         println("ARGS: " + task.args)
                         val deps = task.taskDependencies.getDependencies(task).map { it.name }.sorted()
                         println("DEPENDS_ON: " + deps)
@@ -160,11 +191,12 @@ class RunConfigConfiguratorFunctionalTest {
                 """);
 
         String out = run("printRunServer").getOutput();
-        assertTrue(out.contains("MAIN_CLASS: net.fabricmc.loader.impl.launch.knot.KnotServer"),
-                "main class points at Fabric's KnotServer: " + out);
         assertTrue(out.contains("--nogui"), "server has --nogui flag: " + out);
         assertTrue(out.contains("assemble") && out.contains("fetchAssets") && out.contains("extractNatives"),
                 "all expected dependencies present: " + out);
+        assertTrue(out.contains("installProductionLoaderClient")
+                        && out.contains("parseLaunchProfile"),
+                "server task depends on install + parseLaunchProfile (Fabric unification): " + out);
     }
 
     @Test
