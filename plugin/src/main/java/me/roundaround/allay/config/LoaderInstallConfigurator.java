@@ -2,54 +2,49 @@ package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.install.InstallLoaderHeadlessTask;
+import me.roundaround.allay.install.ParseLaunchProfileTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
+import org.gradle.api.tasks.TaskProvider;
 
 import java.io.File;
 import java.nio.file.Path;
 import java.util.Set;
 
 /**
- * AL-047 Phase A: register {@code :installProductionLoaderClient} on
- * NeoForge / Forge subprojects. The task invokes the loader's official
- * installer headlessly into a per-Gradle-user-home cache; AL-047 Phase
- * B will rewire the compile classpath onto the install output and
- * Phase C will rewire {@code runClient} to launch via the install's
- * launch profile.
+ * Registers the production-install runtime pipeline for NeoForge / Forge
+ * subprojects:
  *
- * <h2>Opt-in</h2>
+ * <ul>
+ *   <li>{@code :installProductionLoaderClient} — invokes the loader's
+ *       official installer headlessly into the per-Gradle-user-home
+ *       cache.</li>
+ *   <li>{@code :parseLaunchProfile} — reads the install's launch profile
+ *       JSON + its {@code inheritsFrom} chain into a flat manifest +
+ *       classpath text file that compile + runtime wiring consume.</li>
+ * </ul>
  *
- * Gated behind {@link AllayProperties#useProductionInstall} (property
- * key {@code allay_use_production_install}, defaults to {@code false})
- * for the duration of AL-047's migration. While AL-046's runtime
- * pipeline stays the default, examplemod opts in with
- * {@code allay_use_production_install=true} on a per-subproject basis
- * to validate the new path. Once Phase D ships and end-to-end works on
- * all three loaders, the default flips and the flag retires.
- *
- * <h2>No-ops</h2>
- *
- * Fabric / Quilt have no installer step — fabric-loader is just a
- * launcher + a jar dep, no patched MC. The configurator returns early
- * for those loaders; AL-047 Phase C handles their runtime via the
- * existing knot/loader entry point.
+ * No-op on Fabric / Quilt (those loaders have no installer step; their
+ * runtime is the launcher coord directly).
  */
 public final class LoaderInstallConfigurator implements Configurator {
 
     /**
-     * Task name {@link RunConfigConfigurator}'s Phase C rewrite will
-     * look up to wire its launch profile resolver. The constant lives
-     * on the producer side so a refactor moving the registration
-     * updates both ends automatically.
+     * Task name {@link RunConfigConfigurator} looks up to wire its
+     * launch profile resolver.
      */
     public static final String INSTALL_PRODUCTION_LOADER_CLIENT_TASK = "installProductionLoaderClient";
 
     /**
-     * Detached-config name for the installer-jar resolve. Public so
-     * AL-047 Phase B / Phase C can reference the same coord shape
-     * without copying the string.
+     * Task name compile + runtime wiring looks up to retrieve the
+     * parsed manifest + classpath list.
+     */
+    public static final String PARSE_LAUNCH_PROFILE_TASK = "parseLaunchProfile";
+
+    /**
+     * Maven classifier used to resolve the loader's installer jar.
      */
     public static final String INSTALLER_CLASSIFIER = "installer";
 
@@ -63,12 +58,7 @@ public final class LoaderInstallConfigurator implements Configurator {
 
     @Override
     public void apply(Project project) {
-        if (!properties.useProductionInstall.get()) {
-            return;
-        }
         if (activeLoader != LoaderProfile.NEOFORGE && activeLoader != LoaderProfile.FORGE) {
-            // Fabric / Quilt: no installer step. AL-047 Phase C resolves
-            // their runtime via the launcher coord directly.
             return;
         }
 
@@ -76,10 +66,6 @@ public final class LoaderInstallConfigurator implements Configurator {
         String mcVersion = properties.minecraftVersion.get();
         String mcSegment = properties.loaderMcSegment.get();
 
-        // Installer coord shape — same `<launcher-coord>:<classifier>@jar`
-        // shape AL-046's userdev resolver uses, just with the
-        // `installer` classifier. `launcherCoordinate` already handles
-        // Forge's mc-version prefix convention.
         String installerCoord = activeLoader.launcherCoordinate(loaderVersion, mcSegment)
                 + ":" + INSTALLER_CLASSIFIER + "@jar";
 
@@ -94,13 +80,13 @@ public final class LoaderInstallConfigurator implements Configurator {
                 loaderVersion,
                 mcVersion);
 
-        project.getTasks().register(
+        TaskProvider<InstallLoaderHeadlessTask> installTask = project.getTasks().register(
                 INSTALL_PRODUCTION_LOADER_CLIENT_TASK, InstallLoaderHeadlessTask.class, task -> {
                     task.getInstallerJar().fileProvider(project.provider(() -> {
                         Set<File> files = installerResolver.getFiles();
                         if (files.isEmpty()) {
                             throw new IllegalStateException(
-                                    "Allay AL-047: installer-jar resolution returned no files for "
+                                    "Allay: installer-jar resolution returned no files for "
                                             + installerCoord + " — check loader_version + the "
                                             + "loader's official Maven repo registration in "
                                             + "CompilationConfigurator.");
@@ -112,18 +98,77 @@ public final class LoaderInstallConfigurator implements Configurator {
                     task.getMinecraftVersion().set(mcVersion);
                     task.getInstallDirectory().set(installDir.toFile());
                 });
+
+        String profileId = launchProfileId(activeLoader, loaderVersion, mcSegment);
+        File parseOutDir = new File(project.getProjectDir(), ".gradle/allay/install");
+        project.getTasks().register(
+                PARSE_LAUNCH_PROFILE_TASK, ParseLaunchProfileTask.class, task -> {
+                    task.dependsOn(installTask);
+                    task.getInstallDirectory().set(installDir.toFile());
+                    task.getLoaderProfileId().set(profileId);
+                    task.getManifestFile().fileValue(new File(parseOutDir, "launch-profile.json"));
+                    task.getClasspathFile().fileValue(new File(parseOutDir, "launch-classpath.txt"));
+                });
     }
 
     /**
-     * Per-user cache root for headless-install outputs. Sibling of
+     * Per-user cache root for headless-install outputs. Same
+     * {@code (loader, loaderVer, mcVer)} keying as
      * {@link LoaderPatchConfigurator#loaderCacheRoot(Path, String, String, String)}
-     * — same {@code (loader, loaderVer, mcVer)} keying so a consumer
-     * project on the same triple shares the install across builds and
-     * across consumer projects on the same machine.
+     * so consumer projects on the same triple share the install
+     * across builds.
      */
     public static Path installCacheRoot(Path gradleUserHome, String loaderId, String loaderVer, String mcVer) {
         return gradleUserHome.resolve("caches/allay/loader-install")
                 .resolve(loaderId)
                 .resolve(loaderVer + "-mc" + mcVer);
+    }
+
+    /**
+     * Convention for the launch profile id the installer writes —
+     * the subdirectory name under {@code <install>/versions/}.
+     *
+     * <ul>
+     *   <li>NeoForge: {@code neoforge-<loaderVersion>}.</li>
+     *   <li>Forge: {@code <mcSegment>-forge-<loaderVersion>}.</li>
+     * </ul>
+     */
+    public static String launchProfileId(LoaderProfile loader, String loaderVersion, String mcSegment) {
+        return switch (loader) {
+            case NEOFORGE -> "neoforge-" + loaderVersion;
+            case FORGE -> mcSegment + "-forge-" + loaderVersion;
+            default -> throw new IllegalArgumentException(
+                    "Launch profile id only defined for NeoForge / Forge; got " + loader);
+        };
+    }
+
+    /**
+     * Relative path (under the install directory) to the loader's
+     * patched-MC jar. Per-loader convention:
+     *
+     * <ul>
+     *   <li>NeoForge: {@code libraries/net/neoforged/minecraft-client-patched/<loaderVer>/minecraft-client-patched-<loaderVer>.jar}.
+     *       Produced by the installer's {@code PROCESS_MINECRAFT_JAR}
+     *       step (LZMA binpatcher) and discovered at runtime by FML
+     *       through {@code -DlibraryDirectory=...}, not via the launch
+     *       profile's libraries list.</li>
+     *   <li>Forge: {@code libraries/net/minecraftforge/forge/<launcherCoord>/forge-<launcherCoord>-client.jar}.
+     *       Named explicitly in the launch profile as
+     *       {@code net.minecraftforge:forge:V:client}.</li>
+     * </ul>
+     */
+    public static String patchedMinecraftJarRelativePath(
+            LoaderProfile loader, String loaderVersion, String mcSegment) {
+        return switch (loader) {
+            case NEOFORGE -> "libraries/net/neoforged/minecraft-client-patched/"
+                    + loaderVersion + "/minecraft-client-patched-" + loaderVersion + ".jar";
+            case FORGE -> {
+                String launcherCoord = mcSegment + "-" + loaderVersion;
+                yield "libraries/net/minecraftforge/forge/" + launcherCoord
+                        + "/forge-" + launcherCoord + "-client.jar";
+            }
+            default -> throw new IllegalArgumentException(
+                    "Patched MC jar path only defined for NeoForge / Forge; got " + loader);
+        };
     }
 }

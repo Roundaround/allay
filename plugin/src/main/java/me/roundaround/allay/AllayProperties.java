@@ -153,24 +153,6 @@ public final class AllayProperties {
      * runClient will then run with fmlearlydisplay enabled.
      */
     public final Provider<Boolean> forgeDisableEarlyWindow;
-    /**
-     * AL-047 Phase A opt-in: route the active loader subproject through
-     * the production-install runtime model
-     * ({@code installProductionLoaderClient} → AL-047 Phase B/C wiring)
-     * instead of AL-046's binpatch+AT runtime pipeline (§5.20.3).
-     * Defaults to {@code false} while AL-047 is in flight so existing
-     * consumers keep getting the AL-046 runtime; flip per-subproject
-     * with {@code allay_use_production_install=true} in
-     * {@code gradle.properties} to validate the new path. Once AL-047
-     * Phase D ships and end-to-end works on all three loaders, the
-     * default flips and the flag retires.
-     *
-     * <p>No-op on Fabric / Quilt subprojects — those loaders have no
-     * installer step, and their runtime path is unaffected by this
-     * flag in Phase A. AL-047 Phase C will handle their launch via
-     * the existing knot/loader entry point.
-     */
-    public final Provider<Boolean> useProductionInstall;
     public final Provider<String> qslVersion;
     public final Provider<String> jetbrainsAnnotations;
     public final Provider<Boolean> allayPluginMavenLocal;
@@ -229,11 +211,6 @@ public final class AllayProperties {
         this.neoforgeStripCoremods = property("allay_neoforge_strip_coremods").map(Boolean::parseBoolean).orElse(false);
         this.forgeStripTransformers = property("allay_forge_strip_transformers").map(Boolean::parseBoolean).orElse(false);
         this.forgeDisableEarlyWindow = property("allay_forge_disable_early_window").map(Boolean::parseBoolean).orElse(false);
-        // AL-047 Phase A opt-in: gates LoaderInstallConfigurator's
-        // task registration. Defaults to false until the AL-047
-        // migration finishes; flip per-subproject in gradle.properties
-        // to validate the new path.
-        this.useProductionInstall = property("allay_use_production_install").map(Boolean::parseBoolean).orElse(false);
         this.qslVersion = property("qsl_version");
         this.jetbrainsAnnotations = property("jetbrains_annotations");
         this.allayPluginMavenLocal = property("allay_plugin_maven_local").map(Boolean::parseBoolean).orElse(true);

@@ -14,23 +14,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * AL-047 Phase A: configurator registration semantics for the
- * production-install opt-in path. Verifies:
- * <ul>
- *   <li>The {@code installProductionLoaderClient} task is registered on
- *       NeoForge / Forge subprojects when
- *       {@code allay_use_production_install=true}.</li>
- *   <li>The task is NOT registered on the same loader subprojects when
- *       the flag is absent / false (AL-046 stays the default).</li>
- *   <li>The task is NOT registered on Fabric / Quilt even with the flag
- *       on (no installer step exists for those loaders).</li>
- * </ul>
+ * Configurator registration semantics for the production-install pipeline.
+ * Verifies the {@code installProductionLoaderClient} + {@code parseLaunchProfile}
+ * pair always registers on NeoForge / Forge subprojects and never on
+ * Fabric / Quilt (no installer step for those loaders).
  *
- * <p>Doesn't actually execute the task — that would require resolving
- * the installer jar from each loader's Maven repo, downloading
- * Mojang's client jar, and running the installer end-to-end. The
- * end-to-end path lives in {@code scripts/maintainer-smoke.md} (same
- * model AL-046's network-dependent tasks use).
+ * <p>Doesn't execute the tasks — that requires network access to Mojang
+ * + the loader Maven. End-to-end coverage lives in
+ * {@code scripts/maintainer-smoke.md}.
  */
 class LoaderInstallConfiguratorFunctionalTest {
 
@@ -38,58 +29,69 @@ class LoaderInstallConfiguratorFunctionalTest {
     File projectDir;
 
     @Test
-    void taskRegisteredOnNeoForgeWhenOptedIn() throws IOException {
-        writeBuild("", neoForgeProps(true));
+    void tasksRegisteredOnNeoForge() throws IOException {
+        writeBuild("", neoForgeProps());
         String out = run("tasks", "--group", "Allay", "--all").getOutput();
         assertTrue(out.contains("installProductionLoaderClient"),
-                "installProductionLoaderClient registered on NeoForge with opt-in: " + out);
+                "installProductionLoaderClient registered on NeoForge: " + out);
+        assertTrue(out.contains("parseLaunchProfile"),
+                "parseLaunchProfile registered on NeoForge: " + out);
     }
 
     @Test
-    void taskRegisteredOnForgeWhenOptedIn() throws IOException {
-        writeBuild("", forgeProps(true));
+    void tasksRegisteredOnForge() throws IOException {
+        writeBuild("", forgeProps());
         String out = run("tasks", "--group", "Allay", "--all").getOutput();
         assertTrue(out.contains("installProductionLoaderClient"),
-                "installProductionLoaderClient registered on Forge with opt-in: " + out);
+                "installProductionLoaderClient registered on Forge: " + out);
+        assertTrue(out.contains("parseLaunchProfile"),
+                "parseLaunchProfile registered on Forge: " + out);
     }
 
     @Test
-    void taskNotRegisteredOnNeoForgeWithoutOptIn() throws IOException {
-        // Default — allay_use_production_install absent, AL-046 path stays primary.
-        writeBuild("", neoForgeProps(false));
-        String out = run("tasks", "--group", "Allay", "--all").getOutput();
-        assertFalse(out.contains("installProductionLoaderClient"),
-                "installProductionLoaderClient absent without opt-in: " + out);
-    }
-
-    @Test
-    void taskNotRegisteredOnFabricEvenWithOptIn() throws IOException {
-        // Fabric / Quilt have no installer; the configurator returns early
-        // even when the flag is true, so the task name is absent.
-        writeBuild("", fabricProps(true));
+    void tasksNotRegisteredOnFabric() throws IOException {
+        writeBuild("", fabricProps());
         String out = run("tasks", "--group", "Allay", "--all").getOutput();
         assertFalse(out.contains("installProductionLoaderClient"),
                 "installProductionLoaderClient absent on Fabric: " + out);
+        assertFalse(out.contains("parseLaunchProfile"),
+                "parseLaunchProfile absent on Fabric: " + out);
     }
 
     @Test
-    void taskUsesPerGradleUserHomeCachePath() throws IOException {
-        // Validate the install dir lives under <gradleUserHome>/caches/allay/loader-install/
-        // — the AL-047 spec'd cache root, shared across consumer projects on
-        // the same (loader, loaderVer, mcVer) triple.
+    void installDirectoryFollowsCacheConvention() throws IOException {
         writeBuild("""
                 tasks.register("printInstallDir") {
                     val install = tasks.named<me.roundaround.allay.install.InstallLoaderHeadlessTask>("installProductionLoaderClient")
                     doLast { println("INSTALL_DIR: " + install.get().installDirectory.get().asFile.absolutePath) }
                 }
-                """, neoForgeProps(true));
+                """, neoForgeProps());
         String out = run("printInstallDir").getOutput();
         assertTrue(out.contains("caches/allay/loader-install/neoforge/")
                         || out.contains("caches\\allay\\loader-install\\neoforge\\"),
                 "Install dir under per-user cache, keyed by loader id: " + out);
-        // (loaderVer + mcVer) suffix also present
         assertTrue(out.contains("-mc26.1"),
                 "Install dir suffixed with -mc<mcVer>: " + out);
+    }
+
+    @Test
+    void parseTaskWritesUnderProjectAllayCache() throws IOException {
+        writeBuild("""
+                tasks.register("printParseOutputs") {
+                    val parse = tasks.named<me.roundaround.allay.install.ParseLaunchProfileTask>("parseLaunchProfile")
+                    doLast {
+                        println("MANIFEST: " + parse.get().manifestFile.get().asFile.absolutePath)
+                        println("CLASSPATH: " + parse.get().classpathFile.get().asFile.absolutePath)
+                    }
+                }
+                """, neoForgeProps());
+        String out = run("printParseOutputs").getOutput();
+        assertTrue(out.contains(".gradle/allay/install/launch-profile.json")
+                        || out.contains(".gradle\\allay\\install\\launch-profile.json"),
+                "Manifest output under .gradle/allay/install/: " + out);
+        assertTrue(out.contains(".gradle/allay/install/launch-classpath.txt")
+                        || out.contains(".gradle\\allay\\install\\launch-classpath.txt"),
+                "Classpath output under .gradle/allay/install/: " + out);
     }
 
     private BuildResult run(String... args) {
@@ -118,19 +120,16 @@ class LoaderInstallConfiguratorFunctionalTest {
                 """ + extraProps);
     }
 
-    private static String fabricProps(boolean optIn) {
-        return "loader=fabric\nloader_version=0.16.0\n"
-                + (optIn ? "allay_use_production_install=true\n" : "");
+    private static String fabricProps() {
+        return "loader=fabric\nloader_version=0.16.0\n";
     }
 
-    private static String neoForgeProps(boolean optIn) {
-        return "loader=neoforge\nloader_version=26.1.2.41-beta\n"
-                + (optIn ? "allay_use_production_install=true\n" : "");
+    private static String neoForgeProps() {
+        return "loader=neoforge\nloader_version=26.1.2.41-beta\n";
     }
 
-    private static String forgeProps(boolean optIn) {
-        return "loader=forge\nloader_version=62.0.9\nloader_mc_segment=26.1\n"
-                + (optIn ? "allay_use_production_install=true\n" : "");
+    private static String forgeProps() {
+        return "loader=forge\nloader_version=62.0.9\nloader_mc_segment=26.1\n";
     }
 
     private static void write(File file, String content) throws IOException {

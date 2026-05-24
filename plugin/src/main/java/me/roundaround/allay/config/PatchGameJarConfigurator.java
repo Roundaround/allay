@@ -4,7 +4,10 @@ import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.game.FetchGameJarsTask;
 import me.roundaround.allay.game.HoistedTaskNames;
 import me.roundaround.allay.gamepatch.PatchGameJarForInjectionTask;
+import me.roundaround.allay.install.InstallLoaderHeadlessTask;
+import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
+import org.gradle.api.Task;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskProvider;
@@ -64,18 +67,29 @@ public final class PatchGameJarConfigurator implements Configurator {
         TaskProvider<FetchGameJarsTask> fetchGameJars = project.getRootProject().getTasks()
                 .named(HoistedTaskNames.forVersion("fetchGameJars", version), FetchGameJarsTask.class);
 
-        // Filter srcDirs to user-authored locations only. Allay's own
-        // generated-sources tasks (generateConstants, generateBundleInfo)
-        // contribute dirs UNDER {buildDir}; if those leak into the
-        // patcher's @InputFiles, Gradle's validator flags an implicit
-        // task dependency (patchGameJarForInjection would be reading
-        // outputs of other tasks without declaring the producer as an
-        // upstream). The patcher only scans for @InjectedInterface +
-        // @Mixin in CONSUMER source files anyway — generated sources
-        // never carry those annotations.
+        // NeoForge / Forge subprojects register installProductionLoaderClient
+        // (LoaderInstallConfigurator). When present, the patched MC produced
+        // by the loader's official installer is the right input — the loader's
+        // bytecode mods are already baked in, so patchGameJarForInjection
+        // layers consumer interface injections on top of that. Fabric / Quilt
+        // (no installer step) keep using the raw Mojang client jar.
+        Task installTask = project.getTasks().findByName(
+                LoaderInstallConfigurator.INSTALL_PRODUCTION_LOADER_CLIENT_TASK);
+
         TaskProvider<PatchGameJarForInjectionTask> patchTask = project.getTasks().register(
                 "patchGameJarForInjection", PatchGameJarForInjectionTask.class, task -> {
-                    task.getRawClientJar().set(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile));
+                    if (installTask instanceof InstallLoaderHeadlessTask install) {
+                        task.dependsOn(install);
+                        LoaderProfile loader = LoaderProfile.byId(properties.loader.get());
+                        String relPath = LoaderInstallConfigurator.patchedMinecraftJarRelativePath(
+                                loader,
+                                properties.resolvedLoaderVersion().get(),
+                                properties.loaderMcSegment.get());
+                        task.getRawClientJar().set(install.getInstallDirectory().file(relPath));
+                    } else {
+                        task.getRawClientJar().set(
+                                fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile));
+                    }
                     task.getSourceRoots().from(project.provider(() -> userAuthoredSourceDirs(project, main)));
                     task.getPatchedJar().fileValue(outJar);
                 });

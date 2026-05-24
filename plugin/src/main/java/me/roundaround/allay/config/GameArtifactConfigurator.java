@@ -14,15 +14,20 @@ import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.game.RuleEvaluator;
 import me.roundaround.allay.game.VersionMetadata;
-import me.roundaround.allay.gamepatch.PatchClientJarForLaunchTask;
+import me.roundaround.allay.install.ParseLaunchProfileTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Action;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.Delete;
 import org.gradle.api.tasks.TaskContainer;
 import org.gradle.api.tasks.TaskProvider;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.List;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -278,31 +283,34 @@ public final class GameArtifactConfigurator implements Configurator {
             // sentinel entry injected; for NeoForge we wire THAT onto
             // runtimeOnly instead of the raw jar. Other loaders keep the
             // raw jar — none of them run the same claim heuristic.
-            if (activeLoader == LoaderProfile.NEOFORGE) {
-                TaskProvider<PatchClientJarForLaunchTask> patchClientJarForLaunch =
-                        p.getTasks().named(LaunchPatchConfigurator.PATCH_CLIENT_JAR_FOR_LAUNCH_TASK,
-                                PatchClientJarForLaunchTask.class);
-                p.getDependencies().add("runtimeOnly",
-                        p.files(patchClientJarForLaunch.flatMap(PatchClientJarForLaunchTask::getPatchedJar)));
-            } else if (activeLoader == LoaderProfile.FORGE) {
-                // Forge carve-out: ForgeUserdevLaunchHandler's
-                // findJarOnClasspath("client-extra") requires a JAR on
-                // the classpath whose basename starts with `client-extra`
-                // (FG6 normally produces this by splitting MC's
-                // non-class resources into net.minecraft:client-extra:V).
-                // LaunchPatchConfigurator registers
-                // `:produceClientExtraForForge` to write a renamed copy
-                // of the raw Mojang client.jar at
-                // .gradle/allay/loader/client-extra-{mcVer}.jar. Swap
-                // the raw jar for the renamed copy so the classpath
-                // carries one MC-bearing JAR matching the prefix
-                // rather than two differently-named copies (would
-                // double-load MC classes across module boundaries).
-                TaskProvider<PatchClientJarForLaunchTask> produceClientExtra =
-                        p.getTasks().named(LaunchPatchConfigurator.PRODUCE_CLIENT_EXTRA_FOR_FORGE_TASK,
-                                PatchClientJarForLaunchTask.class);
-                p.getDependencies().add("runtimeOnly",
-                        p.files(produceClientExtra.flatMap(PatchClientJarForLaunchTask::getPatchedJar)));
+            if (activeLoader == LoaderProfile.NEOFORGE || activeLoader == LoaderProfile.FORGE) {
+                // Production install path: parseLaunchProfile reads the
+                // installer-produced launch profile JSON + inheritsFrom
+                // chain + rule-resolves into a flat classpath-list file.
+                // All entries (patched MC + loader libs + Mojang libs +
+                // vanilla MC fallback) go on both compileOnly and
+                // runtimeOnly. AL-015's patchGameJarForInjection adds
+                // the consumer's interface-injection-baked patched MC
+                // on top for the compile side only.
+                TaskProvider<ParseLaunchProfileTask> parseLaunchProfile =
+                        p.getTasks().named(
+                                LoaderInstallConfigurator.PARSE_LAUNCH_PROFILE_TASK,
+                                ParseLaunchProfileTask.class);
+                Provider<List<File>> launchClasspath = parseLaunchProfile
+                        .flatMap(ParseLaunchProfileTask::getClasspathFile)
+                        .map(rf -> {
+                            try {
+                                return Files.readAllLines(rf.getAsFile().toPath()).stream()
+                                        .map(File::new)
+                                        .toList();
+                            } catch (IOException e) {
+                                throw new RuntimeException(
+                                        "Could not read launch-classpath manifest from "
+                                                + rf.getAsFile(), e);
+                            }
+                        });
+                p.getDependencies().add("compileOnly", p.files(launchClasspath));
+                p.getDependencies().add("runtimeOnly", p.files(launchClasspath));
             } else {
                 p.getDependencies().add("runtimeOnly",
                         p.files(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile)));
