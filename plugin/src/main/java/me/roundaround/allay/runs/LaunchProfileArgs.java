@@ -55,6 +55,12 @@ public final class LaunchProfileArgs {
         vars.put("version_type", "release");
         vars.put("user_type", "msa");
         vars.put("clientid", "0");
+        // Allay-equivalent of the values Mojang's launcher would
+        // populate. Plain literals keep -Dminecraft.launcher.*
+        // properties readable in the dev JVM without exposing a real
+        // launcher identity.
+        vars.put("launcher_name", "Allay");
+        vars.put("launcher_version", "dev");
         vars.put("auth_xuid", auth.xuid());
         vars.put("auth_player_name", auth.playerName());
         vars.put("auth_uuid", auth.uuid());
@@ -145,7 +151,16 @@ public final class LaunchProfileArgs {
                     new File(versionMetadataPath), auth);
             List<String> source = gameArgs ? profile.gameArgs() : profile.jvmArgs();
             List<String> out = new ArrayList<>(source.size());
-            for (String arg : source) {
+            for (int i = 0; i < source.size(); i++) {
+                String arg = source.get(i);
+                // Drop the `-cp ${classpath}` pair on JVM args — Gradle's
+                // JavaExec adds its own -cp from the task's classpath
+                // property; leaving the launcher's empty placeholder
+                // in produces a malformed second -cp that java rejects.
+                if (!gameArgs && "-cp".equals(arg) && i + 1 < source.size()) {
+                    i++;
+                    continue;
+                }
                 out.add(substitute(arg, vars));
             }
             return out;

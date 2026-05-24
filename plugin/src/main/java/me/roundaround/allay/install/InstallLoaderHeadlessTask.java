@@ -162,6 +162,18 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
         Path marker = installDir.resolve(INSTALL_MARKER);
         Files.deleteIfExists(marker);
 
+        // Both installers refuse to run with "There is no minecraft
+        // launcher profile in <dir>, you need to run the launcher
+        // first!" unless a launcher_profiles.json stub exists. Stub
+        // contents don't matter (the installer appends its own
+        // profile entry); just needs to be a valid JSON object the
+        // installer can read + write.
+        Path launcherProfiles = installDir.resolve("launcher_profiles.json");
+        if (!Files.exists(launcherProfiles)) {
+            Files.writeString(launcherProfiles,
+                    "{\"profiles\":{},\"settings\":{},\"version\":3}");
+        }
+
         String mainClass = resolveMainClass(installerJar);
 
         List<String> jvmArgs = new ArrayList<>();

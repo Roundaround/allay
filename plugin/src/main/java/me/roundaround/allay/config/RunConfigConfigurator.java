@@ -286,6 +286,52 @@ public final class RunConfigConfigurator implements Configurator {
             } else {
                 task.dependsOn(assembleTask, fetchAssetsTask, extractNativesTask);
             }
+            if (activeLoader == LoaderProfile.NEOFORGE || activeLoader == LoaderProfile.FORGE) {
+                // Classpath = install's launch profile entries + Allay's
+                // resolveGameLibraries output (vanilla Mojang libs the
+                // installer doesn't fetch — lwjgl, log4j, joml, netty,
+                // etc.) + libBundle deps + consumer source-set output.
+                // Avoid Gradle's `runtimeClasspath` — it pulls in
+                // CompilationConfigurator's launcher dep
+                // (`net.neoforged:neoforge:V`), which trips FML's
+                // joined-mode detection ("patched Minecraft jar is
+                // missing").
+                TaskProvider<ParseLaunchProfileTask> parseTask = project.getTasks().named(
+                        LoaderInstallConfigurator.PARSE_LAUNCH_PROFILE_TASK,
+                        ParseLaunchProfileTask.class);
+                Provider<List<File>> launchClasspath = parseTask
+                        .flatMap(ParseLaunchProfileTask::getClasspathFile)
+                        .map(rf -> {
+                            try {
+                                return java.nio.file.Files.readAllLines(rf.getAsFile().toPath())
+                                        .stream().map(File::new).filter(File::exists).toList();
+                            } catch (java.io.IOException e) {
+                                throw new RuntimeException(
+                                        "Could not read launch-classpath manifest from "
+                                                + rf.getAsFile(), e);
+                            }
+                        });
+                task.classpath(project.files(launchClasspath));
+                // Vanilla Mojang libs the loader's installer skips
+                // — Allay's existing resolveGameLibraries task fetched
+                // them and dropped them under the per-user game cache.
+                TaskProvider<me.roundaround.allay.game.ResolveGameLibrariesTask> resolveLibsTask =
+                        project.getRootProject().getTasks().named(
+                                HoistedTaskNames.forVersion("resolveGameLibraries", minecraftVersion),
+                                me.roundaround.allay.game.ResolveGameLibrariesTask.class);
+                task.classpath(project.files(resolveLibsTask.map(t ->
+                        t.getLibrariesDirectory().get().getAsFileTree()
+                                .matching(s -> s.include("**/*.jar")))));
+                Configuration libBundle = project.getConfigurations().findByName("libBundle");
+                if (libBundle != null) {
+                    task.classpath(libBundle);
+                }
+                if (!noMod) {
+                    task.classpath(project.getExtensions().getByType(JavaPluginExtension.class)
+                            .getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME).getOutput());
+                }
+                return;
+            }
             FileCollection runtimeClasspath = runtimeClasspathWithLoaderPatches(project);
             if (noMod) {
                 // AL-013 no-mod: classpath = loader / game / library deps
