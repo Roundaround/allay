@@ -38,9 +38,7 @@ The workspace-level [`claude-workdir/TASKS.md`](../claude-workdir/TASKS.md) carr
 
 ## Repository status
 
-This repo is **pre-implementation**. The only substantive file is `SPEC.md` — a 70 KB design contract for the plugin. There is no Gradle wrapper, no `build.gradle.kts`, no source tree, and no tests yet. Treat `SPEC.md` as the source of truth: any implementation work should be checked against it, and any design question is answered by reading the relevant section there before guessing.
-
-When asked to "build", "test", or "run" anything, first verify the corresponding scaffolding now exists — don't fabricate Gradle commands against a tree that doesn't have them.
+The plugin is implemented end-to-end and `SPEC.md` is the authoritative design contract. Implementation work should be checked against the relevant SPEC section before guessing.
 
 ## What Allay is
 

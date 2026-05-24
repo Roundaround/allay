@@ -2,7 +2,7 @@
 
 A self-contained Gradle plugin for Minecraft mod development on **Minecraft 26.1+**. Allay owns the whole pipeline directly — game-artifact resolution from Mojang, asset and native-library provisioning, run-config generation, annotation-driven mod metadata, build-time constants, library bundling, Maven publishing, and Modrinth + CurseForge publishing — without applying any upstream mod-toolchain plugin.
 
-> **Status:** pre-1.0. The 19-phase implementation plan is feature-complete against [`SPEC.md`](SPEC.md); some end-to-end smoke paths live in [`scripts/maintainer-smoke.md`](scripts/maintainer-smoke.md) rather than CI because they depend on real Mojang downloads or per-user filesystem state. Phase-by-phase status lives in the consolidated workspace [`TASKS.md`](../claude-workdir/TASKS.md) (this repo's [`TASKS.md`](TASKS.md) is a short snapshot pointing there).
+> **Status:** pre-1.0. Feature-complete against [`SPEC.md`](SPEC.md); some end-to-end smoke paths live in [`scripts/maintainer-smoke.md`](scripts/maintainer-smoke.md) rather than CI because they depend on real Mojang downloads or per-user filesystem state. Open work + status snapshot live in the consolidated workspace [`TASKS.md`](../claude-workdir/TASKS.md) (this repo's [`TASKS.md`](TASKS.md) is a short snapshot pointing there).
 
 ## Why Allay
 
