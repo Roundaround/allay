@@ -14,6 +14,7 @@ import me.roundaround.allay.config.GameArtifactConfigurator;
 import me.roundaround.allay.config.InterfaceInjectionsConfigurator;
 import me.roundaround.allay.config.LaunchPatchConfigurator;
 import me.roundaround.allay.config.LibraryBundleConfigurator;
+import me.roundaround.allay.config.LoaderInstallConfigurator;
 import me.roundaround.allay.config.LoaderPatchConfigurator;
 import me.roundaround.allay.config.ModHostingPublishingConfigurator;
 import me.roundaround.allay.config.NeoForgeCoremodPatchConfigurator;
@@ -245,6 +246,15 @@ public class AllayPlugin implements Plugin<Project> {
                 // registered on the root project by the time
                 // LoaderPatchConfigurator's named() lookup fires.
                 new LoaderPatchConfigurator(properties, activeLoader),
+                // AL-047 Phase A — production-install runtime pipeline.
+                // Registers `:installProductionLoaderClient` on NeoForge /
+                // Forge subprojects when allay_use_production_install=true;
+                // returns early otherwise (including for Fabric / Quilt).
+                // Independent of LoaderPatchConfigurator's outputs — both
+                // configurators may coexist behind the opt-in flag during
+                // the AL-047 migration. Order relative to LoaderPatchConfigurator
+                // doesn't matter (no task-name overlap, no shared inputs).
+                new LoaderInstallConfigurator(properties, activeLoader),
                 // PublishingConfigurator runs LAST among the maven-publish wirings
                 // so it sees the final state of jar/sourcesJar/shadowJar task wiring
                 // when it wires the publication's primary artifact in afterEvaluate.
