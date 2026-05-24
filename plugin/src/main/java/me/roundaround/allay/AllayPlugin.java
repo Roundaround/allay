@@ -207,7 +207,7 @@ public class AllayPlugin implements Plugin<Project> {
                 new PatchGameJarConfigurator(properties),
                 // Source-pipeline tasks for IDE source attach: extract +
                 // apply loader source patches, ATs as source comments via
-                // JST. NeoForge / Forge only; no-ops on Fabric / Quilt.
+                // JST. NeoForge / Forge only; no-ops on Fabric.
                 // Must run AFTER SourcesConfigurator so `genGameSources`
                 // is on the root project by the time the named() lookup
                 // fires.

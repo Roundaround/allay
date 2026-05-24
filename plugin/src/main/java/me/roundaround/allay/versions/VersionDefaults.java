@@ -61,8 +61,7 @@ public final class VersionDefaults {
     public record LoaderVersions(
             String fabric,
             String neoforge,
-            String forge,
-            String quilt) {
+            String forge) {
     }
 
     /**
@@ -85,20 +84,11 @@ public final class VersionDefaults {
         //   fabric:     fabric-loader 0.18.5 (current stable; matches invisible-frames@HEAD)
         //   neoforge:   26.1.2.41-beta (current beta channel; matches examplemod@HEAD)
         //   forge:      62.0.9 (forge component of the 26.1-62.0.9 maven coord; matches examplemod@HEAD)
-        //   quilt:      null — AL-028 wired the per-loader patcher / updater +
-        //               examples/sample-consumer-quilt fixture, but QuiltMC has
-        //               not published a Quilt-loader release for MC 26.1 at the
-        //               time of writing. Leaving the curated default null lets
-        //               `loader_version=latest` fail with the actionable "set
-        //               loader_version explicitly" message rather than guessing
-        //               an unverified coord. The fixture pins loader_version
-        //               directly in its gradle.properties so it doesn't depend
-        //               on this curated default.
         //   fabricApi:  0.148.0+26.1.2 (matches the current fabric-loader stable)
         //   modMenu:    18.0.0-alpha.8 (latest published com.terraformersmc:modmenu;
         //               tracks the MC 26.1 era — bump to a stable when one ships)
         table.put("26.1", new VersionPairing(
-                new LoaderVersions("0.18.5", "26.1.2.41-beta", "62.0.9", null),
+                new LoaderVersions("0.18.5", "26.1.2.41-beta", "62.0.9"),
                 "0.148.0+26.1.2",
                 "18.0.0-alpha.8"));
 
@@ -156,11 +146,10 @@ public final class VersionDefaults {
             case "fabric" -> loaders.fabric();
             case "neoforge" -> loaders.neoforge();
             case "forge" -> loaders.forge();
-            case "quilt" -> loaders.quilt();
             default -> throw new GradleException(
                     "Allay: loader_version=" + SENTINEL + " requested but loader=\""
                             + loaderName + "\" is unknown."
-                            + " Allay supports fabric, neoforge, forge, quilt.");
+                            + " Allay supports fabric, neoforge, forge.");
         };
         if (resolved == null) {
             throw new GradleException(

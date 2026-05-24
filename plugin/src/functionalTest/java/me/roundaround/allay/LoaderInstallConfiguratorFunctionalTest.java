@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Configurator registration semantics for the production-install pipeline.
  * Verifies the {@code installProductionLoaderClient} + {@code parseLaunchProfile}
  * pair always registers on NeoForge / Forge subprojects and never on
- * Fabric / Quilt (no installer step for those loaders).
+ * Fabric (no installer step for that loader).
  *
  * <p>Doesn't execute the tasks — that requires network access to Mojang
  * + the loader Maven. End-to-end coverage lives in

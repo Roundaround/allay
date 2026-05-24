@@ -10,7 +10,7 @@ Modern Minecraft (26.1+) ships official mappings, so the obfuscation gap that hi
 
 - **No upstream mod-toolchain plugin.** Just stock Gradle (`java-library`, `maven-publish`) plus the shading plugin. Allay does its own Mojang-manifest fetching, native-library extraction, and run-config generation.
 - **Configuration-cache compatible by construction.** Every operation that produces files or reads inputs is a Gradle task with explicit `@Input` / `@OutputDirectory` declarations. Configuration time only registers tasks and wires lazy `Provider`s — never opens JARs, never substitutes templates, never downloads.
-- **First-class multi-loader support.** Fabric, NeoForge, Forge, and Quilt are all first-class targets dispatched via a single `LoaderProfile` catalog.
+- **First-class multi-loader support.** Fabric, NeoForge, and Forge are all first-class targets dispatched via a single `LoaderProfile` catalog.
 
 ## Features
 
@@ -22,10 +22,10 @@ A 5-line `gradle.properties` and a 3-line `build.gradle.kts` produce a working d
 - **Library mode** — `configureForLibrary()` flips a project into "this project IS the library", disabling bundling-related steps so it publishes a normal JAR.
 - **Maven publishing** — `maven` publication wired to `groupId={group_id}` / `artifactId={mod_id}` / `version={mod_version}+{minecraft_version}` when credentials are configured.
 - **Modrinth + CurseForge** — initial upload (`publishToModrinth` / `publishToCurseForge`), retroactive game-version compatibility (`updateCompatibility`), description refresh (`updateDescription`); `publishMod` chains the upload + description-refresh pair in one invocation.
-- **Dev launches against a real Microsoft account** — `allayLogin` once, `runClientAuthenticated` from then on. Same task surface across Fabric, NeoForge, Forge, Quilt; no runtime mod required.
+- **Dev launches against a real Microsoft account** — `allayLogin` once, `runClientAuthenticated` from then on. Same task surface across Fabric, NeoForge, Forge; no runtime mod required.
 - **IDE run configs** — `generateRunConfigs` emits IntelliJ XML, Eclipse `.launch`, and VS Code `launch.json` entries via marker-based merge so user-edited files stay untouched on re-runs.
 - **Source-tree interface-injection updater** — `updateInterfaceInjections` scans source files (no compilation needed) for `@InjectedInterface` + `@Mixin` and writes resolved entries directly into the source mod manifest, breaking the manifest-needs-compile / compile-needs-manifest cycle.
-- **Class tweakers (access wideners, interface injection, enum extension)** — author one `{modId}.classtweaker` in Fabric's [Class Tweaker format](https://docs.fabricmc.net/develop/class-tweakers/); routed verbatim to Fabric / Quilt, translated to `META-INF/accesstransformer.cfg` for NeoForge / Forge. `fabric.mod.json` / TOML hooks patched in automatically. Details on the directives that don't survive translation: [Class Tweakers — Fabric-only features](#class-tweakers--fabric-only-features) below.
+- **Class tweakers (access wideners, interface injection, enum extension)** — author one `{modId}.classtweaker` in Fabric's [Class Tweaker format](https://docs.fabricmc.net/develop/class-tweakers/); routed verbatim to Fabric, translated to `META-INF/accesstransformer.cfg` for NeoForge / Forge. `fabric.mod.json` / TOML hooks patched in automatically. Details on the directives that don't survive translation: [Class Tweakers — Fabric-only features](#class-tweakers--fabric-only-features) below.
 
 Rounding out the developer-convenience surface: `prepareDevWorld`, `cleanGameArtifacts`, `cleanAllayCache`, `deleteCachedPlugin`, `openMavenLocalRepo`. Full task table in [§ Public task surface](#public-task-surface) below.
 
@@ -33,7 +33,7 @@ Rounding out the developer-convenience surface: `prepareDevWorld`, `cleanGameArt
 
 Class Tweakers ship five directives; the visibility-modification trio (`accessible`, `extendable`, `mutable`) translates cleanly to Forge / NeoForge access transformers, but two structural directives plus the `transitive-` prefix have no AT analog and are dropped from the AT-side output:
 
-| Directive | Fabric / Quilt | NeoForge / Forge AT | Notes |
+| Directive | Fabric | NeoForge / Forge AT | Notes |
 |---|---|---|---|
 | `accessible class X` | ✅ as authored | ✅ → `public X` | Visibility widening; the load-bearing common case. |
 | `accessible field X y D` | ✅ as authored | ✅ → `public X y` (descriptor dropped — AT identifies fields by name alone) | |
@@ -42,10 +42,10 @@ Class Tweakers ship five directives; the visibility-modification trio (`accessib
 | `extendable method X y D` | ✅ as authored | ✅ → `public-f X y(D)` | Same asymmetry as `extendable class`. |
 | `mutable field X y D` | ✅ as authored | ✅ → `public-f X y` | |
 | `inject-interface X I[<sig>]` | ✅ as authored | ❌ **skipped** | No AT analog. For cross-loader interface injection, use Allay's `@InjectedInterface` source-code annotation instead — it produces the right output for all three loaders via the existing `processAnnotations` → manifest pipeline. |
-| `extend-enum X NAME` | ✅ as authored | ❌ **skipped** | No AT analog. There's no cross-loader Allay surface for enum extension today; either constrain the feature to Fabric / Quilt builds, or implement a per-loader registration path in your own code for the values you care about. |
+| `extend-enum X NAME` | ✅ as authored | ❌ **skipped** | No AT analog. There's no cross-loader Allay surface for enum extension today; either constrain the feature to Fabric builds, or implement a per-loader registration path in your own code for the values you care about. |
 | `transitive-` prefix on any of the above | ✅ as authored | ⚠️ prefix dropped; underlying directive still emits if AT-supports it | AT has no transitivity. The targeted modification still emits on AT without propagating to downstream mods. |
 
-When you author an `inject-interface` or `extend-enum` directive in a class tweaker file, the Fabric / Quilt builds receive it untouched; the NeoForge / Forge builds simply omit those lines from the generated AT. There's no build error — the directive is parsed and preserved on the Allay-internal model so library merging still understands it; only the AT-side writer drops it.
+When you author an `inject-interface` or `extend-enum` directive in a class tweaker file, the Fabric builds receive it untouched; the NeoForge / Forge builds simply omit those lines from the generated AT. There's no build error — the directive is parsed and preserved on the Allay-internal model so library merging still understands it; only the AT-side writer drops it.
 
 ## Getting started
 
@@ -86,7 +86,7 @@ minecraft_version=26.1
 loader_version=0.16.0
 
 # Optional. Uncomment as needed.
-# loader=fabric            # fabric (default) | neoforge | forge | quilt
+# loader=fabric            # fabric (default) | neoforge | forge
 # fabric_version=0.100.0
 # mod_menu_version=11.0.0
 
@@ -136,7 +136,7 @@ Available under `me.roundaround.allay.api.*`. Shipped as a separate `:api` class
 
 | Annotation | Targets | Purpose |
 |---|---|---|
-| `@Entrypoint(value)` | `TYPE` / `METHOD` / `FIELD` | Marks a class, static method, or static field as a loader entrypoint. Constants: `MAIN`, `CLIENT`, `SERVER`, `PRE_LAUNCH`, `MOD_MENU`. Fabric/Quilt-only — NeoForge/Forge use FML's own `@Mod` discovery. |
+| `@Entrypoint(value)` | `TYPE` / `METHOD` / `FIELD` | Marks a class, static method, or static field as a loader entrypoint. Constants: `MAIN`, `CLIENT`, `SERVER`, `PRE_LAUNCH`, `MOD_MENU`. Fabric-only — NeoForge/Forge use FML's own `@Mod` discovery. |
 | `@MixinEnv(value)` | `TYPE` (mixin classes) | Pin a mixin to a specific environment regardless of what its target's loader-side `@Environment` says. Enum: `COMMON`, `CLIENT`, `SERVER`. |
 | `@InjectedInterface` | `TYPE` (interfaces only) | Mark an interface as a candidate for injection into game classes via the `updateInterfaceInjections` source-tree task. |
 
@@ -147,7 +147,6 @@ Available under `me.roundaround.allay.api.*`. Shipped as a separate `:api` class
 | `fabric` | `fabric.mod.json` (JSON) | `fabric_version`, `mod_menu_version` |
 | `neoforge` | `META-INF/neoforge.mods.toml` (TOML) | (loader-bundled API, no add-on properties) |
 | `forge` | `META-INF/mods.toml` (TOML) | (loader-bundled API, no add-on properties) |
-| `quilt` | `quilt.mod.json` (JSON) | Fabric-compatible add-ons (Quilt forked Fabric's loader) plus the stretch `qsl_version` for the Quilt Standard Library |
 
 The active loader's launcher coordinate, official Maven repo, mod-manifest format, run-config main class + program args, and JUnit testing harness are all dispatched from a single `LoaderProfile` enum. Multi-loader mods are multi-subproject Gradle builds with one Allay subproject per loader (`fabric/`, `neoforge/`, `forge/`, plus an optional `common/` for shared code). `common/` is source merged at compile time — each loader subproject opts in by wiring `sourceSets.main.{java,resources}.srcDir("../common/src/main/…")` itself; Allay does not auto-wire it. For runtime dispatch ("am I on Fabric, NeoForge, or Forge right now?"), use stock Java `ServiceLoader`: define the interface in `common/`, ship a `META-INF/services/<fqn>` entry from each loader subproject pointing at that loader's implementation. See the workspace `examplemod/` project for a worked end-to-end demo.
 
@@ -201,11 +200,11 @@ Common optional knobs (defaults in parens):
 
 | Property | Default | Use |
 |---|---|---|
-| `loader` | `"fabric"` | `fabric` \| `neoforge` \| `forge` \| `quilt` |
+| `loader` | `"fabric"` | `fabric` \| `neoforge` \| `forge` |
 | `allay_disabled` | `false` | Opt this subproject out of Allay entirely |
 | `java_version` | `25` | `--release` target for `JavaCompile` |
-| `fabric_version` | *(unset)* | Adds `net.fabricmc.fabric-api:fabric-api` (Fabric/Quilt only). Accepts the literal `latest` to pull the curated value for the current `minecraft_version`. |
-| `mod_menu_version` | *(unset)* | Adds ModMenu (Fabric/Quilt only). Accepts `latest` — same shape as `fabric_version`. |
+| `fabric_version` | *(unset)* | Adds `net.fabricmc.fabric-api:fabric-api` (Fabric only). Accepts the literal `latest` to pull the curated value for the current `minecraft_version`. |
+| `mod_menu_version` | *(unset)* | Adds ModMenu (Fabric only). Accepts `latest` — same shape as `fabric_version`. |
 | `init_loader_testing` | `false` | Wires the loader's JUnit harness + flips `test` to JUnit Platform |
 | `selfHostedMavenUser` / `selfHostedMavenPass` | *(unset)* | When BOTH set, registers the `maven` publication and the `publishLocal` task |
 | `selfHostedMavenName` / `selfHostedMavenUrl` | `"SelfHostedMaven"` / *(unset)* | When URL is set, registers a self-hosted remote Maven (resolution + publish) under the configured name. Without the URL, no self-hosted repo is added — the plugin no longer ships with a single-tenant default. |

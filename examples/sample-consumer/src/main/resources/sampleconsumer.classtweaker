@@ -1,6 +1,6 @@
 # SPEC §5.17 — Class Tweaker source for the sample consumer. Single
 # source format across loaders: Allay copies through verbatim on
-# Fabric / Quilt and translates to META-INF/accesstransformer.cfg on
+# Fabric and translates to META-INF/accesstransformer.cfg on
 # NeoForge / Forge. The fabric.mod.json's `accessWidener` field is
 # patched in automatically by `populateModResources` (Fabric kept the
 # JSON field name for backwards compatibility even after renaming the

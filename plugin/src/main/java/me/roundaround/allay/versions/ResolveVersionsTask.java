@@ -97,7 +97,6 @@ public abstract class ResolveVersionsTask extends DefaultTask {
         getLogger().lifecycle("  loader_version (fabric):   {}", display(loaders.fabric()));
         getLogger().lifecycle("  loader_version (neoforge): {}", display(loaders.neoforge()));
         getLogger().lifecycle("  loader_version (forge):    {}", display(loaders.forge()));
-        getLogger().lifecycle("  loader_version (quilt):    {}", display(loaders.quilt()));
         getLogger().lifecycle("  fabric_version:            {}", display(pairing.fabricApi()));
         getLogger().lifecycle("  mod_menu_version:          {}", display(pairing.modMenu()));
     }

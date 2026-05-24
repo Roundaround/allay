@@ -111,21 +111,6 @@ class CompilationConfiguratorFunctionalTest {
     }
 
     @Test
-    void quiltLoaderTestingPiggybacksOnFabricHarness() throws IOException {
-        writeBuild("");
-        writeGradleProperties("""
-                loader=quilt
-                loader_version=0.20.0
-                init_loader_testing=true
-                """);
-
-        String testImplementation = depsOf("testImplementation");
-        // Quilt loader is binary-compatible with Fabric, so the Fabric harness works.
-        assertTrue(testImplementation.contains("net.fabricmc:fabric-loader-junit:0.20.0"),
-                "Quilt consumers piggyback on the Fabric harness: " + testImplementation);
-    }
-
-    @Test
     void modMenuCompileOnlyMovesModMenuToCompileOnlyConfiguration() throws IOException {
         writeBuild("");
         writeGradleProperties("""
@@ -258,24 +243,6 @@ class CompilationConfiguratorFunctionalTest {
     }
 
     @Test
-    void quiltLoaderSwapsLauncherButKeepsFabricAddons() throws IOException {
-        writeBuild("");
-        writeGradleProperties("""
-                loader=quilt
-                fabric_version=0.100.0
-                mod_menu_version=11.0.0
-                """);
-
-        String implementation = depsOf("implementation");
-        assertTrue(implementation.contains("org.quiltmc:quilt-loader:0.16.0"),
-                "loader=quilt swaps launcher to org.quiltmc:quilt-loader: " + implementation);
-        assertTrue(implementation.contains("net.fabricmc.fabric-api:fabric-api"),
-                "Quilt is Fabric-compatible — fabric-api still gets added: " + implementation);
-        assertTrue(implementation.contains("com.terraformersmc:modmenu:11.0.0"),
-                "Quilt is Fabric-compatible — modmenu still gets added: " + implementation);
-    }
-
-    @Test
     void unknownLoaderFailsWithListOfValidValues() throws IOException {
         writeBuild("");
         writeGradleProperties("loader=bogus\n");
@@ -290,7 +257,7 @@ class CompilationConfiguratorFunctionalTest {
 
         String out = result.getOutput();
         assertTrue(out.contains("bogus"), "Failure mentions the bad value: " + out);
-        for (String valid : new String[]{"fabric", "neoforge", "forge", "quilt"}) {
+        for (String valid : new String[]{"fabric", "neoforge", "forge"}) {
             assertTrue(out.contains(valid),
                     "Failure lists valid loader '" + valid + "': " + out);
         }

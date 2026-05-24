@@ -262,7 +262,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         List<String> slugs = new ArrayList<>();
         slugs.addAll(mcVersions);
         // CurseForge's loader slugs are capitalized display names: "Fabric", "NeoForge",
-        // "Forge", "Quilt". Translate the lowercase profile id to the CF form.
+        // "Forge". Translate the lowercase profile id to the CF form.
         for (String loaderId : loaders) {
             slugs.add(curseforgeLoaderSlug(loaderId));
         }
@@ -288,7 +288,6 @@ public final class ModHostingPublishingConfigurator implements Configurator {
             case "fabric" -> "Fabric";
             case "neoforge" -> "NeoForge";
             case "forge" -> "Forge";
-            case "quilt" -> "Quilt";
             default -> loaderId;
         };
     }

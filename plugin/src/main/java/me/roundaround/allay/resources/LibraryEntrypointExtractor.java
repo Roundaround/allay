@@ -27,10 +27,10 @@ import java.util.Set;
  *
  * <h2>Loader scope</h2>
  *
- * Fabric and Quilt only today. Both share the {@code entrypoints} map
- * shape ({@code {type: [fqn, ...]}}); the values are FQNs that the loader
- * looks up reflectively and invokes via the relevant interface. NeoForge
- * and Forge structure mod bootstrap around {@code @Mod}-annotated class
+ * Fabric only. Fabric's {@code entrypoints} map shape
+ * ({@code {type: [fqn, ...]}}) carries FQNs that the loader looks up
+ * reflectively and invokes via the relevant interface. NeoForge and
+ * Forge structure mod bootstrap around {@code @Mod}-annotated class
  * instantiation by the loader, not entrypoint maps — there's no direct
  * "fold this FQN into the consumer manifest" equivalent for those loaders.
  */
@@ -52,7 +52,7 @@ public final class LibraryEntrypointExtractor {
      *                        (e.g. {@code fabric.mod.json}).
      * @param loaderId        Active loader id; gates the parse format.
      *                        Returns empty map for any loader other than
-     *                        {@code fabric} / {@code quilt}.
+     *                        {@code fabric}.
      * @return Type → ordered set of FQNs. Empty map when no library
      *         declares an entrypoint or when the loader isn't supported.
      */
@@ -89,11 +89,11 @@ public final class LibraryEntrypointExtractor {
     }
 
     private static boolean isFabricLike(String loaderId) {
-        return "fabric".equals(loaderId) || "quilt".equals(loaderId);
+        return "fabric".equals(loaderId);
     }
 
     /**
-     * Parse a Fabric / Quilt JSON manifest and return its {@code entrypoints}
+     * Parse a Fabric JSON manifest and return its {@code entrypoints}
      * map flattened to {type → [fqn, ...]}. Each value entry is either a
      * string FQN ({@code "com.example.Main"}) or an object with a
      * {@code value} field ({@code {"value": "...", "adapter": "kotlin"}}).

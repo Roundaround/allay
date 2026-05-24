@@ -10,9 +10,8 @@ import java.util.TreeSet;
  * loader because the manifest format does:
  *
  * <ul>
- *   <li>Fabric / Quilt — the manifest is JSON and the injection map lives
- *       inline under {@code custom.loom:injected_interfaces} (Fabric) or
- *       {@code quilt_loader.injected_interfaces} (Quilt).</li>
+ *   <li>Fabric — the manifest is JSON and the injection map lives
+ *       inline under {@code custom.loom:injected_interfaces}.</li>
  *   <li>NeoForge / Forge — the manifest is TOML and the injection map
  *       lives in a SIDECAR JSON file (e.g.
  *       {@code META-INF/interface_injections.json}) referenced from the

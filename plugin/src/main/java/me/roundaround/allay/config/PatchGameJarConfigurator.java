@@ -71,7 +71,7 @@ public final class PatchGameJarConfigurator implements Configurator {
         // binpatched MC jar — layer consumer interface injections on
         // top of THAT. Fabric: install task runs (registers loader
         // libs) but produces no patched jar, so fall back to the raw
-        // Mojang client jar. Quilt: no install task at all today.
+        // Mojang client jar.
         Task installTask = project.getTasks().findByName(
                 LoaderInstallConfigurator.INSTALL_PRODUCTION_LOADER_CLIENT_TASK);
 

@@ -295,14 +295,13 @@ public final class GameArtifactConfigurator implements Configurator {
                 p.getDependencies().add("compileOnly", p.files(launchClasspath));
                 p.getDependencies().add("runtimeOnly", p.files(launchClasspath));
             }
-            // Fabric / Quilt installers don't ship the Mojang MC jar
-            // (Fabric doesn't patch MC; Quilt has no install pipeline
-            // wired yet). Both still need the raw client jar on
-            // runtimeOnly so test runs and the legacy Quilt runClient
-            // path resolve it. The unified Fabric runClient also picks
-            // it up explicitly via configureFromLaunchProfile because
-            // the launch profile classpath alone does not include MC.
-            if (activeLoader == LoaderProfile.FABRIC || activeLoader == LoaderProfile.QUILT) {
+            // Fabric installers don't ship the Mojang MC jar (Fabric
+            // doesn't patch MC). It still needs the raw client jar on
+            // runtimeOnly so test runs resolve it. The unified Fabric
+            // runClient also picks it up explicitly via
+            // configureFromLaunchProfile because the launch profile
+            // classpath alone does not include MC.
+            if (activeLoader == LoaderProfile.FABRIC) {
                 p.getDependencies().add("runtimeOnly",
                         p.files(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile)));
             }

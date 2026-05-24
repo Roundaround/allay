@@ -122,7 +122,7 @@ public abstract class UpdateInterfaceInjectionsTask extends DefaultTask {
         SourceManifestUpdater updater = updaterFor(getLoaderId().get());
         if (updater == null) {
             // The only path that lands here is an unrecognized loader id —
-            // Fabric, NeoForge, Forge, and Quilt are all wired.
+            // Fabric, NeoForge, and Forge are all wired.
             getLogger().warn(
                     "Allay: no source-manifest updater available for loader '{}'. "
                             + "Skipping the manifest write — the {} resolved entries above can be added manually.",
@@ -255,7 +255,7 @@ public abstract class UpdateInterfaceInjectionsTask extends DefaultTask {
     }
 
     /**
-     * Per-loader dispatch. All four supported loaders are first-class.
+     * Per-loader dispatch. All three supported loaders are first-class.
      * An unknown loader id returns {@code null} so the task logs a clear
      * "not wired" warning and skips the write step (resolved entries
      * still print at lifecycle level so the consumer can hand-add them).
@@ -268,10 +268,6 @@ public abstract class UpdateInterfaceInjectionsTask extends DefaultTask {
             // sidecar JSON file with the same shape Fabric's loom uses
             // (target → interfaces, slashed names).
             case "neoforge", "forge" -> new TomlSourceManifestUpdater();
-            // Quilt: same inline-JSON shape as Fabric (target → interfaces,
-            // slashed names) but parented under quilt_loader.injected_interfaces
-            // instead of custom["loom:injected_interfaces"].
-            case "quilt" -> new QuiltSourceManifestUpdater();
             default -> null;
         };
     }

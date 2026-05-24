@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+
 /**
  * Standalone unit tests for the AL-010 curated version table. Each
  * resolver is exercised on a known-present row, a known-missing row,
@@ -49,8 +50,6 @@ class VersionDefaultsTest {
         assertEquals("0.18.5", pairing.loaders().fabric());
         assertEquals("26.1.2.41-beta", pairing.loaders().neoforge());
         assertEquals("62.0.9", pairing.loaders().forge());
-        assertNull(pairing.loaders().quilt(),
-                "quilt left null at 26.1 until AL-028 validates a real Quilt consumer");
         assertEquals("0.148.0+26.1.2", pairing.fabricApi());
         assertEquals("18.0.0-alpha.8", pairing.modMenu());
     }
@@ -81,24 +80,12 @@ class VersionDefaultsTest {
     }
 
     @Test
-    void resolveLoaderVersionThrowsForUnvalidatedLoader() {
-        // Quilt is in the type but null-valued at MC 26.1 — distinct from
-        // unknown-MC and unknown-loader cases, must surface its own actionable message.
-        GradleException ex = assertThrows(GradleException.class,
-                () -> VersionDefaults.resolveLoaderVersion("26.1", "quilt"));
-        assertTrue(ex.getMessage().contains("loader=quilt"),
-                "error should name the loader: " + ex.getMessage());
-        assertTrue(ex.getMessage().contains("Set loader_version explicitly"),
-                "error should point to the explicit-set fallback: " + ex.getMessage());
-    }
-
-    @Test
     void resolveLoaderVersionThrowsForUnknownLoaderName() {
         GradleException ex = assertThrows(GradleException.class,
                 () -> VersionDefaults.resolveLoaderVersion("26.1", "bogus"));
         assertTrue(ex.getMessage().contains("loader=\"bogus\""),
                 "error should quote the unknown loader name: " + ex.getMessage());
-        assertTrue(ex.getMessage().contains("fabric, neoforge, forge, quilt"),
+        assertTrue(ex.getMessage().contains("fabric, neoforge, forge"),
                 "error should list the supported loaders: " + ex.getMessage());
     }
 

@@ -30,5 +30,5 @@ a single Gradle project, MC versions older than 26.1.
 ## Roadmap
 
 Informational only; not part of v1. Richer dev-world setup, cross-loader
-mod library integration, Quilt-only consumer validation, in-house TOML
-reader/writer to drop the `night-config` dep.
+mod library integration, in-house TOML reader/writer to drop the
+`night-config` dep.

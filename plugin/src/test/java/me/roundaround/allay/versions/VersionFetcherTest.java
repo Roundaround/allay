@@ -278,7 +278,6 @@ class VersionFetcherTest {
         assertEquals("0.19.0", p.loaders().fabric());
         assertEquals("26.1.2.41-beta", p.loaders().neoforge());
         assertEquals("62.0.9", p.loaders().forge());
-        assertNull(p.loaders().quilt(), "Quilt not yet wired");
         assertEquals("0.148.0+26.1.2", p.fabricApi());
         assertEquals("18.0.0-alpha.8", p.modMenu());
         assertTrue(warnings.isEmpty(), "No warnings on a clean fetch: " + warnings);

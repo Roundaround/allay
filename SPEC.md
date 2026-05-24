@@ -120,7 +120,7 @@ rest of this spec:
 - **Dev-loop ergonomics.** Provide tasks that prepare a usable dev world, integrate
   with a developer-login launch profile, and clean caches when something goes wrong.
 - **First-class multi-loader support.** All major Minecraft mod loaders — Fabric,
-  NeoForge, Forge, Quilt — are first-class targets.
+  NeoForge, Forge — are first-class targets.
   Because Minecraft 26.1+ ships official mappings, there is no obfuscation gap
   between loaders and the per-loader differences reduce to mod-manifest format,
   launcher entry point, optional add-on conventions, and per-loader Maven repos —
@@ -264,7 +264,7 @@ Each property is resolved in this order — first non-null wins:
 
 This split is bidirectional — *any* property can live in either source — and the right placement depends on the project shape:
 
-- **Multi-loader consumer mod** (one mod published as fabric/, neoforge/, forge/ JARs of the same mod identity — see `examplemod/`). Shared keys belong in the root `gradle.properties`: `group_id`, `mod_id`, `mod_version`, `minecraft_version`, `library_id`. Per-loader `gradle.properties` carries only what genuinely differs: `loader`, `loader_version`, and loader-specific add-on versions like `fabric_version` / `mod_menu_version` (Fabric/Quilt-only, see §3.2). Eliminates ~N×duplicate-key copies across N loader subprojects.
+- **Multi-loader consumer mod** (one mod published as fabric/, neoforge/, forge/ JARs of the same mod identity — see `examplemod/`). Shared keys belong in the root `gradle.properties`: `group_id`, `mod_id`, `mod_version`, `minecraft_version`, `library_id`. Per-loader `gradle.properties` carries only what genuinely differs: `loader`, `loader_version`, and loader-specific add-on versions like `fabric_version` / `mod_menu_version` (Fabric-only, see §3.2). Eliminates ~N×duplicate-key copies across N loader subprojects.
 - **Multi-subproject library** (one Allay subproject per `(module × loader)` pair — see `trove/`). Each subproject is a distinct publishable artifact, so per-subproject `mod_id` / `loader_version` in each subproject's own `gradle.properties` is correct. Shared values like `group_id` / `mod_version` / `minecraft_version` still live once at the root.
 
 A subproject without its own `gradle.properties` still sees every root-set value through the Gradle-properties fallback. The `BootstrapLoaderSubprojectsTask` (umbrella scaffolding) emits each per-loader `gradle.properties` with only `loader=…` set, on the assumption that the consumer-mod shape is the common case.
@@ -277,21 +277,20 @@ A subproject without its own `gradle.properties` still sees every root-set value
 | `mod_id` | The mod's ID. Used as the archive base name, the publication's artifactId, the asset namespace, and the package suffix for generated `Constants`. |
 | `mod_version` | The mod's version (without game-version suffix). |
 | `minecraft_version` | The targeted game version, used to compose the full artifact version (`{mod_version}+{minecraft_version}`) and to fill in mod metadata dependency ranges. |
-| `loader_version` | The version of the mod loader the project targets (Fabric Loader for `loader=fabric`, NeoForge for `loader=neoforge`, Forge for `loader=forge`, Quilt Loader for `loader=quilt`). Also accepts the literal `latest` (AL-010 — see §3.3). **Not required when `loader_neutral=true`** (TR-003 loader-neutral library mode — see §4.5). |
+| `loader_version` | The version of the mod loader the project targets (Fabric Loader for `loader=fabric`, NeoForge for `loader=neoforge`, Forge for `loader=forge`). Also accepts the literal `latest` (AL-010 — see §3.3). **Not required when `loader_neutral=true`** (TR-003 loader-neutral library mode — see §4.5). |
 
 ### 3.2. Optional
 
 | Property | Default | Purpose |
 |---|---|---|
-| `loader` | `"fabric"` | Active loader for this project. One of `"fabric"`, `"neoforge"`, `"forge"`, `"quilt"`. Drives per-loader Maven repo selection, launcher coordinates, run config main classes, manifest format, and which optional add-on properties are consulted. |
+| `loader` | `"fabric"` | Active loader for this project. One of `"fabric"`, `"neoforge"`, `"forge"`. Drives per-loader Maven repo selection, launcher coordinates, run config main classes, manifest format, and which optional add-on properties are consulted. |
 | `allay_disabled` | `false` | When `true`, the plugin applies `java-library` only and skips every other configurator (no required-property validation, no task registration, no dependency wiring). Use this to keep a subproject in `settings.gradle.kts` without breaking the build when its loader hasn't been updated to match the parent project's `minecraft_version`. The disabled subproject still appears in the IDE and can be edited; it just doesn't participate in builds until re-enabled. |
 | `loader_neutral` | `false` | When `true` (TR-003), this subproject publishes a single loader-neutral JAR rather than a per-loader axis JAR — see §4.5 (`configureForLoaderNeutralLibrary()`). Allay's `apply()` takes a separate code path that runs only the loader-agnostic configurators (CorePlugins, GameArtifact, Annotations, Publishing, StandardTasks); per-loader configurators (manifest emission, mixin pipeline, runConfig, patched game JAR, mod-hosting publish) are skipped. `loader` / `loader_version` are not required (and have no effect) when this is `true`. |
 | `java_version` | `25` | Sets the `--release` target for all `JavaCompile` tasks. |
-| `fabric_version` | *(unset)* | When set AND `loader=fabric|quilt`, fabric-api (Fabric API) is added as an `implementation` dependency. Ignored for `loader=neoforge|forge` (those loaders bundle their API surface into the loader artifact itself). Also accepts the literal `latest` (AL-010 — see §3.3). |
-| `mod_menu_version` | *(unset)* | When set AND `loader=fabric|quilt`, ModMenu is added as a dependency. Ignored for `loader=neoforge|forge`. Also accepts the literal `latest` (AL-010 — see §3.3). |
+| `fabric_version` | *(unset)* | When set AND `loader=fabric`, fabric-api (Fabric API) is added as an `implementation` dependency. Ignored for `loader=neoforge|forge` (those loaders bundle their API surface into the loader artifact itself). Also accepts the literal `latest` (AL-010 — see §3.3). |
+| `mod_menu_version` | *(unset)* | When set AND `loader=fabric`, ModMenu is added as a dependency. Ignored for `loader=neoforge|forge`. Also accepts the literal `latest` (AL-010 — see §3.3). |
 | `mod_menu_compile_only` | `false` | When `true`, ModMenu is added as `compileOnly` instead of `implementation`. Only consulted when ModMenu itself is added (see above). |
-| `init_loader_testing` | `false` | When `true`, the loader's JUnit harness is added as a test dependency, the `test` task is configured for JUnit Platform, and the test working dir is set to `run/`. Loader-specific harness: `net.fabricmc:fabric-loader-junit` for `loader=fabric` (and Quilt, which piggybacks on the Fabric harness), `net.neoforged:testframework` for `loader=neoforge`, `net.minecraftforge:testframework` for `loader=forge`. |
-| `qsl_version` | *(unset)* | (Stretch — only relevant when `loader=quilt`.) When set, the Quilt Standard Library is added as an `implementation` dependency. |
+| `init_loader_testing` | `false` | When `true`, the loader's JUnit harness is added as a test dependency, the `test` task is configured for JUnit Platform, and the test working dir is set to `run/`. Loader-specific harness: `net.fabricmc:fabric-loader-junit` for `loader=fabric`, `net.neoforged:testframework` for `loader=neoforge`, `net.minecraftforge:testframework` for `loader=forge`. |
 | _(library bundling — properties, none)_ | Library bundling has no property surface — see §4.1 for the consumer-driven `libBundle` configuration shape. |
 | `jetbrains_annotations` | (built-in default) | Override for the JetBrains annotations version on `compileOnly`/`testCompileOnly`. |
 | `allay_plugin_maven_local` | `true` | When `true`, Maven Local is added to the repository chain for the plugin's own group, so locally-published plugin builds are used without a SNAPSHOT promotion. |
@@ -338,10 +337,9 @@ Resolution semantics:
 - **Unknown `minecraft_version`** → resolver throws a
   `GradleException` listing the table's known versions so the consumer
   can either pin to a known MC version or set the property explicitly.
-- **Unvalidated loader at a known MC version** (e.g. `loader=quilt` at
-  MC 26.1, which the table currently leaves null) → resolver throws
-  with "set `loader_version` explicitly" pointing the consumer at the
-  fallback.
+- **Unvalidated loader at a known MC version** (table has the MC row
+  but the loader column is null) → resolver throws with "set
+  `loader_version` explicitly" pointing the consumer at the fallback.
 
 Resolution timing is task-execution-time: the raw `Provider<String>`
 fields on `AllayProperties` (`loaderVersion`, `fabricVersion`,
@@ -394,13 +392,6 @@ wired).
   | ModMenu | `maven.terraformersmc.com/releases/.../modmenu/maven-metadata.xml` | Highest version. (ModMenu's version doesn't encode the MC era directly — the maintainer reviews the cache file if the pick tracks a different era.) |
   | NeoForge | `maven.neoforged.net/releases/.../neoforge/maven-metadata.xml` | Versions starting with `{mc}.`; highest. |
   | Forge | `maven.minecraftforge.net/.../forge/maven-metadata.xml` | Versions starting with `{mc}-`; highest. Returns only the post-`-` component (LoaderProfile.FORGE re-prefixes the MC version when building coords). |
-
-  Quilt loader is intentionally not fetched — QuiltMC has not
-  published a Quilt-loader release for MC 26.1 (AL-028 wired the
-  per-loader patcher / updater + sample-consumer-quilt fixture but
-  pinned the fixture's `loader_version` explicitly for this reason).
-  The cache record's `quilt` field is always null until a 26.1 release
-  appears.
 
 - **Per-source failure handling**: HTTP error, parse error, or
   no-matching-version logs a warning and writes `null` for that field.
@@ -670,7 +661,7 @@ simple `{className}` is a managed `Property<String>` on
 |---|---|---|
 | Single-project consumer (no umbrella parent) | `"Constants"` | `{buildDir}/generated/sources/java/constants/` |
 | Umbrella (no `loader_version` + has subprojects) | `"Constants"` | `{umbrellaBuildDir}/generated/sources/java/constants-common/` |
-| Per-loader subproject under an Allay umbrella | `"{LoaderPascalCase}Constants"` (`FabricConstants`, `NeoForgeConstants`, `ForgeConstants`, `QuiltConstants`) | `{subprojectBuildDir}/generated/sources/java/constants/` |
+| Per-loader subproject under an Allay umbrella | `"{LoaderPascalCase}Constants"` (`FabricConstants`, `NeoForgeConstants`, `ForgeConstants`) | `{subprojectBuildDir}/generated/sources/java/constants/` |
 
 The PascalCase mapping is owned by `LoaderProfile.pascalCaseName()` so the
 human capitalization stays canonical — in particular NeoForge's mid-string
@@ -830,8 +821,7 @@ The following repositories are added in `afterEvaluate`:
   - `loader=fabric` → FabricMC Maven (`https://maven.fabricmc.net/`).
   - `loader=neoforge` → NeoForged Maven (`https://maven.neoforged.net/releases/`).
   - `loader=forge` → MinecraftForge Maven (`https://maven.minecraftforge.net/`).
-  - `loader=quilt` → QuiltMC Maven (`https://maven.quiltmc.org/repository/release/`).
-- The ModMenu repository (only when `mod_menu_version` is set AND `loader=fabric|quilt`).
+- The ModMenu repository (only when `mod_menu_version` is set AND `loader=fabric`).
 - **Maven Central** (always, unfiltered). Required to resolve the JetBrains
   annotations Allay adds to `compileOnly`/`testCompileOnly`, AND the Central
   transitives that Fabric's installer-listed libraries pull in
@@ -866,7 +856,6 @@ Always added:
   - `loader=fabric` → `net.fabricmc:fabric-loader:{loader_version}`.
   - `loader=neoforge` → `net.neoforged:neoforge:{loader_version}`.
   - `loader=forge` → `net.minecraftforge:forge:{loader_version}`.
-  - `loader=quilt` → `org.quiltmc:quilt-loader:{loader_version}`.
 
 Added via Allay's game-artifact resolver (§5.15):
 
@@ -882,7 +871,7 @@ Added via Allay's game-artifact resolver (§5.15):
   `runClient`/`runServer` JVM args; including them on the compile classpath is
   harmless (they contain no Java types the consumer would import).
 
-Added when `loader=fabric|quilt`, via {@code FabricInstallerLibrariesValueSource}:
+Added when `loader=fabric`, via {@code FabricInstallerLibrariesValueSource}:
 
 - The libraries declared inside the resolved Fabric loader JAR's
   `fabric-installer.json` resource (sponge-mixin, ASM 9.x, mixinextras,
@@ -907,14 +896,11 @@ analogous concept):
   - `loader=fabric` → `net.fabricmc:fabric-loader-junit:{loader_version}`.
   - `loader=neoforge` → `net.neoforged:testframework:{loader_version}`.
   - `loader=forge` → `net.minecraftforge:testframework:{loader_version}`.
-  - `loader=quilt` → `net.fabricmc:fabric-loader-junit:{loader_version}` (Quilt loader is binary-compatible with Fabric, so the Fabric harness is reused).
-- Fabric API on `implementation` (when `fabric_version` is set; `loader=fabric|quilt`
-  only — `quilt` reuses the Fabric API artifact verbatim). If the version contains
-  `+`, it's used as-is; otherwise the game version is appended.
-- ModMenu (when `mod_menu_version` is set; `loader=fabric|quilt` only; configuration
+- Fabric API on `implementation` (when `fabric_version` is set; `loader=fabric`
+  only). If the version contains `+`, it's used as-is; otherwise the game
+  version is appended.
+- ModMenu (when `mod_menu_version` is set; `loader=fabric` only; configuration
   depends on `mod_menu_compile_only`).
-- Quilt Standard Library on `implementation` (when `qsl_version` is set; `loader=quilt`
-  only).
 
 #### 5.3.1. Library-mode scope override
 
@@ -1059,12 +1045,11 @@ three things; the second is loader-specific.
    | Fabric | `fabric.mod.json` | JSON | Gson |
    | NeoForge | `META-INF/neoforge.mods.toml` | TOML | in-house `me.roundaround.allay.util.toml.TomlDocument` (AL-029) — order-preserving parser / writer scoped to the mod-manifest subset; no external runtime dep |
    | Forge | `META-INF/mods.toml` | TOML | same as NeoForge |
-   | Quilt | `quilt.mod.json` | JSON | Gson |
 
    Patches applied (logical contract; the per-loader writer maps each step to its
    format's idioms):
 
-   - **Auto-detected entrypoints.** For Fabric/Quilt: merged into the existing
+   - **Auto-detected entrypoints.** For Fabric: merged into the existing
      `entrypoints` map; types sorted in a deterministic order (`main, client, server,
      preLaunch, modmenu, then any unknown types alphabetically`). For NeoForge/Forge:
      no `entrypoints` block is emitted — those loaders discover the `@Mod`-annotated
@@ -1072,7 +1057,7 @@ three things; the second is loader-specific.
      consumer ships exactly one `@Mod` class whose value matches `mod_id`; a
      missing / duplicate / mismatched `@Mod` fails the build with an actionable
      message rather than producing a silently-broken JAR.
-   - **Auto-discovered mixin configs.** For Fabric/Quilt: one mixin config filename
+   - **Auto-discovered mixin configs.** For Fabric: one mixin config filename
      per discovered package, added to the top-level `mixins` array (sorted). For
      NeoForge/Forge: each mixin config filename added to `[[mixins]] config`
      entries in the TOML.
@@ -1086,14 +1071,9 @@ three things; the second is loader-specific.
        `TomlManifestPatcher`. Both write the sidecar at the same conventional
        relative path so source and built JAR layouts match.
      - Forge: same shape as NeoForge (same key, same sidecar layout).
-     - Quilt: `quilt_loader.injected_interfaces`, same target → interfaces
-       shape as Fabric (slashes for class names) but parented under
-       `quilt_loader` instead of `custom`. Source-tree path:
-       `QuiltSourceManifestUpdater`; populate-time path:
-       `QuiltManifestPatcher`.
    - **`Built with Allay v{version}.` footer** appended to the description (only if
      not already present). The description field name varies per loader format
-     (Fabric/Quilt: `description`; NeoForge/Forge: `description` under `[[mods]]`).
+     (Fabric: `description`; NeoForge/Forge: `description` under `[[mods]]`).
      The description content is seeded from `allay.description` (AL-001 follow-on)
      when the consumer's authored manifest doesn't already carry a description;
      an authored description wins over the DSL value, and the footer appends to
@@ -1111,15 +1091,14 @@ three things; the second is loader-specific.
      the patch component replaced by `*` (e.g. `1.21.2` → `1.21.*`).
    - **Loader-API dependency.** Fabric: `depends.fabric-api` filled in as `*` if
      `fabric_version` is set and the key is missing. NeoForge/Forge: implicit (the
-     loader artifact provides the API). Quilt: `depends.quilt_loader` plus optional
-     `quilt_standard_libraries` dep when `qsl_version` set.
+     loader artifact provides the API).
    - **Top-level defaults.** Missing top-level keys filled in: `schemaVersion: 1` /
      loader-specific equivalent, `id: ${modId}`, `version: ${version}`, `icon:
      assets/${modId}/icon.png`, `environment: "*"` / per-loader equivalent.
      `${modId}` and `${version}` tokens expanded everywhere.
 
 3. **Mixin config file generation.** Loader-agnostic — SpongePowered Mixin is
-   used by all four loaders. For each unique package containing a discovered
+   used by all three loaders. For each unique package containing a discovered
    mixin class:
    - If the project already provides a mixin config file with the conventional
      name, it is read in.
@@ -1437,11 +1416,11 @@ baked-in-at-config-time:
 
 #### Predecessor
 
-This replaces a Fabric/Quilt-only runtime-mod approach (`com.ptsmods:devlogin`
+This replaces a Fabric-only runtime-mod approach (`com.ptsmods:devlogin`
 + a `clientWithDevLogin` sibling that added `--msa`) that the previous Allay
 revision shipped. Build-time auth wins because the launcher process is no
 longer involved — every loader's main class accepts the Mojang-style auth
-args, so the same flow works on Fabric, NeoForge, Forge, and Quilt without
+args, so the same flow works on Fabric, NeoForge, and Forge without
 shipping a runtime mod.
 
 ### 5.13. Updating Source-Tree Injected Interfaces
@@ -1456,7 +1435,6 @@ into the source mod manifest under the active loader's interface-injection key:
 | Fabric | `fabric.mod.json` | inline at `custom.loom:injected_interfaces` (slashed FQNs, target → interfaces) |
 | NeoForge | `META-INF/neoforge.mods.toml` | `interfaceInjections = "META-INF/interface_injections.json"` key on the `[[mods]]` entry, with the JSON sidecar carrying the same target → interfaces map |
 | Forge | `META-INF/mods.toml` | same `interfaceInjections` key + sidecar layout as NeoForge |
-| Quilt | `quilt.mod.json` | inline at `quilt_loader.injected_interfaces` (same target → interfaces shape as Fabric but parented under `quilt_loader` instead of `custom`) |
 
 This is a workaround for a chicken-and-egg problem: compilation depends on the
 interface-injection patch having already been applied to the game JAR (so that
@@ -1697,8 +1675,6 @@ Each run config is composed of:
   - Fabric: `net.fabricmc.loader.impl.launch.knot.KnotClient` /
     `net.fabricmc.loader.impl.launch.knot.KnotServer` — the main class IS the
     launcher. Looked up via the active `LoaderProfile`.
-  - Quilt: `org.quiltmc.loader.impl.launch.knot.KnotClient` /
-    `KnotServer` (Quilt forked Fabric's launcher).
   - NeoForge (26.1+): `net.neoforged.fml.startup.Client` /
     `net.neoforged.fml.startup.Server`. The pre-26.1 `BootstrapLauncher`
     chain is gone — `fml.startup.Client` does the modular-layer dance
@@ -1721,15 +1697,15 @@ Each run config is composed of:
   lazily from configuration outputs. Loader-agnostic at the FileCollection level.
 - **JVM args** — heap settings (default `-Xmx2G`), `-Djava.library.path` pointing
   at the native-extraction dir, the active loader's "development mode" property
-  (`-Dfabric.development=true` for Fabric, `-Dquilt.development=true` for Quilt,
-  `-Dfml.production=false` for NeoForge/Forge), plus any JVM args from the
+  (`-Dfabric.development=true` for Fabric, `-Dfml.production=false` for
+  NeoForge/Forge), plus any JVM args from the
   userdev `runs.{client,server}.jvmArgs` array (NeoForge 26.1+ requires
   `--enable-native-access=ALL-UNNAMED`, `--add-opens java.base/java.lang.invoke=
   ALL-UNNAMED`, etc. — without them `fml.startup.Client` fails to launch).
 - **System properties** — populated from the userdev `runs.{client,server}.props`
   map (NeoForge 26.1+ ships `java.net.preferIPv6Addresses=system` and
   `neoforge.enableGameTest=true` here). Applied via `JavaExec.systemProperty`.
-- **Program args** — Fabric/Quilt: the legacy Mojang-vanilla-launcher arg shape
+- **Program args** — Fabric: the legacy Mojang-vanilla-launcher arg shape
   (`--gameDir`, `--assetIndex`, `--username`, `--accessToken`, `--versionType`,
   `--version`, `--assetsDir`). NeoForge/Forge with userdev present: every arg
   comes from the `runs.{client,server}.args` list, which contains
@@ -1799,7 +1775,7 @@ conventional path:
 
 | Loader | Native file | Manifest hook | Format |
 |---|---|---|---|
-| Fabric / Quilt | `{modId}.classtweaker` (JAR root) | top-level `accessWidener` field in `fabric.mod.json` (single-string filename — the key name is historical and Fabric kept it for backwards compatibility) | Fabric Loader's `classTweaker v1 official` text format |
+| Fabric | `{modId}.classtweaker` (JAR root) | top-level `accessWidener` field in `fabric.mod.json` (single-string filename — the key name is historical and Fabric kept it for backwards compatibility) | Fabric Loader's `classTweaker v1 official` text format |
 | NeoForge / Forge | `META-INF/accesstransformer.cfg` | root-level `[[accessTransformers]]` array with `file = "..."` | Forge AT text format |
 
 Because Minecraft 26.1+ ships with non-obfuscated names, both formats reference
@@ -1813,7 +1789,7 @@ the grammar with interface injection and enum extension and renamed the file
 extension accordingly — see Fabric's
 [Class Tweakers docs](https://docs.fabricmc.net/develop/class-tweakers/)).
 Consumers (and libraries) author one `.classtweaker` file regardless of which
-loader they target; Allay copies it through verbatim for Fabric / Quilt and
+loader they target; Allay copies it through verbatim for Fabric and
 translates the AT-expressible subset to AT for NeoForge / Forge. This keeps
 the declaration source in the same shape across loaders, parallel to how
 `@Entrypoint` and `@Mixin` annotations stay loader-neutral while
@@ -1864,7 +1840,7 @@ Forge. Class tweakers ARE the bridge.
 
 #### 5.17.2. Translation
 
-For Fabric and Quilt, Allay copies the source `.classtweaker` file verbatim
+For Fabric, Allay copies the source `.classtweaker` file verbatim
 from `src/main/resources/{modId}.classtweaker` to the populate output
 directory at the same path. The header and entries are preserved as-is, so
 the Fabric-only directives (`inject-interface`, `extend-enum`, the
@@ -1904,11 +1880,10 @@ how existing Fabric / NeoForge interop tools handle the case.
 Allay patches the active loader's manifest at `populateModResources` time
 based on whether the output file landed:
 
-- Fabric / Quilt: add a top-level `accessWidener: "{modId}.classtweaker"`
-  field to `fabric.mod.json` (or `quilt.mod.json`). Fabric kept the
-  `accessWidener` JSON field name for backwards compatibility even after
-  renaming the file format to "class tweakers"; the field value points at
-  the `.classtweaker` file.
+- Fabric: add a top-level `accessWidener: "{modId}.classtweaker"` field
+  to `fabric.mod.json`. Fabric kept the `accessWidener` JSON field name
+  for backwards compatibility even after renaming the file format to
+  "class tweakers"; the field value points at the `.classtweaker` file.
 - NeoForge / Forge: append a root-level `[[accessTransformers]]` array entry
   with `file = "META-INF/accesstransformer.cfg"` to the TOML manifest.
 
@@ -1917,9 +1892,9 @@ A consumer-authored field with the same key is left untouched — same
 
 #### 5.17.4. Source-file exclusion on NeoForge / Forge
 
-For Fabric / Quilt, the consumer's `{modId}.classtweaker` is BOTH the
-build-time source AND the runtime artifact; it ships in the JAR via the
-standard processResources path.
+For Fabric, the consumer's `{modId}.classtweaker` is BOTH the build-time
+source AND the runtime artifact; it ships in the JAR via the standard
+processResources path.
 
 For NeoForge / Forge, the source `.classtweaker` is a build-time input only.
 The loader reads `META-INF/accesstransformer.cfg` and would ignore a class
@@ -1932,8 +1907,8 @@ When the consumer's project bundles a library by declaring deps on the
 `libBundle` configuration, Allay walks each bundled JAR for
 `{libNamespace}.classtweaker` (the library's class
 tweaker source). Library entries are parsed and unioned with the consumer's
-class tweaker model; the union is translated (or copied through for Fabric /
-Quilt) to the consumer's loader-native output. The merged file replaces both
+class tweaker model; the union is translated (or copied through for Fabric)
+to the consumer's loader-native output. The merged file replaces both
 sources in the populate output directory.
 
 Library originals (`{libNamespace}.classtweaker` in each bundled JAR) are
@@ -1976,10 +1951,10 @@ silently dropped from the AT-side output:
   Java interface declaration — produces the right output for all three
   loaders via the SPEC §5.13 / §5.5 step 4 pipeline. Use that route for
   cross-loader interface injection. The class-tweaker `inject-interface`
-  directive only takes effect on Fabric / Quilt.
+  directive only takes effect on Fabric.
 - **`extend-enum`** — adds a constant to an existing enum at load time.
   AT has no equivalent and there's no cross-loader Allay surface for this
-  yet. Use only when targeting Fabric / Quilt, or implement a per-loader
+  yet. Use only when targeting Fabric, or implement a per-loader
   registration path in your own code for the values you care about.
 - **`transitive-` prefix** — propagates the modification to mods that depend
   on this one. AT has no concept of transitivity. The prefix is silently
@@ -2611,23 +2586,6 @@ inline citations point at the ID so the lists stay in sync.
   multi-subproject layout (i.e. `common/` + per-loader `srcDir`
   pattern collapsed into one project). Pairs with the broader
   cross-loader mod-library integration story.
-- **Quilt-only consumer validation** (`AL-028`) — landed. Wired
-  `QuiltManifestPatcher` (the populate-time write into
-  `quilt.mod.json`'s nested `quilt_loader.*` schema — identity,
-  metadata, entrypoints, mixin, depends array, injected_interfaces,
-  access_widener) and `QuiltSourceManifestUpdater` (the
-  developer-invoked write into `quilt_loader.injected_interfaces` on
-  the source manifest), then validated end-to-end via
-  `examples/sample-consumer-quilt` under
-  `--configuration-cache --warning-mode=fail` with CI smoke. One
-  remaining gap: `VersionDefaults`'s `quilt` field on the 26.1 row
-  stays null (QuiltMC has not published an MC 26.1 loader release),
-  so `loader_version=latest` still fails for Quilt with the
-  actionable "set explicitly" message. The `qsl_version` add-on
-  coord remains the documented stretch — the
-  `CompilationConfigurator` wiring uses a placeholder
-  `org.quiltmc:qsl:{version}` that hasn't been verified against a
-  real QSL release.
 - **In-house TOML reader/writer** (`AL-029`) — landed. The TOML
   manifest writers (`TomlManifestPatcher`, `TomlSourceManifestUpdater`,
   and `LibraryMixinExtractor`'s TOML parse path) now use

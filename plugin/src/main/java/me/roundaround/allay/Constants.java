@@ -83,8 +83,8 @@ public final class Constants {
         public static final String MOJANG_LIBRARIES_NAME = "MojangLibraries";
         public static final String MOJANG_LIBRARIES_URL = "https://libraries.minecraft.net/";
 
-        // Per-loader official Mavens (FabricMC, NeoForged, MinecraftForge, QuiltMC) live
-        // on LoaderProfile.repoName() / repoUrl() now — the active loader's repo gets
+        // Per-loader official Mavens (FabricMC, NeoForged, MinecraftForge) live on
+        // LoaderProfile.repoName() / repoUrl() now — the active loader's repo gets
         // dispatched there.
 
         private Repositories() {
@@ -156,16 +156,6 @@ public final class Constants {
      */
     public static String forgeTestFrameworkCoordinates(String version) {
         return "net.minecraftforge:testframework:" + version;
-    }
-
-    /**
-     * QSL-side test bridge for Quilt — Quilt doesn't ship a first-party
-     * JUnit harness yet, so consumers running tests on {@code loader=quilt}
-     * use the Fabric harness (Quilt is loader-binary-compatible with
-     * Fabric). Returned coordinate matches {@link #fabricLoaderJUnitCoordinates}.
-     */
-    public static String quiltLoaderJUnitCoordinates(String version) {
-        return fabricLoaderJUnitCoordinates(version);
     }
 
     // The fabric-loader launcher coordinate moved to LoaderProfile.launcherCoordinate(),

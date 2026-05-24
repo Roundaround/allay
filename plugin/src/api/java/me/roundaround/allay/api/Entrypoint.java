@@ -11,8 +11,8 @@ import java.lang.annotation.Target;
  * manifest's entrypoints map.
  *
  * <p>Allay handles the manifest-emission half of the contract — the loader-
- * side interface implementation is the consumer's responsibility. Fabric /
- * Quilt's class-form entrypoint mechanism ({@code EntrypointStorage
+ * side interface implementation is the consumer's responsibility. Fabric's
+ * class-form entrypoint mechanism ({@code EntrypointStorage
  * .getEntrypoints(String key, Class<T> type)}) instantiates the annotated
  * class via its public no-arg constructor AND THEN casts the instance to
  * the slot's expected interface type before invoking the interface method.
@@ -45,7 +45,7 @@ import java.lang.annotation.Target;
  * carry a real {@code @Mod}-annotated class. Writing {@code @Entrypoint(MAIN)}
  * on the same class is allowed but redundant; the other slots
  * ({@code CLIENT}, {@code SERVER}, {@code PRE_LAUNCH}, {@code MOD_MENU})
- * are Fabric/Quilt concepts and have no FML manifest analog — wire those
+ * are Fabric concepts and have no FML manifest analog — wire those
  * loaders' lifecycle hooks (e.g. {@code FMLClientSetupEvent}) directly
  * inside the {@code @Mod} class.
  */

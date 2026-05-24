@@ -140,13 +140,8 @@ public final class VersionFetcher {
         String modMenu = fetchSafely("modmenu", logger,
                 () -> fetchModMenuLatest());
 
-        // Quilt: QuiltMC has not published an MC 26.1 loader release at
-        // the time of writing. AL-028 wired the rest of the Quilt path
-        // (patcher + updater + sample-consumer-quilt fixture) but the
-        // fixture pins loader_version explicitly because there's nothing
-        // for this fetcher to pick. Left null until a 26.1 release ships.
         return new VersionDefaults.VersionPairing(
-                new VersionDefaults.LoaderVersions(fabric, neoforge, forge, null),
+                new VersionDefaults.LoaderVersions(fabric, neoforge, forge),
                 fabricApi,
                 modMenu);
     }

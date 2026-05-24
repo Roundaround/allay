@@ -39,8 +39,7 @@ import java.time.Instant;
  *   "loaders": {
  *     "fabric":   "0.18.5",
  *     "neoforge": "26.1.2.41-beta",
- *     "forge":    "62.0.9",
- *     "quilt":    null
+ *     "forge":    "62.0.9"
  *   },
  *   "fabricApi": "0.148.0+26.1.2",
  *   "modMenu":   "18.0.0-alpha.8"
@@ -134,11 +133,11 @@ public final class VersionDefaultsCache {
         // serializeNulls() is load-bearing: it forces null-valued fields
         // to render as explicit JSON null rather than being omitted. The
         // reader path relies on null being explicit so a refreshed cache
-        // with a null Quilt loader is distinguishable from "this field
-        // wasn't part of an older cache schema" — both surface as null
-        // here, and the per-field merge with the static table handles
-        // them the same way, but explicit nulls keep the cache file
-        // human-inspectable.
+        // with a null field is distinguishable from "this field wasn't
+        // part of an older cache schema" — both surface as null here,
+        // and the per-field merge with the static table handles them the
+        // same way, but explicit nulls keep the cache file human-
+        // inspectable.
         Gson gson = new GsonBuilder()
                 .setPrettyPrinting()
                 .disableHtmlEscaping()
@@ -152,7 +151,6 @@ public final class VersionDefaultsCache {
         addPropertyOrNull(loaders, "fabric", pairing.loaders().fabric());
         addPropertyOrNull(loaders, "neoforge", pairing.loaders().neoforge());
         addPropertyOrNull(loaders, "forge", pairing.loaders().forge());
-        addPropertyOrNull(loaders, "quilt", pairing.loaders().quilt());
         root.add("loaders", loaders);
 
         addPropertyOrNull(root, "fabricApi", pairing.fabricApi());
@@ -185,8 +183,7 @@ public final class VersionDefaultsCache {
         VersionDefaults.LoaderVersions loaders = new VersionDefaults.LoaderVersions(
                 pick(cache.loaders().fabric(), base.loaders().fabric()),
                 pick(cache.loaders().neoforge(), base.loaders().neoforge()),
-                pick(cache.loaders().forge(), base.loaders().forge()),
-                pick(cache.loaders().quilt(), base.loaders().quilt()));
+                pick(cache.loaders().forge(), base.loaders().forge()));
         return new VersionDefaults.VersionPairing(
                 loaders,
                 pick(cache.fabricApi(), base.fabricApi()),
@@ -201,8 +198,7 @@ public final class VersionDefaultsCache {
         VersionDefaults.LoaderVersions loaders = new VersionDefaults.LoaderVersions(
                 stringOrNull(loadersObj, "fabric"),
                 stringOrNull(loadersObj, "neoforge"),
-                stringOrNull(loadersObj, "forge"),
-                stringOrNull(loadersObj, "quilt"));
+                stringOrNull(loadersObj, "forge"));
         return new VersionDefaults.VersionPairing(
                 loaders,
                 stringOrNull(root, "fabricApi"),

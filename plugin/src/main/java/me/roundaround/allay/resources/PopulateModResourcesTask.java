@@ -40,10 +40,10 @@ import java.util.stream.Stream;
  * <p>Lang merging and mixin config generation are loader-agnostic and
  * always run (when there's input to process). Manifest patching dispatches
  * on {@link #getLoaderId()}: {@code fabric} → {@link FabricManifestPatcher},
- * {@code neoforge} / {@code forge} → {@link TomlManifestPatcher},
- * {@code quilt} → {@link QuiltManifestPatcher}. An unknown loader id logs
- * a warning and skips the manifest step (the consumer's own manifest under
- * {@code src/main/resources/{path}} is then the only source).
+ * {@code neoforge} / {@code forge} → {@link TomlManifestPatcher}. An
+ * unknown loader id logs a warning and skips the manifest step (the
+ * consumer's own manifest under {@code src/main/resources/{path}} is then
+ * the only source).
  */
 public abstract class PopulateModResourcesTask extends DefaultTask {
 
@@ -203,9 +203,8 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
      * Class Tweaker format is the universal source per SPEC §5.17.
      *
      * <p>When the file at this path exists, the task either copies it
-     * through (Fabric / Quilt — see {@link #getNativeOutputPath()}) or
-     * parses + translates it to the loader's native format
-     * (NeoForge / Forge).
+     * through (Fabric — see {@link #getNativeOutputPath()}) or parses +
+     * translates it to the loader's native format (NeoForge / Forge).
      */
     @Input
     public abstract Property<String> getClassTweakerSourcePath();
@@ -213,14 +212,14 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     /**
      * Where to write the loader's native class-tweaking file (SPEC §5.17),
      * relative to the populate output directory's root and to the JAR's
-     * root: {@code {modId}.classtweaker} for Fabric/Quilt, where source
-     * and output are the same file; {@code META-INF/accesstransformer.cfg}
+     * root: {@code {modId}.classtweaker} for Fabric, where source and
+     * output are the same file; {@code META-INF/accesstransformer.cfg}
      * for NeoForge/Forge, where the AT translation lands. Resolved by
      * {@link me.roundaround.allay.runs.LoaderProfile#accessTransformsPath(String)}.
      *
-     * <p>When source and output paths are equal (Fabric / Quilt) the
-     * source file is copied through verbatim; when they differ
-     * (NeoForge / Forge) the source is parsed via
+     * <p>When source and output paths are equal (Fabric) the source file
+     * is copied through verbatim; when they differ (NeoForge / Forge)
+     * the source is parsed via
      * {@link me.roundaround.allay.classtweaker.ClassTweakerParser} and
      * translated to AT via
      * {@link me.roundaround.allay.classtweaker.AccessTransformerWriter}.
@@ -337,8 +336,8 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
         // Step 1b: class tweakers / access transformers (SPEC §5.17).
         // Consumer authors `{modId}.classtweaker` in src/main/resources/;
         // depending on loader we either copy through verbatim
-        // (Fabric / Quilt — source IS the runtime artifact) or parse +
-        // translate to AT (NeoForge / Forge — runtime reads
+        // (Fabric — source IS the runtime artifact) or parse + translate
+        // to AT (NeoForge / Forge — runtime reads
         // META-INF/accesstransformer.cfg). Library-merge support lands
         // in P20.6.
         emitNativeClassTweakerOutput(resourcesDir, outputDir);
@@ -366,8 +365,8 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
         // shades libBundle JARs into the consumer jar, so the loader sees
         // only the consumer's manifest; folding the library FQNs here is
         // what bootstraps each library's initialization. Loader-gated to
-        // Fabric/Quilt inside the extractor (NeoForge and Forge don't have
-        // an entrypoint-map model on the manifest side).
+        // Fabric inside the extractor (NeoForge and Forge don't have an
+        // entrypoint-map model on the manifest side).
         java.util.Map<String, java.util.Set<String>> libraryEntrypoints =
                 LibraryEntrypointExtractor.extract(
                         getLibraryBundleJars().getFiles(),
@@ -508,18 +507,18 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
      *   <li><b>No consumer source + no library sources</b>: skip — no
      *       output file emitted, no manifest hook patched in.</li>
      *   <li><b>Consumer source only, no library sources, source path
-     *       equals output path (Fabric / Quilt)</b>: copy the consumer
-     *       file through verbatim. Preserves original comments and
-     *       whitespace per SPEC §5.17.2.</li>
+     *       equals output path (Fabric)</b>: copy the consumer file
+     *       through verbatim. Preserves original comments and whitespace
+     *       per SPEC §5.17.2.</li>
      *   <li><b>Consumer source only, no library sources, source ≠
      *       output (NeoForge / Forge)</b>: parse + translate to AT.</li>
      *   <li><b>Library sources present</b> (with or without consumer
      *       source): parse the consumer source if any, union with the
      *       library models (consumer wins on canonical-key collisions
      *       per SPEC §5.17.5), then emit the merged model as either
-     *       canonical class-tweaker text (Fabric / Quilt) or AT
-     *       (NeoForge / Forge). Verbatim formatting is lost in this
-     *       case — the file is regenerated from the parsed model.</li>
+     *       canonical class-tweaker text (Fabric) or AT (NeoForge /
+     *       Forge). Verbatim formatting is lost in this case — the file
+     *       is regenerated from the parsed model.</li>
      * </ul>
      *
      * <p>Library originals are stripped from Shadow output by the
@@ -555,7 +554,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
         Files.createDirectories(target.getParent() == null ? outputDir : target.getParent());
 
         // Fast path: no library merge needed. Preserve verbatim
-        // formatting for the Fabric / Quilt pass-through.
+        // formatting for the Fabric pass-through.
         if (librarySources.isEmpty()) {
             if (sourcePath.equals(outputPath)) {
                 Files.copy(source, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -583,7 +582,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
                 me.roundaround.allay.classtweaker.ClassTweaker.union(mergeSources);
 
         if (sourcePath.equals(outputPath)) {
-            // Fabric / Quilt: emit canonical class-tweaker text.
+            // Fabric: emit canonical class-tweaker text.
             Files.writeString(target,
                     me.roundaround.allay.classtweaker.ClassTweakerWriter.write(merged));
         } else {
@@ -606,7 +605,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     }
 
     /**
-     * Construct the patcher per active loader. All four supported loaders
+     * Construct the patcher per active loader. All three supported loaders
      * are wired; an unknown {@code loaderId} returns {@code null} and the
      * task short-circuits with a clear warning.
      */
@@ -615,7 +614,6 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
             case "fabric" -> new FabricManifestPatcher();
             case "neoforge" -> new TomlManifestPatcher("neoforge");
             case "forge" -> new TomlManifestPatcher("forge");
-            case "quilt" -> new QuiltManifestPatcher();
             default -> null;
         };
     }

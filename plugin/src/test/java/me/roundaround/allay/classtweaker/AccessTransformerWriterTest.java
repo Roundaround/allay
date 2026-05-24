@@ -122,7 +122,7 @@ class AccessTransformerWriterTest {
         // SPEC §5.17.7: inject-interface has no AT analog. Skipped from
         // AT output entirely — no warning, no error, no line emitted.
         // The directive remains on the ClassTweaker model so library
-        // merging still sees it on the Fabric / Quilt side.
+        // merging still sees it on the Fabric side.
         String at = translate(entry(ClassTweaker.Directive.INJECT_INTERFACE, false,
                 new ClassTweaker.InterfaceInjectionTarget("net/example/Foo",
                         "com/example/MyInterface", "")));

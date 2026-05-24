@@ -70,7 +70,7 @@ public final class FabricManifestPatcher implements ManifestPatcher {
         // first line; running the consumer first would IllegalStateException.
         // mergeEntrypoints' LinkedHashSet dedupes within each type, so a
         // consumer that has already listed a library FQN manually won't see
-        // double-invocation. Loader-gated to Fabric/Quilt upstream in
+        // double-invocation. Loader-gated to Fabric upstream in
         // PopulateModResourcesTask; for TOML loaders this map is empty and
         // the call is a no-op.
         mergeEntrypoints(manifest, context.libraryEntrypoints());

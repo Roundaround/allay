@@ -108,7 +108,7 @@ public final class ResourcesConfigurator implements Configurator {
                     // SPEC §5.17: Class Tweaker is the universal source
                     // format. Source is always `{modId}.classtweaker`;
                     // output is the active loader's native path (same
-                    // file for Fabric/Quilt, AT path for NeoForge/Forge).
+                    // file for Fabric, AT path for NeoForge/Forge).
                     // The populate task dispatches between copy-through
                     // and translate based on whether the two paths match.
                     task.getClassTweakerSourcePath().set(
@@ -134,8 +134,8 @@ public final class ResourcesConfigurator implements Configurator {
             // loader reads `META-INF/accesstransformer.cfg` (which the
             // populate task generates) and would ignore the .classtweaker
             // file. Exclude it from processResources so we don't ship a
-            // dead resource. On Fabric / Quilt the same file IS the
-            // runtime artifact, so it stays.
+            // dead resource. On Fabric the same file IS the runtime
+            // artifact, so it stays.
             if (activeLoader == LoaderProfile.NEOFORGE || activeLoader == LoaderProfile.FORGE) {
                 task.exclude(properties.modId.get() + ".classtweaker");
             }

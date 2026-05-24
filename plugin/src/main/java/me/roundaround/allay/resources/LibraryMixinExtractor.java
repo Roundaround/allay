@@ -27,7 +27,7 @@ import java.util.stream.Stream;
  * mixin reference list (SPEC §5.4 step 5).
  *
  * <p>Per-loader dispatch happens in {@link #readMixinFilenamesFromManifest}:
- * Fabric/Quilt manifests are JSON ({@code mixins: [...]}); NeoForge/Forge
+ * Fabric manifests are JSON ({@code mixins: [...]}); NeoForge/Forge
  * manifests are TOML ({@code [[mixins]] config = "..."}). The output
  * mixin configs themselves are loader-agnostic SpongePowered Mixin JSON,
  * so the rewriting + emit steps are the same regardless.
@@ -52,7 +52,7 @@ public final class LibraryMixinExtractor {
      *
      * @param jarFiles               Resolved bundle JARs.
      * @param loaderId               Active loader id ({@code fabric}, {@code neoforge},
-     *                               {@code forge}, or {@code quilt} once landed).
+     *                               or {@code forge}).
      * @param modManifestPath        JAR-internal path to the mod manifest
      *                               (from {@code LoaderProfile.modManifestPath()}).
      * @param libraryPackagePrefix   The library's own root package (e.g.
@@ -174,15 +174,15 @@ public final class LibraryMixinExtractor {
 
     /**
      * Loader dispatch for "give me the mixin config filenames this manifest
-     * references." Fabric/Quilt = JSON {@code mixins: [...]}; NeoForge/Forge =
-     * TOML {@code [[mixins]] config = "..."}. All four supported loaders
+     * references." Fabric = JSON {@code mixins: [...]}; NeoForge/Forge =
+     * TOML {@code [[mixins]] config = "..."}. All three supported loaders
      * are wired; unknown loaders return an empty list rather than throwing —
      * the orchestrator already logged a one-time warning when the loader's
      * patcher came back null.
      */
     static List<String> readMixinFilenamesFromManifest(String manifestContent, String loaderId) {
         return switch (loaderId) {
-            case "fabric", "quilt" -> readMixinsFromJsonManifest(manifestContent);
+            case "fabric" -> readMixinsFromJsonManifest(manifestContent);
             case "neoforge", "forge" -> readMixinsFromTomlManifest(manifestContent);
             default -> List.of();
         };

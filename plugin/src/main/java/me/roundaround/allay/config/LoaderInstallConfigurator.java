@@ -27,11 +27,7 @@ import java.util.Set;
  * </ul>
  *
  * Supports NeoForge, Forge, and Fabric (each loader has its own installer
- * CLI surface — built per-loader in {@link #buildInstallArgs}). Quilt
- * is a TODO: Quilt's installer args have a different shape that needs
- * a tested smoke before adoption — until then, Quilt skips the install
- * pipeline and {@code RunConfigConfigurator} falls back to the legacy
- * runtimeClasspath path for it.
+ * CLI surface — built per-loader in {@link #buildInstallArgs}).
  */
 public final class LoaderInstallConfigurator implements Configurator {
 
@@ -71,15 +67,6 @@ public final class LoaderInstallConfigurator implements Configurator {
 
     @Override
     public void apply(Project project) {
-        if (activeLoader == LoaderProfile.QUILT) {
-            // TODO: Quilt installer wiring (installer coord is
-            // org.quiltmc:quilt-installer + subcommand-style CLI like
-            // Fabric's but with different flag spellings). Until then
-            // Quilt falls through RunConfigConfigurator's legacy
-            // runtimeClasspath path.
-            return;
-        }
-
         String loaderVersion = properties.resolvedLoaderVersion().get();
         String mcVersion = properties.minecraftVersion.get();
         String mcSegment = properties.loaderMcSegment.get();
@@ -143,8 +130,6 @@ public final class LoaderInstallConfigurator implements Configurator {
             case NEOFORGE, FORGE -> loader.launcherCoordinate(loaderVersion, mcSegment)
                     + ":" + INSTALLER_CLASSIFIER + "@jar";
             case FABRIC -> "net.fabricmc:fabric-installer:" + FABRIC_INSTALLER_VERSION;
-            case QUILT -> throw new IllegalStateException(
-                    "Quilt install pipeline not yet implemented — apply() short-circuits earlier.");
         };
     }
 
@@ -170,8 +155,6 @@ public final class LoaderInstallConfigurator implements Configurator {
                     "-mcversion", mcVersion,
                     "-loader", loaderVersion,
                     "-noprofile");
-            case QUILT -> throw new IllegalStateException(
-                    "Quilt install pipeline not yet implemented — apply() short-circuits earlier.");
         };
     }
 
@@ -204,8 +187,6 @@ public final class LoaderInstallConfigurator implements Configurator {
             case NEOFORGE -> "neoforge-" + loaderVersion;
             case FORGE -> mcSegment + "-forge-" + loaderVersion;
             case FABRIC -> "fabric-loader-" + loaderVersion + "-" + mcVersion;
-            default -> throw new IllegalArgumentException(
-                    "Launch profile id only defined for NeoForge / Forge / Fabric; got " + loader);
         };
     }
 

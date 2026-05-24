@@ -47,7 +47,7 @@ class VersionDefaultsCacheTest {
     void writeThenReadRoundTripsAllFields() {
         Path file = VersionDefaultsCache.resolve(tempDir.toPath(), "26.1");
         VersionDefaults.VersionPairing original = new VersionDefaults.VersionPairing(
-                new VersionDefaults.LoaderVersions("0.19.0", "26.1.3.42-beta", "63.0.0", null),
+                new VersionDefaults.LoaderVersions("0.19.0", "26.1.3.42-beta", "63.0.0"),
                 "0.150.0+26.1.3",
                 "18.0.0");
 
@@ -67,7 +67,7 @@ class VersionDefaultsCacheTest {
         // whole-pairing-fallback case.
         Path file = VersionDefaultsCache.resolve(tempDir.toPath(), "26.1");
         VersionDefaults.VersionPairing pairing = new VersionDefaults.VersionPairing(
-                new VersionDefaults.LoaderVersions("0.19.0", "26.1.3.42-beta", null, null),
+                new VersionDefaults.LoaderVersions("0.19.0", "26.1.3.42-beta", null),
                 "0.150.0+26.1.3",
                 null);
         VersionDefaultsCache.write(file, "26.1", pairing, Instant.now());
@@ -80,7 +80,7 @@ class VersionDefaultsCacheTest {
     @Test
     void mergeCacheNullReturnsBaseUnchanged() {
         VersionDefaults.VersionPairing base = new VersionDefaults.VersionPairing(
-                new VersionDefaults.LoaderVersions("0.18.5", "26.1.2.41-beta", "62.0.9", null),
+                new VersionDefaults.LoaderVersions("0.18.5", "26.1.2.41-beta", "62.0.9"),
                 "0.148.0+26.1.2", "18.0.0-alpha.8");
         assertEquals(base, VersionDefaultsCache.merge(base, null));
     }
@@ -88,7 +88,7 @@ class VersionDefaultsCacheTest {
     @Test
     void mergeBaseNullReturnsCacheUnchanged() {
         VersionDefaults.VersionPairing cache = new VersionDefaults.VersionPairing(
-                new VersionDefaults.LoaderVersions("0.19.0", null, null, null),
+                new VersionDefaults.LoaderVersions("0.19.0", null, null),
                 "0.149.0+26.1.3", null);
         assertEquals(cache, VersionDefaultsCache.merge(null, cache));
     }
@@ -96,10 +96,10 @@ class VersionDefaultsCacheTest {
     @Test
     void mergePreferCacheValuesPerFieldWithStaticTableFallback() {
         VersionDefaults.VersionPairing base = new VersionDefaults.VersionPairing(
-                new VersionDefaults.LoaderVersions("0.18.5", "26.1.2.41-beta", "62.0.9", null),
+                new VersionDefaults.LoaderVersions("0.18.5", "26.1.2.41-beta", "62.0.9"),
                 "0.148.0+26.1.2", "18.0.0-alpha.8");
         VersionDefaults.VersionPairing cache = new VersionDefaults.VersionPairing(
-                new VersionDefaults.LoaderVersions("0.19.0", null, "63.1.0", "0.30.0"),
+                new VersionDefaults.LoaderVersions("0.19.0", null, "63.1.0"),
                 null, "19.0.0");
 
         VersionDefaults.VersionPairing merged = VersionDefaultsCache.merge(base, cache);
@@ -108,7 +108,6 @@ class VersionDefaultsCacheTest {
         assertEquals("0.19.0", merged.loaders().fabric(),       "cache wins per-field (fabric)");
         assertEquals("26.1.2.41-beta", merged.loaders().neoforge(), "cache null → base value (neoforge)");
         assertEquals("63.1.0", merged.loaders().forge(),       "cache wins per-field (forge)");
-        assertEquals("0.30.0", merged.loaders().quilt(),       "cache adds where base was null (quilt)");
         assertEquals("0.148.0+26.1.2", merged.fabricApi(),     "cache null → base value (fabricApi)");
         assertEquals("19.0.0", merged.modMenu(),               "cache wins per-field (modMenu)");
     }
@@ -120,7 +119,7 @@ class VersionDefaultsCacheTest {
         Path cacheRoot = tempDir.toPath();
         Path file = VersionDefaultsCache.resolve(cacheRoot, "26.1");
         VersionDefaults.VersionPairing override = new VersionDefaults.VersionPairing(
-                new VersionDefaults.LoaderVersions("0.99.0-cache", null, null, null),
+                new VersionDefaults.LoaderVersions("0.99.0-cache", null, null),
                 null, null);
         VersionDefaultsCache.write(file, "26.1", override, Instant.now());
 
@@ -139,7 +138,7 @@ class VersionDefaultsCacheTest {
         Path cacheRoot = tempDir.toPath();
         Path file = VersionDefaultsCache.resolve(cacheRoot, "26.2");
         VersionDefaults.VersionPairing future = new VersionDefaults.VersionPairing(
-                new VersionDefaults.LoaderVersions("0.20.0", null, null, null),
+                new VersionDefaults.LoaderVersions("0.20.0", null, null),
                 "0.160.0+26.2", null);
         VersionDefaultsCache.write(file, "26.2", future, Instant.now());
 

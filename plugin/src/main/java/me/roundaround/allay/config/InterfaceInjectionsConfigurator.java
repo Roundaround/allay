@@ -15,10 +15,10 @@ import java.io.File;
  *
  * <p>The task is registered unconditionally — it's developer-invoked,
  * has no caching contract, and disabling it for non-bundling or
- * library-mode projects would just hide a useful tool. All four
- * supported loaders (Fabric, NeoForge, Forge, Quilt) write the resolved
- * entries via their respective source-manifest updaters; the only path
- * that warn-and-skips is an unknown loader id.
+ * library-mode projects would just hide a useful tool. All three
+ * supported loaders (Fabric, NeoForge, Forge) write the resolved entries
+ * via their respective source-manifest updaters; the only path that
+ * warn-and-skips is an unknown loader id.
  */
 public final class InterfaceInjectionsConfigurator implements Configurator {
 

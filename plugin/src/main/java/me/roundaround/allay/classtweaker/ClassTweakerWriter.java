@@ -6,12 +6,12 @@ import java.util.List;
 
 /**
  * Emit Fabric Class Tweaker text from a {@link ClassTweaker} model.
- * Used by SPEC §5.17.5 when bundling libraries on Fabric / Quilt — the
- * consumer's class tweaker merges with each library's class tweaker and
- * the union must be re-emitted as a single canonical Class Tweaker for
- * Fabric / Quilt output. The no-library case skips this writer; the
- * consumer's source file is copied verbatim, preserving original
- * formatting + comments (SPEC §5.17.2).
+ * Used by SPEC §5.17.5 when bundling libraries on Fabric — the consumer's
+ * class tweaker merges with each library's class tweaker and the union
+ * must be re-emitted as a single canonical Class Tweaker for Fabric
+ * output. The no-library case skips this writer; the consumer's source
+ * file is copied verbatim, preserving original formatting + comments
+ * (SPEC §5.17.2).
  *
  * <h2>Output shape</h2>
  *

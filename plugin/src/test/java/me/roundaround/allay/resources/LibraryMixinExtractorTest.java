@@ -45,24 +45,6 @@ class LibraryMixinExtractorTest {
     }
 
     @Test
-    void readsMixinFilenamesFromQuiltJsonManifest() {
-        // Quilt uses the same JSON shape as Fabric for the mixins array.
-        String quiltManifest = """
-                {
-                  "schemaVersion": 1,
-                  "id": "samplelib",
-                  "mixins": [
-                    "samplelib.core.mixins.json"
-                  ]
-                }
-                """;
-
-        List<String> filenames = LibraryMixinExtractor.readMixinFilenamesFromManifest(
-                quiltManifest, "quilt");
-        assertEquals(List.of("samplelib.core.mixins.json"), filenames);
-    }
-
-    @Test
     void supportsFabricObjectFormMixinEntries() {
         // Fabric also accepts {"config": "...", "environment": "..."} in mixins[].
         String fabricManifest = """

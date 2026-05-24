@@ -62,12 +62,12 @@ import java.util.concurrent.Callable;
  * identity into the launch args. Sign in once per machine with
  * {@code :allayLogin}; every Allay project on the box then shares the
  * login. This replaces the retired DevLogin path which only worked on
- * Fabric / Quilt because it relied on a runtime mod intercepting the
- * launcher process.
+ * Fabric because it relied on a runtime mod intercepting the launcher
+ * process.
  *
- * <p>For Fabric and Quilt, the launch layout is the simple "main class
- * is the launcher" form — {@link LoaderProfile#clientMainClass()}
- * drives {@code mainClass}, the legacy hand-rolled program-args set
+ * <p>For Fabric, the launch layout is the simple "main class is the
+ * launcher" form — {@link LoaderProfile#clientMainClass()} drives
+ * {@code mainClass}, the legacy hand-rolled program-args set
  * ({@code --gameDir}, {@code --assetIndex}, …) goes on the args list,
  * and the dev marker flows through a JVM arg.
  *

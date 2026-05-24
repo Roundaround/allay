@@ -129,10 +129,9 @@ public final class CompilationConfigurator implements Configurator {
         }
 
         // The active loader's official Maven (FabricMC for fabric, NeoForged for neoforge,
-        // MinecraftForge for forge, QuiltMC for quilt) — required to resolve the launcher
-        // dep (SPEC §5.2 + §5.3). Skipped in TR-003 loader-neutral library mode (no axis
-        // to pick a loader Maven from; the loader-neutral subproject doesn't pull the
-        // launcher dep either).
+        // MinecraftForge for forge) — required to resolve the launcher dep (SPEC §5.2 +
+        // §5.3). Skipped in TR-003 loader-neutral library mode (no axis to pick a loader
+        // Maven from; the loader-neutral subproject doesn't pull the launcher dep either).
         if (activeLoader != null) {
             repositories.maven(repo -> {
                 repo.setName(activeLoader.repoName());
@@ -255,8 +254,7 @@ public final class CompilationConfigurator implements Configurator {
 
         // The active loader's launcher artifact is always added — it's the entry point
         // every consumer mod runs through (SPEC §5.3). Coordinate varies per loader:
-        // net.fabricmc:fabric-loader, net.neoforged:neoforge, net.minecraftforge:forge,
-        // org.quiltmc:quilt-loader.
+        // net.fabricmc:fabric-loader, net.neoforged:neoforge, net.minecraftforge:forge.
         addLauncherDependency(dependencies, extension);
         addFabricInstallerLibraries(project, dependencies, extension);
         addNeoForgeForgeUserdevLibraries(project, dependencies, extension);
@@ -356,7 +354,7 @@ public final class CompilationConfigurator implements Configurator {
     }
 
     /**
-     * For Fabric and Quilt, read the loader JAR's {@code fabric-installer.json}
+     * For Fabric, read the loader JAR's {@code fabric-installer.json}
      * resource via {@link FabricInstallerLibrariesValueSource} and declare
      * each library entry as a main-scope dependency via
      * {@link #addLibraryAwareMainScopeDep}.
@@ -381,11 +379,10 @@ public final class CompilationConfigurator implements Configurator {
             // handles them. No installer JSON to read here.
             return;
         }
-        // Both Fabric and Quilt go through this path. The Fabric
-        // production install also provides these libraries (sponge-mixin
-        // / ASM / mixinextras / intermediary) via parseLaunchProfile,
-        // so on Fabric they are present on the classpath twice — same
-        // SHAs, no compile-time issue. The runtime duplicate is
+        // The Fabric production install also provides these libraries
+        // (sponge-mixin / ASM / mixinextras / intermediary) via
+        // parseLaunchProfile, so they are present on the classpath twice
+        // — same SHAs, no compile-time issue. The runtime duplicate is
         // suppressed by RunConfigConfigurator's artifactView filter that
         // strips {@code net.fabricmc} from the run-task classpath.
         String coord = activeLoader.launcherCoordinate(
@@ -496,13 +493,13 @@ public final class CompilationConfigurator implements Configurator {
 
     /**
      * Loader-conditional dependencies driven by gradle.properties opt-ins —
-     * the Fabric API, ModMenu, DevLogin, QSL, and the per-loader JUnit
-     * testing harness. Gated by both the property's presence AND the
-     * active loader (most are Fabric/Quilt-only since NeoForge/Forge bundle
-     * the equivalents into their launcher artifact).
+     * the Fabric API, ModMenu, and the per-loader JUnit testing harness.
+     * Gated by both the property's presence AND the active loader (most
+     * are Fabric-only since NeoForge/Forge bundle the equivalents into
+     * their launcher artifact).
      *
-     * <p>Main-scope deps (Fabric API, DevLogin, QSL, and ModMenu when it
-     * isn't already on {@code compileOnly}) route through
+     * <p>Main-scope deps (Fabric API, and ModMenu when it isn't already
+     * on {@code compileOnly}) route through
      * {@link #addLibraryAwareMainScopeDep} so library-mode projects keep
      * their published POMs clean (§5.3.1). The test-framework dep stays
      * on {@code testImplementation} in either mode — test scopes never
@@ -511,8 +508,7 @@ public final class CompilationConfigurator implements Configurator {
     private void addLoaderConditionalDependencies(Project project, DependencyHandler dependencies, AllayExtension extension) {
         // Per-loader JUnit testing harness when init_loader_testing=true.
         // Fabric: net.fabricmc:fabric-loader-junit. NeoForge: net.neoforged:testframework.
-        // Forge: net.minecraftforge:testframework. Quilt: piggybacks on the Fabric harness
-        // because Quilt loader is binary-compatible with Fabric.
+        // Forge: net.minecraftforge:testframework.
         //
         // Always on testImplementation regardless of library mode — test
         // configurations don't contribute to the published POM, so a
@@ -524,13 +520,12 @@ public final class CompilationConfigurator implements Configurator {
                 case FABRIC -> Constants.fabricLoaderJUnitCoordinates(loaderVersion);
                 case NEOFORGE -> Constants.neoforgeTestFrameworkCoordinates(loaderVersion);
                 case FORGE -> Constants.forgeTestFrameworkCoordinates(loaderVersion);
-                case QUILT -> Constants.quiltLoaderJUnitCoordinates(loaderVersion);
             };
             dependencies.add(JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME, testCoord);
         }
 
-        // Fabric API — Fabric/Quilt only (Quilt is Fabric-API-compatible). NeoForge/Forge
-        // bundle their API into the loader artifact itself, so there's no analog.
+        // Fabric API — Fabric only. NeoForge/Forge bundle their API into
+        // the loader artifact itself, so there's no analog.
         // .isPresent() gate stays on the raw Provider so a =latest sentinel is
         // honored without forcing the curated-table resolver before MC version
         // validation has run.
@@ -541,7 +536,7 @@ public final class CompilationConfigurator implements Configurator {
                             properties.minecraftVersion.get()));
         }
 
-        // ModMenu — Fabric/Quilt only. In library mode, the dep flows through
+        // ModMenu — Fabric only. In library mode, the dep flows through
         // the library-aware helper regardless of {@code mod_menu_compile_only}
         // (a library's POM should never carry ModMenu as a runtime dep — that
         // ModMenu screen is a Fabric-only consumer concern); the consumer-facing
@@ -558,17 +553,10 @@ public final class CompilationConfigurator implements Configurator {
             }
         }
 
-        // DevLogin was a Fabric/Quilt-only runtime mod that intercepted the
+        // DevLogin was a Fabric-only runtime mod that intercepted the
         // launcher's auth handshake; superseded by Allay's build-time auth
         // path (:allayLogin + :runClientAuthenticated, SPEC §5.12) which
         // works on every loader without shipping a runtime mod.
-
-        // QSL is a Quilt-only optional add-on. Stretch goal — the artifact coordinate
-        // is a placeholder until verified against a real Quilt consumer.
-        if (properties.qslVersion.isPresent() && activeLoader == LoaderProfile.QUILT) {
-            addLibraryAwareMainScopeDep(dependencies, extension,
-                    "org.quiltmc:qsl:" + properties.qslVersion.get());
-        }
     }
 
     /**

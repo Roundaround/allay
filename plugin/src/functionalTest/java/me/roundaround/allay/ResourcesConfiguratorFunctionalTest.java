@@ -372,8 +372,8 @@ class ResourcesConfiguratorFunctionalTest {
 
     @Test
     void fabricProcessResourcesShipsSourceClassTweaker() throws IOException {
-        // Counterpart to the NeoForge exclude check: on Fabric / Quilt
-        // the consumer's .classtweaker IS the runtime artifact, so
+        // Counterpart to the NeoForge exclude check: on Fabric the
+        // consumer's .classtweaker IS the runtime artifact, so
         // SPEC §5.17.4's exclude does NOT apply — the file flows
         // through processResources as a normal resource.
         File scanFile = new File(projectDir, "stub-scan.json");
@@ -620,7 +620,7 @@ class ResourcesConfiguratorFunctionalTest {
 
     @Test
     void fabricLibraryClassTweakerMergedWithConsumerOnOutputPath() throws IOException {
-        // SPEC §5.17.5 (Fabric / Quilt): bundled library ships its own
+        // SPEC §5.17.5 (Fabric): bundled library ships its own
         // {libNamespace}.classtweaker; populate merges with consumer's
         // class tweaker and writes the union back at the consumer's
         // path. Consumer entries win on collisions per SPEC §5.4

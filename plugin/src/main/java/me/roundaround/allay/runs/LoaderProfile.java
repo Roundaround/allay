@@ -11,11 +11,10 @@ package me.roundaround.allay.runs;
  *
  * <h2>Per-loader run-config layout</h2>
  *
- * Fabric and Quilt expose a simple "main class is the entry point"
- * launcher: {@link #clientMainClass()} / {@link #serverMainClass()} get
- * launched directly, no extra bootstrap arguments needed. The dev marker
- * is a single {@code -D...=true} system property
- * ({@link #developmentJvmArg()}).
+ * Fabric exposes a simple "main class is the entry point" launcher:
+ * {@link #clientMainClass()} / {@link #serverMainClass()} get launched
+ * directly, no extra bootstrap arguments needed. The dev marker is a
+ * single {@code -D...=true} system property ({@link #developmentJvmArg()}).
  *
  * <p>NeoForge 26.1+ uses {@code net.neoforged.fml.startup.Client} /
  * {@code net.neoforged.fml.startup.Server} as the JVM entry point — a
@@ -34,11 +33,8 @@ package me.roundaround.allay.runs;
  * verified end-to-end. The dev marker still flows through
  * {@link #developmentJvmArg()}.
  *
- * <p>All four loaders are first-class for the manifest-patching, source-
+ * <p>All three loaders are first-class for the manifest-patching, source-
  * manifest-updating, library-bundling, and mod-hosting-publishing paths.
- * Quilt's launcher classes mirror Fabric's (Quilt forked Fabric loader);
- * AL-028 wired the per-loader patcher / updater and validated the
- * end-to-end DSL surface against {@code examples/sample-consumer-quilt}.
  */
 public enum LoaderProfile {
 
@@ -77,7 +73,7 @@ public enum LoaderProfile {
             "net.neoforged.fml.startup.Server",
             // --launchTarget is a BootstrapLauncher arg; fml.startup.Client doesn't
             // accept it. Setting these to null means RunConfigConfigurator skips
-            // the prefix the same way it does for Fabric/Quilt. The userdev runs
+            // the prefix the same way it does for Fabric. The userdev runs
             // block is the source of truth for the actual startup args.
             /* clientLaunchTarget */ null,
             /* serverLaunchTarget */ null,
@@ -123,30 +119,7 @@ public enum LoaderProfile {
             // CompilationConfigurator#addNeoForgeForgeUserdevLibraries and
             // RunConfigConfigurator#resolveUserdevRuns; those callers keep
             // using the base coord and append their own classifier.
-            /* launcherClassifier */ "universal"),
-
-    /**
-     * Quilt — first-class loader. Launcher shape is identical to Fabric
-     * (Quilt forked Fabric's loader); {@code quilt.mod.json} and the
-     * {@code quilt_loader.injected_interfaces} key are wired through
-     * {@link me.roundaround.allay.resources.QuiltManifestPatcher} +
-     * {@link me.roundaround.allay.injections.QuiltSourceManifestUpdater}.
-     * Validated end-to-end via {@code examples/sample-consumer-quilt}.
-     */
-    QUILT(
-            "quilt",
-            "Quilt",
-            "QuiltMC", "https://maven.quiltmc.org/repository/release/",
-            "org.quiltmc", "quilt-loader",
-            "org.quiltmc.loader.impl.launch.knot.KnotClient",
-            "org.quiltmc.loader.impl.launch.knot.KnotServer",
-            /* clientLaunchTarget */ null,
-            /* serverLaunchTarget */ null,
-            "quilt.mod.json",
-            "-Dquilt.development=true",
-            /* fabricCompatibleAddons */ true,
-            /* prefixVersionWithMinecraftVersion */ false,
-            /* launcherClassifier */ null);
+            /* launcherClassifier */ "universal");
 
     private final String id;
     private final String pascalCaseName;
@@ -194,7 +167,7 @@ public enum LoaderProfile {
 
     /**
      * Look up a profile by its DSL/property id ({@code "fabric"},
-     * {@code "neoforge"}, {@code "forge"}, {@code "quilt"}). Throws
+     * {@code "neoforge"}, {@code "forge"}). Throws
      * {@link IllegalArgumentException} for unknown ids with a message
      * naming the valid set so the failure is actionable from the build
      * script.
@@ -226,10 +199,10 @@ public enum LoaderProfile {
      * on the generated per-loader {@code Constants} class (AL-035 /
      * SPEC §4.2). Mapping: {@code fabric} → {@code "Fabric"},
      * {@code neoforge} → {@code "NeoForge"} (note the brand F),
-     * {@code forge} → {@code "Forge"}, {@code quilt} → {@code "Quilt"}.
-     * Owned here so the human capitalization stays canonical — in
-     * particular, NeoForge's mid-string F is too brittle to derive from
-     * {@link #id()} programmatically.
+     * {@code forge} → {@code "Forge"}. Owned here so the human
+     * capitalization stays canonical — in particular, NeoForge's mid-
+     * string F is too brittle to derive from {@link #id()}
+     * programmatically.
      */
     public String pascalCaseName() {
         return pascalCaseName;
@@ -297,10 +270,10 @@ public enum LoaderProfile {
      * — the real Forge classes ship at the {@code :universal}
      * classifier.
      *
-     * <p>Fabric / Quilt: returns {@code null} — there's no
-     * "loader-classes JAR" concept; the launcher coord is just
-     * fabric-loader itself, and the rest of the compile-time API ships
-     * inside that jar's {@code fabric-installer.json} (read by
+     * <p>Fabric: returns {@code null} — there's no "loader-classes JAR"
+     * concept; the launcher coord is just fabric-loader itself, and the
+     * rest of the compile-time API ships inside that jar's
+     * {@code fabric-installer.json} (read by
      * {@code CompilationConfigurator.addFabricInstallerLibraries}).
      *
      * <p>Only {@code CompilationConfigurator.addLauncherDependency}
@@ -324,8 +297,8 @@ public enum LoaderProfile {
     /**
      * FML launch-target name passed via {@code --launchTarget <name>} for
      * the client run config, or {@code null} for loaders whose main class
-     * IS the launcher (Fabric, Quilt) or whose 26.1+ entry point doesn't
-     * accept the arg (NeoForge). Forge currently returns
+     * IS the launcher (Fabric) or whose 26.1+ entry point doesn't accept
+     * the arg (NeoForge). Forge currently returns
      * {@code "forgeclientuserdev"} pending verification of its 26.1
      * userdev shape.
      */
@@ -349,16 +322,16 @@ public enum LoaderProfile {
      * The CONSUMER-side source file is always {@code {modId}.classtweaker}
      * regardless of loader (Fabric Class Tweaker format is the universal
      * source per SPEC §5.17.1); Allay either passes it through verbatim
-     * (Fabric / Quilt) or translates it to AT (NeoForge / Forge).
+     * (Fabric) or translates it to AT (NeoForge / Forge).
      *
      * <ul>
-     *   <li>Fabric / Quilt: {@code {modId}.classtweaker} at the JAR
-     *       root. Source and output paths are the same — Allay copies
-     *       the file through. The modId prefix lets multiple Fabric mods
-     *       coexist in a dev environment without filename collisions;
-     *       runtime discovery is via the per-mod {@code accessWidener}
-     *       field in fabric.mod.json (Fabric kept the JSON field name
-     *       for backwards compatibility after renaming the file format).</li>
+     *   <li>Fabric: {@code {modId}.classtweaker} at the JAR root. Source
+     *       and output paths are the same — Allay copies the file
+     *       through. The modId prefix lets multiple Fabric mods coexist
+     *       in a dev environment without filename collisions; runtime
+     *       discovery is via the per-mod {@code accessWidener} field in
+     *       fabric.mod.json (Fabric kept the JSON field name for
+     *       backwards compatibility after renaming the file format).</li>
      *   <li>NeoForge / Forge: {@code META-INF/accesstransformer.cfg} —
      *       fixed filename, discovered via the
      *       {@code [[accessTransformers]]} array in the TOML manifest.
@@ -367,12 +340,12 @@ public enum LoaderProfile {
      *       file at this path.</li>
      * </ul>
      *
-     * <p>{@code modId} is consumed by the Fabric / Quilt paths and
-     * ignored by NeoForge / Forge (whose path is constant).
+     * <p>{@code modId} is consumed by the Fabric path and ignored by
+     * NeoForge / Forge (whose path is constant).
      */
     public String accessTransformsPath(String modId) {
         return switch (this) {
-            case FABRIC, QUILT -> modId + ".classtweaker";
+            case FABRIC -> modId + ".classtweaker";
             case NEOFORGE, FORGE -> "META-INF/accesstransformer.cfg";
         };
     }
@@ -383,7 +356,7 @@ public enum LoaderProfile {
 
     /**
      * {@code true} when the loader honors the Fabric add-on conventions
-     * (fabric-api, ModMenu, DevLogin). Fabric and Quilt return {@code true};
+     * (fabric-api, ModMenu, DevLogin). Fabric returns {@code true};
      * NeoForge and Forge return {@code false}.
      */
     public boolean fabricCompatibleAddons() {

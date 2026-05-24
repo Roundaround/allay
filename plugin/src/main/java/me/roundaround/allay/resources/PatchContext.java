@@ -23,7 +23,7 @@ import java.util.Map;
  *                            dependency's {@code versionRange}.
  * @param allayVersion        Plugin's own version, used in the description footer.
  * @param fabricApiVersion    Value of {@code fabric_version} property if set, else
- *                            {@code null}. The Fabric/Quilt patchers fill in
+ *                            {@code null}. The Fabric patcher fills in
  *                            {@code depends.fabric-api = "*"} when this is non-null
  *                            and the key isn't already present.
  * @param scanResult          Auto-discovered entrypoints, mixin envs, and resolved
@@ -33,7 +33,7 @@ import java.util.Map;
  *                            the format the active loader expects.
  * @param accessTransformsPath Relative path of the loader-conventional
  *                            visibility-widening file at the output JAR's root
- *                            ({@code {modId}.accesswidener} for Fabric/Quilt,
+ *                            ({@code {modId}.accesswidener} for Fabric,
  *                            {@code META-INF/accesstransformer.cfg} for
  *                            NeoForge/Forge) — non-null only when the consumer
  *                            authored such a file under {@code src/main/resources/}
@@ -67,8 +67,8 @@ import java.util.Map;
  *                            consumer's manifest; folding these FQNs in is
  *                            what bootstraps each library's initialization
  *                            (e.g. Trove's {@code TroveFabricEntrypoint}).
- *                            Fabric / Quilt only; NeoForge / Forge don't
- *                            have entrypoint-map manifests.
+ *                            Fabric only; NeoForge / Forge don't have
+ *                            entrypoint-map manifests.
  */
 public record PatchContext(
         String groupId,

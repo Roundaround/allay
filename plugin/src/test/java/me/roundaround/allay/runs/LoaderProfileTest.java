@@ -62,23 +62,12 @@ class LoaderProfileTest {
     }
 
     @Test
-    void quiltUsesQuiltMcRepoAndJsonManifest() {
-        assertEquals("quilt", LoaderProfile.QUILT.id());
-        assertEquals("QuiltMC", LoaderProfile.QUILT.repoName());
-        assertEquals("https://maven.quiltmc.org/repository/release/", LoaderProfile.QUILT.repoUrl());
-        assertEquals("org.quiltmc:quilt-loader:0.27.0",
-                LoaderProfile.QUILT.launcherCoordinate("0.27.0", "26.1"));
-        assertEquals("quilt.mod.json", LoaderProfile.QUILT.modManifestPath());
-    }
-
-    @Test
     void onlyForgePrefixesVersionWithMinecraftVersion() {
         // Behavior flag exposed for callers that render the coord
         // themselves (none today, but the contract is a one-line rule).
         assertTrue(LoaderProfile.FORGE.prefixVersionWithMinecraftVersion());
         assertFalse(LoaderProfile.FABRIC.prefixVersionWithMinecraftVersion());
         assertFalse(LoaderProfile.NEOFORGE.prefixVersionWithMinecraftVersion());
-        assertFalse(LoaderProfile.QUILT.prefixVersionWithMinecraftVersion());
     }
 
     @Test
@@ -94,26 +83,23 @@ class LoaderProfileTest {
         // NeoForge's default classifier IS the universal jar.
         assertNull(LoaderProfile.NEOFORGE.launcherClassifier());
 
-        // Fabric / Quilt: launcher coord is fabric-loader / quilt-loader
-        // itself (a real jar at default classifier); no concept of a
-        // separate "loader classes" classifier.
+        // Fabric: launcher coord is fabric-loader itself (a real jar at
+        // default classifier); no concept of a separate "loader classes"
+        // classifier.
         assertNull(LoaderProfile.FABRIC.launcherClassifier());
-        assertNull(LoaderProfile.QUILT.launcherClassifier());
     }
 
     @Test
     void accessTransformsPathFollowsLoaderConvention() {
-        // SPEC §5.17: Fabric/Quilt put a per-mod .classtweaker at the JAR
-        // root (filename namespaced by modId so multiple mods coexist in
+        // SPEC §5.17: Fabric puts a per-mod .classtweaker at the JAR root
+        // (filename namespaced by modId so multiple mods coexist in
         // dev); NeoForge/Forge use a fixed META-INF/accesstransformer.cfg
         // and discover it via the [[accessTransformers]] TOML array.
         // Class Tweakers are Fabric's v2 successor to access wideners —
         // .classtweaker extension; the legacy `.accesswidener` is gone.
         assertEquals("mymod.classtweaker",
                 LoaderProfile.FABRIC.accessTransformsPath("mymod"));
-        assertEquals("mymod.classtweaker",
-                LoaderProfile.QUILT.accessTransformsPath("mymod"));
-        // Different modId — only Fabric / Quilt's path varies.
+        // Different modId — only Fabric's path varies.
         assertEquals("other.classtweaker",
                 LoaderProfile.FABRIC.accessTransformsPath("other"));
 
@@ -128,9 +114,8 @@ class LoaderProfileTest {
 
     @Test
     void fabricCompatibleAddonsTracksLoaderFamily() {
-        // Fabric and Quilt accept fabric-api / mod_menu / dev_login conventions.
+        // Fabric accepts fabric-api / mod_menu / dev_login conventions.
         assertTrue(LoaderProfile.FABRIC.fabricCompatibleAddons());
-        assertTrue(LoaderProfile.QUILT.fabricCompatibleAddons());
         // NeoForge and Forge bundle their own API into the loader artifact and don't
         // share the Fabric-side ecosystem.
         assertFalse(LoaderProfile.NEOFORGE.fabricCompatibleAddons());
@@ -139,12 +124,10 @@ class LoaderProfileTest {
 
     @Test
     void fabricLikeLoadersAndNeoForge26HaveNullLaunchTarget_forgeKeepsItPendingVerification() {
-        // Fabric and Quilt: main class IS the launcher (KnotClient); no extra
+        // Fabric: main class IS the launcher (KnotClient); no extra
         // --launchTarget arg needed.
         assertNull(LoaderProfile.FABRIC.clientLaunchTarget());
         assertNull(LoaderProfile.FABRIC.serverLaunchTarget());
-        assertNull(LoaderProfile.QUILT.clientLaunchTarget());
-        assertNull(LoaderProfile.QUILT.serverLaunchTarget());
 
         // NeoForge 26.1+ replaced cpw.mods.bootstraplauncher.BootstrapLauncher
         // with net.neoforged.fml.startup.Client / Server, which doesn't accept
@@ -173,14 +156,13 @@ class LoaderProfileTest {
         assertSame(LoaderProfile.FABRIC, LoaderProfile.byId("fabric"));
         assertSame(LoaderProfile.NEOFORGE, LoaderProfile.byId("neoforge"));
         assertSame(LoaderProfile.FORGE, LoaderProfile.byId("forge"));
-        assertSame(LoaderProfile.QUILT, LoaderProfile.byId("quilt"));
     }
 
     @Test
     void byIdRejectsUnknownIdWithListOfValidValues() {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> LoaderProfile.byId("FABRIC"));  // case-sensitive
-        for (String valid : new String[]{"fabric", "neoforge", "forge", "quilt"}) {
+        for (String valid : new String[]{"fabric", "neoforge", "forge"}) {
             assertTrue(ex.getMessage().contains(valid),
                     "Error should list valid loader id '" + valid + "': " + ex.getMessage());
         }
@@ -200,6 +182,5 @@ class LoaderProfileTest {
         assertEquals("Fabric", LoaderProfile.FABRIC.pascalCaseName());
         assertEquals("NeoForge", LoaderProfile.NEOFORGE.pascalCaseName());
         assertEquals("Forge", LoaderProfile.FORGE.pascalCaseName());
-        assertEquals("Quilt", LoaderProfile.QUILT.pascalCaseName());
     }
 }

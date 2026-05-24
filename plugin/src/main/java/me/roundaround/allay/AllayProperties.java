@@ -75,8 +75,8 @@ public final class AllayProperties {
      * ({@code minecraft_version}) is fine and consistent with the
      * single-MC-version case.
      *
-     * <p>Fabric / Quilt: irrelevant for the same reason — their loader
-     * coords are MC-version-independent.
+     * <p>Fabric: irrelevant for the same reason — its loader coord is
+     * MC-version-independent.
      *
      * <p>.
      */
@@ -105,7 +105,6 @@ public final class AllayProperties {
     public final Provider<String> modMenuVersion;
     public final Provider<Boolean> modMenuCompileOnly;
     public final Provider<Boolean> initLoaderTesting;
-    public final Provider<String> qslVersion;
     public final Provider<String> jetbrainsAnnotations;
     public final Provider<Boolean> allayPluginMavenLocal;
     public final Provider<Boolean> allayPluginSnapshot;
@@ -153,7 +152,6 @@ public final class AllayProperties {
         this.modMenuVersion = property("mod_menu_version");
         this.modMenuCompileOnly = property("mod_menu_compile_only").map(Boolean::parseBoolean).orElse(false);
         this.initLoaderTesting = property("init_loader_testing").map(Boolean::parseBoolean).orElse(false);
-        this.qslVersion = property("qsl_version");
         this.jetbrainsAnnotations = property("jetbrains_annotations");
         this.allayPluginMavenLocal = property("allay_plugin_maven_local").map(Boolean::parseBoolean).orElse(true);
         this.allayPluginSnapshot = property("allay_plugin_snapshot").map(Boolean::parseBoolean).orElse(false);
