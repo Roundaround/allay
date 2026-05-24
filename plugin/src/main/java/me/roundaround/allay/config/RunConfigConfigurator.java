@@ -323,12 +323,42 @@ public final class RunConfigConfigurator implements Configurator {
                         t.getLibrariesDirectory().get().getAsFileTree()
                                 .matching(s -> s.include("**/*.jar")))));
                 Configuration libBundle = project.getConfigurations().findByName("libBundle");
-                if (libBundle != null) {
-                    task.classpath(libBundle);
-                }
                 if (!noMod) {
-                    task.classpath(project.getExtensions().getByType(JavaPluginExtension.class)
-                            .getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME).getOutput());
+                    SourceSetOutput sourceOutput =
+                            project.getExtensions().getByType(JavaPluginExtension.class)
+                                    .getSourceSets()
+                                    .getByName(SourceSet.MAIN_SOURCE_SET_NAME)
+                                    .getOutput();
+                    // FML's InDevFolderLocator reads `-Dfml.modFolders`
+                    // (`<modId>%%<path>` per entry, `File.pathSeparator`
+                    // between entries; same modId merges into one virtual
+                    // jar internally) to load dev-mode mods + their
+                    // bundled libraries through the FML classloader.
+                    // Production launches get the same effect because
+                    // libBundle deps are shaded into the consumer jar
+                    // and discovered as one mod jar in mods/; dev needs
+                    // to route them the same way so library code (e.g.
+                    // Trove's `TroveNeoForge.bootstrap(...)`) can
+                    // resolve `net.neoforged.neoforge.*` types via
+                    // libraryDirectory at class-load time. If libBundle
+                    // jars stay on the system classpath, the system
+                    // classloader loads them without visibility into
+                    // FML's GAME-layer classes → NoClassDefFoundError.
+                    String modId = properties.modId.get();
+                    FileCollection libBundleJars = libBundle != null
+                            ? libBundle
+                            : project.files();
+                    task.getJvmArgumentProviders().add(new ModFoldersArgs(
+                            modId,
+                            sourceOutput.getClassesDirs(),
+                            sourceOutput.getResourcesDir(),
+                            libBundleJars));
+                } else if (libBundle != null) {
+                    // noMod: consumer's mod isn't loaded, so libBundle
+                    // routing to FML is irrelevant — fall through to
+                    // system classpath (matches the existing AL-013
+                    // no-mod assumption that no consumer code runs).
+                    task.classpath(libBundle);
                 }
                 return;
             }
@@ -783,6 +813,57 @@ public final class RunConfigConfigurator implements Configurator {
     private static void ensureExists(File dir) {
         if (!dir.exists() && !dir.mkdirs()) {
             throw new RuntimeException("Could not create run directory: " + dir);
+        }
+    }
+
+    /**
+     * Resolves the consumer source-set output paths at task-execution
+     * time and emits the {@code -Dfml.modFolders=<modId>%%<classes>%<resources>}
+     * JVM arg that NeoForge's {@code InDevFolderLocator} reads to
+     * discover the consumer mod from loose dirs instead of mods/.
+     * Deferred to a provider so the paths don't need to be queryable at
+     * config time (querying {@code SourceSetOutput.classesDirs} eagerly
+     * trips Gradle's "before task ':compileJava' has completed"
+     * guard).
+     */
+    private static final class ModFoldersArgs implements CommandLineArgumentProvider {
+        private final String modId;
+        private final FileCollection classesDirs;
+        private final File resourcesDir;
+        private final FileCollection libraryJars;
+
+        ModFoldersArgs(String modId, FileCollection classesDirs, File resourcesDir,
+                       FileCollection libraryJars) {
+            this.modId = modId;
+            this.classesDirs = classesDirs;
+            this.resourcesDir = resourcesDir;
+            this.libraryJars = libraryJars;
+        }
+
+        @Override
+        public Iterable<String> asArguments() {
+            // FML splits the value by File.pathSeparator into per-path
+            // entries, each shaped `<modId>%%<absPath>`. Multiple entries
+            // sharing the same modId merge into one virtual jar internally.
+            // List each classes dir + the resources dir + every libBundle
+            // jar as separate `<modId>%%<path>` entries so FML's
+            // classloader loads them all together — the production
+            // equivalent of one shaded mod jar.
+            java.util.LinkedHashSet<File> paths = new java.util.LinkedHashSet<>();
+            for (File classesDir : classesDirs) {
+                paths.add(classesDir);
+            }
+            if (resourcesDir != null) {
+                paths.add(resourcesDir);
+            }
+            for (File libJar : libraryJars) {
+                paths.add(libJar);
+            }
+            java.util.List<String> entries = new java.util.ArrayList<>(paths.size());
+            for (File p : paths) {
+                entries.add(modId + "%%" + p.getAbsolutePath());
+            }
+            return List.of("-Dfml.modFolders=" + String.join(File.pathSeparator, entries));
         }
     }
 

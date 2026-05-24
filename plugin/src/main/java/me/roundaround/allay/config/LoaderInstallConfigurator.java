@@ -144,6 +144,27 @@ public final class LoaderInstallConfigurator implements Configurator {
 
     /**
      * Relative path (under the install directory) to the loader's
+     * universal jar — the core jar containing the loader's public
+     * API classes (event bus, registries, common types). Per-loader
+     * convention mirrors {@link #patchedMinecraftJarRelativePath}.
+     */
+    public static String loaderUniversalJarRelativePath(
+            LoaderProfile loader, String loaderVersion, String mcSegment) {
+        return switch (loader) {
+            case NEOFORGE -> "libraries/net/neoforged/neoforge/"
+                    + loaderVersion + "/neoforge-" + loaderVersion + "-universal.jar";
+            case FORGE -> {
+                String launcherCoord = mcSegment + "-" + loaderVersion;
+                yield "libraries/net/minecraftforge/forge/" + launcherCoord
+                        + "/forge-" + launcherCoord + "-universal.jar";
+            }
+            default -> throw new IllegalArgumentException(
+                    "Loader universal jar path only defined for NeoForge / Forge; got " + loader);
+        };
+    }
+
+    /**
+     * Relative path (under the install directory) to the loader's
      * patched-MC jar. Per-loader convention:
      *
      * <ul>
