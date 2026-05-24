@@ -2241,6 +2241,20 @@ compile-time visibility into library-declared widening.
 
 ### 5.20. Loader patch application (NeoForge / Forge)
 
+> **Status (2026-05-24):** **§5.20.3 (runtime / launch pipeline) is being
+> superseded by AL-047** (workspace TASKS.md). AL-047 pivots the runtime
+> side to consume each loader's *production* install (binpatched MC +
+> library registration produced by the loader's own installer), rather
+> than re-implementing it. §5.20.1 / §5.20.2 (the IDE / source pipeline)
+> survive and feed AL-047's compile classpath + IDE source-attach
+> directly. The §5.20.6 retirement table for AL-040 / AL-041 / AL-044 /
+> AL-045 still holds in principle — production-install MC is at least as
+> correctly patched as §5.20.3's output — but the verification runs for
+> those retirements were against the §5.20.3 launch path and need to be
+> re-checked against AL-047's launch path before its Phase E deletions
+> land. Until AL-047 lands, this section remains the authoritative
+> description of what ships in Allay.
+
 NeoForge and Forge dev runs require a *patched* Minecraft JAR — the
 vanilla Mojang JAR isn't enough. The patches that turn raw Mojang
 26.1+ bytecode into a NeoForge / Forge-compatible runtime ship inside
@@ -2406,6 +2420,19 @@ classes whose source view falls back to unpatched Vineflower output
 
 #### 5.20.3. Runtime / launch pipeline
 
+> **Superseded by AL-047 (in flight).** The pipeline described below
+> shipped end-to-end at allay@175f247 and produces a binpatched + AT'd
+> MC jar on `runtimeOnly`. Follow-on debugging surfaced a class of
+> issues that exist only because we recreate the loader's runtime stack
+> ourselves (most recent: Forge `LootModifierManager` INSTANCE null at
+> world tick despite `ForgeEventFactory.onResourceReload` being
+> correctly invoked from the patched binary). AL-047 replaces this
+> entire pipeline with consumption of each loader's production install:
+> `shadowJar` → stage into the install's `mods/` dir → launch via the
+> install's launch profile JSON, with `-agentlib:jdwp=…` appended for
+> IDE attach. The phases below remain authoritative until AL-047
+> Phase E deletes the task classes named in this section.
+
 Per-loader-subproject; only registered for NeoForge and Forge.
 
 1. **Extract binary patches.** The loader's userdev jar ships its
@@ -2474,6 +2501,17 @@ rather than context-sensitive hunks (a class either has a binpatch
 or it doesn't).
 
 #### 5.20.6. Relationship to the AL-040 series of fixes
+
+> **AL-047 re-verification owed.** The "Retired" entries in the table
+> below were closed under §5.20.3's launch path. AL-047 launches under
+> each loader's production-install launch profile instead, which uses
+> a different classloader topology and JVM-arg set. The retirement
+> rationale (correctly-patched MC means the workarounds' preconditions
+> hold) applies even more strongly under AL-047 — production-install
+> MC is at least as correctly patched as §5.20.3's output — but each
+> retirement should be re-verified once AL-047 Phase C ships before
+> the workaround code paths are deleted outright. Track under AL-047
+> Phase E.
 
 A first round of work on Linux dev launches (AL-040 through AL-045)
 predates this section. Each fix landed a contained workaround
