@@ -293,17 +293,6 @@ public final class RunConfigConfigurator implements Configurator {
                 // the compiled mod classes AND the FMJ / mods.toml the
                 // loader auto-discovers) is deliberately omitted.
                 task.classpath(runtimeClasspath);
-            } else if (activeLoader == LoaderProfile.FORGE) {
-                // AL-043 Forge carve-out: instead of feeding the
-                // source-set's split classes+resources dirs to the
-                // classpath (which becomes two same-leaf-named
-                // auto-modules that JPMS rejects with split-package
-                // against the consumer's mods.toml-discovered module),
-                // use :mergeForgeMainOutputs's merged dir as a single
-                // entry. See MergeForgeMainOutputsTask's javadoc for
-                // the full chain.
-                forgeMergedConsumerOutputs(project, task);
-                task.classpath(runtimeClasspath);
             } else {
                 task.classpath(
                         project.getExtensions().getByType(JavaPluginExtension.class)
@@ -314,111 +303,8 @@ public final class RunConfigConfigurator implements Configurator {
         });
     }
 
-    /**
-     * AL-043 Forge wiring: add the merged classes+resources dir
-     * (produced by {@code :mergeForgeMainOutputs}) to the JavaExec
-     * classpath as a single entry, taking the place of the source set's
-     * default split output. The task dependency makes the merge re-run
-     * whenever {@code classes} or {@code processResources} changes.
-     *
-     * <p>Also pulls in the AL-045
-     * {@code :disableForgeEarlyWindow} task as a dependency (when
-     * registered — see {@link me.roundaround.allay.config.LaunchPatchConfigurator}'s
-     * Linux+opt-out gate). The task writes
-     * {@code earlyWindowControl = false} into
-     * {@code <runDir>/config/fml.toml} so Forge's fmlearlydisplay
-     * never runs and never trips on Wayland GLFW interactions.
-     */
-    private void forgeMergedConsumerOutputs(Project project, JavaExec task) {
-        TaskProvider<me.roundaround.allay.gamepatch.MergeForgeMainOutputsTask> mergeTask =
-                project.getTasks().named(
-                        me.roundaround.allay.config.LaunchPatchConfigurator.MERGE_FORGE_MAIN_OUTPUTS_TASK,
-                        me.roundaround.allay.gamepatch.MergeForgeMainOutputsTask.class);
-        task.dependsOn(mergeTask);
-        task.classpath(project.files(
-                mergeTask.flatMap(me.roundaround.allay.gamepatch.MergeForgeMainOutputsTask::getMergedDirectory)));
-        try {
-            TaskProvider<me.roundaround.allay.gamepatch.DisableForgeEarlyWindowTask> disableEarlyWindowTask =
-                    project.getTasks().named(
-                            me.roundaround.allay.config.LaunchPatchConfigurator.DISABLE_FORGE_EARLY_WINDOW_TASK,
-                            me.roundaround.allay.gamepatch.DisableForgeEarlyWindowTask.class);
-            task.dependsOn(disableEarlyWindowTask);
-        } catch (org.gradle.api.UnknownTaskException ignored) {
-            // Task not registered: opt-out flag set, or non-Linux OS.
-            // The fmlearlydisplay splash runs as Forge ships it.
-        }
-    }
-
-    /**
-     * Compose the runtime classpath for JavaExec, applying the active
-     * loader's "strip upstream feature" patch when one's registered:
-     *
-     * <ul>
-     *   <li><b>NeoForge:</b> swap the original
-     *       {@code neoforge-{version}-universal.jar} for the
-     *       coremod-disabled copy produced by
-     *       {@code :stripNeoForgeCoremods}. Gated on
-     *       {@code allay_neoforge_strip_coremods != false}.</li>
-     *   <li><b>Forge:</b> swap the original
-     *       {@code forge-transformers-{version}.jar} for the
-     *       transformer-disabled copy produced by
-     *       {@code :stripForgeTransformers}. Gated on
-     *       {@code allay_forge_strip_transformers != false}.</li>
-     *   <li><b>Otherwise:</b> return {@code runtimeClasspath} unchanged.</li>
-     * </ul>
-     *
-     * <p>Each swap matches on exact filename — the modules cache lays
-     * the artifact out under a known shape ({@code <module>-<version>.jar}
-     * or {@code <module>-<version>-<classifier>.jar}), the strip task
-     * writes its output to the SAME filename under
-     * {@code .gradle/allay/loader/}. The filtered classpath drops the
-     * modules-cache copy; we prepend the patched copy so the JVM finds
-     * it first (first-match semantics on dev classpaths).
-     */
-    private FileCollection runtimeClasspathWithLoaderPatches(Project project) {
-        Configuration runtimeClasspath = project.getConfigurations().getByName("runtimeClasspath");
-        if (activeLoader == LoaderProfile.NEOFORGE) {
-            return swapPatchedJar(project, runtimeClasspath,
-                    me.roundaround.allay.config.NeoForgeCoremodPatchConfigurator.STRIP_NEOFORGE_COREMODS_TASK,
-                    me.roundaround.allay.gamepatch.StripNeoForgeCoremodsTask.class,
-                    me.roundaround.allay.gamepatch.StripNeoForgeCoremodsTask::getPatchedJar,
-                    "neoforge-" + properties.resolvedLoaderVersion().get() + "-universal.jar");
-        }
-        if (activeLoader == LoaderProfile.FORGE) {
-            String forgeFullVersion = properties.minecraftVersion.get() + "-"
-                    + properties.resolvedLoaderVersion().get();
-            return swapPatchedJar(project, runtimeClasspath,
-                    me.roundaround.allay.config.ForgeTransformerStripConfigurator.STRIP_FORGE_TRANSFORMERS_TASK,
-                    me.roundaround.allay.gamepatch.StripForgeTransformersTask.class,
-                    me.roundaround.allay.gamepatch.StripForgeTransformersTask::getPatchedJar,
-                    "forge-transformers-" + forgeFullVersion + ".jar");
-        }
-        return runtimeClasspath;
-    }
-
-    /**
-     * Generic helper for the patched-loader-JAR swap. Looks up the
-     * strip task by name; if absent (e.g. opt-out flag set), returns
-     * the classpath unchanged — without the strip the user is
-     * deliberately reverting to the upstream crash, which is what the
-     * opt-out exists for.
-     */
-    private static <T extends org.gradle.api.Task> FileCollection swapPatchedJar(
-            Project project,
-            FileCollection runtimeClasspath,
-            String stripTaskName,
-            Class<T> stripTaskType,
-            java.util.function.Function<T, org.gradle.api.provider.Provider<org.gradle.api.file.RegularFile>> patchedJarProvider,
-            String originalJarName) {
-        TaskProvider<T> stripTask;
-        try {
-            stripTask = project.getTasks().named(stripTaskName, stripTaskType);
-        } catch (org.gradle.api.UnknownTaskException ignored) {
-            return runtimeClasspath;
-        }
-        FileCollection filtered = runtimeClasspath.filter(f -> !f.getName().equals(originalJarName));
-        FileCollection patched = project.files(stripTask.flatMap(patchedJarProvider::apply));
-        return patched.plus(filtered);
+    private static FileCollection runtimeClasspathWithLoaderPatches(Project project) {
+        return project.getConfigurations().getByName("runtimeClasspath");
     }
 
     /**

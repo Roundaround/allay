@@ -20,13 +20,10 @@ import java.util.Set;
 /**
  * Pulls entrypoints out of each {@code libBundle} JAR's loader manifest
  * so {@link PopulateModResourcesTask} can fold them into the consumer's
- * own manifest. Pairs with
- * {@link me.roundaround.allay.library.StripLibraryLoaderManifestsTask}:
- * once the library's loader manifest is stripped from the dev classpath,
- * the loader no longer sees the library as its own mod and won't invoke
- * its entrypoints automatically. Folding the entrypoint FQNs into the
- * consumer's manifest restores the bootstrap path without re-introducing
- * the library as a peer mod.
+ * own manifest. Bundled libraries are shaded into the consumer jar by
+ * shadowJar, so the loader sees only one mod (the consumer) and only
+ * the consumer's manifest entrypoints get invoked — folding the library
+ * FQNs here is what bootstraps the library's own initialization.
  *
  * <h2>Loader scope</h2>
  *
@@ -35,8 +32,7 @@ import java.util.Set;
  * looks up reflectively and invokes via the relevant interface. NeoForge
  * and Forge structure mod bootstrap around {@code @Mod}-annotated class
  * instantiation by the loader, not entrypoint maps — there's no direct
- * "fold this FQN into the consumer manifest" equivalent for those loaders,
- * which is why the strip task above is also Fabric-gated for now.
+ * "fold this FQN into the consumer manifest" equivalent for those loaders.
  */
 public final class LibraryEntrypointExtractor {
 

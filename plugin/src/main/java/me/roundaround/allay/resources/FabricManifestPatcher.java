@@ -62,9 +62,8 @@ public final class FabricManifestPatcher implements ManifestPatcher {
         JsonObject manifest = parseOrEmpty(sourceContent);
 
         applyTopLevelDefaults(manifest);
-        // Library entrypoints from libBundle JARs (pairs with
-        // StripLibraryLoaderManifestsTask). Merged FIRST so library bootstrap
-        // runs before the consumer's own entrypoints — Trove's
+        // Library entrypoints from libBundle JARs. Merged FIRST so library
+        // bootstrap runs before the consumer's own entrypoints — Trove's
         // TroveFabricEntrypoint installs PathAccessor + Env, and the consumer's
         // ModMain.onInitialize commonly reaches into those (e.g. via
         // GameScopedFileStore.getConfigDirectory → PathAccessor.get) on the

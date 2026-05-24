@@ -105,54 +105,6 @@ public final class AllayProperties {
     public final Provider<String> modMenuVersion;
     public final Provider<Boolean> modMenuCompileOnly;
     public final Provider<Boolean> initLoaderTesting;
-    /**
-     * NeoForge-only opt-out for the {@code :stripNeoForgeCoremods} task.
-     * Defaults to {@code true} because the alternative is a hard crash
-     * during {@code Bootstrap.bootStrap} (Mojang 26.1's
-     * {@code Structure.settings} is {@code protected}, NeoForge's
-     * {@code ReplaceFieldWithGetterAccess} coremod requires
-     * {@code private}). Set {@code allay_neoforge_strip_coremods=false}
-     * to skip the task and run against the unmodified NeoForge JAR —
-     * useful for debugging coremod interactions.
-     */
-    public final Provider<Boolean> neoforgeStripCoremods;
-    /**
-     * Forge-only opt-out for the {@code :stripForgeTransformers} task.
-     * Defaults to {@code true} because the alternative is a hard crash
-     * during Minecraft's {@code Bootstrap.bootStrap}: Forge's
-     * {@code FieldToMethodTransformer} requires fields like
-     * {@code FireBlock.fluid} to be {@code private} (Forge ships
-     * source patches that narrow Mojang's vanilla access down to
-     * {@code private} so the transformer can safely redirect reads to
-     * Forge's hook methods), but Allay doesn't run Forge's source-patch
-     * pipeline, so the field stays at its 26.1 vanilla access and the
-     * transformer's precondition fails. Set
-     * {@code allay_forge_strip_transformers=false} in
-     * {@code gradle.properties} to skip the task and run against the
-     * unmodified Forge JAR — useful for debugging transformer
-     * interactions. Same structural shape as
-     * {@link #neoforgeStripCoremods}.
-     */
-    public final Provider<Boolean> forgeStripTransformers;
-    /**
-     * Forge-only opt-out for the
-     * {@code :disableForgeEarlyWindow} task. Defaults to {@code true}
-     * on Linux because Forge's {@code fmlearlydisplay} splash fails
-     * on Wayland sessions in two distinct ways — a
-     * {@code glfwInit failed} GUI dialog and a
-     * position-query crash report (AL-045) — both originating in
-     * the same fmlearlydisplay GLFW init path. Disabling the splash
-     * via FML's own {@code earlyWindowControl} config flag lets MC's
-     * later {@code GLX._initGlfw} (which explicitly hints
-     * {@code GLFW_PLATFORM_X11}) be the first GLFW init, sidestepping
-     * the Wayland selection entirely. The task no-ops on
-     * Windows/macOS (which don't hit the Wayland interaction) and on
-     * Forge-server runs. Set
-     * {@code allay_forge_disable_early_window=false} on a
-     * Wayland-clean machine that wants the dev splash back —
-     * runClient will then run with fmlearlydisplay enabled.
-     */
-    public final Provider<Boolean> forgeDisableEarlyWindow;
     public final Provider<String> qslVersion;
     public final Provider<String> jetbrainsAnnotations;
     public final Provider<Boolean> allayPluginMavenLocal;
@@ -201,16 +153,6 @@ public final class AllayProperties {
         this.modMenuVersion = property("mod_menu_version");
         this.modMenuCompileOnly = property("mod_menu_compile_only").map(Boolean::parseBoolean).orElse(false);
         this.initLoaderTesting = property("init_loader_testing").map(Boolean::parseBoolean).orElse(false);
-        // AL-046 Phase 4: flip these three defaults from true → false.
-        // The runtime binary-patch + bytecode-AT pipeline (SPEC §5.20.3)
-        // makes the underlying crashes these workarounds masked no
-        // longer happen — binpatched MC has the field access the
-        // coremods/transformers expect, and runs the correct GLFW init
-        // order. Flags stay so a maintainer hitting a §5.20-pipeline
-        // regression can flip back manually for diagnostic comparison.
-        this.neoforgeStripCoremods = property("allay_neoforge_strip_coremods").map(Boolean::parseBoolean).orElse(false);
-        this.forgeStripTransformers = property("allay_forge_strip_transformers").map(Boolean::parseBoolean).orElse(false);
-        this.forgeDisableEarlyWindow = property("allay_forge_disable_early_window").map(Boolean::parseBoolean).orElse(false);
         this.qslVersion = property("qsl_version");
         this.jetbrainsAnnotations = property("jetbrains_annotations");
         this.allayPluginMavenLocal = property("allay_plugin_maven_local").map(Boolean::parseBoolean).orElse(true);

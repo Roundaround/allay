@@ -168,28 +168,28 @@ class RunConfigConfiguratorFunctionalTest {
     }
 
     @Test
-    void neoforgeRunClientUsesFmlStartupClassAndDropsLaunchTarget() throws IOException {
-        // The TestKit environment can't resolve a real NeoForge userdev JAR
-        // (no Maven repo cache, stub loader version), so the userdev runs
-        // ValueSource returns an empty map and configureRunTask falls
-        // through to the LoaderProfile fallback path. The fallback already
-        // carries the post-26.1 main class and a null clientLaunchTarget,
-        // so this test asserts the SHAPE of the fallback. End-to-end
-        // userdev-driven validation lives in scripts/maintainer-smoke.md
-        // because it requires the real userdev artifact.
+    void neoforgeAndForgeRunClientRegisteredAsJavaExec() throws IOException {
+        // NeoForge / Forge runClient/runServer derive mainClass + jvm args
+        // + game args from the production install's launch profile at task
+        // execution time (LaunchProfileArgs). The values are not config-
+        // time-knowable, so this test asserts only that the tasks are
+        // registered with the right type + the install dependencies the
+        // launch wiring needs. End-to-end mainClass / arg shape lives in
+        // maintainer-smoke.md (requires the real installer + launch
+        // profile to be resolved).
         write(new File(projectDir, "settings.gradle.kts"),
-                "rootProject.name = \"allay-runs-neoforge-test\"\n");
+                "rootProject.name = \"allay-runs-loader-test\"\n");
         write(new File(projectDir, "build.gradle.kts"), """
                 plugins {
                     id("me.roundaround.allay")
                 }
-                tasks.register("printRunClient") {
+                tasks.register("printRunDeps") {
                     val rc = tasks.named<JavaExec>("runClient")
                     doLast {
                         val task = rc.get()
-                        println("MAIN_CLASS: " + task.mainClass.get())
-                        println("PROGRAM_ARGS: " + task.args)
-                        println("JVM_ARGS: " + task.jvmArgs)
+                        task.taskDependencies.getDependencies(task).forEach { dep ->
+                            println("DEP: " + dep.name)
+                        }
                     }
                 }
                 """);
@@ -202,50 +202,11 @@ class RunConfigConfiguratorFunctionalTest {
                 loader=neoforge
                 """);
 
-        String out = run("printRunClient").getOutput();
-        assertTrue(out.contains("MAIN_CLASS: net.neoforged.fml.startup.Client"),
-                "NeoForge 26.1+ runClient main class is fml.startup.Client: " + out);
-        assertFalse(out.contains("--launchTarget"),
-                "NeoForge 26.1+ drops --launchTarget — fml.startup.Client doesn't accept it: " + out);
-        assertTrue(out.contains("-Dfml.production=false"),
-                "FML dev marker JVM arg present: " + out);
-    }
-
-    @Test
-    void forgeRunServerUsesBootstrapLauncherWithLaunchTargetAndNogui() throws IOException {
-        write(new File(projectDir, "settings.gradle.kts"),
-                "rootProject.name = \"allay-runs-forge-test\"\n");
-        write(new File(projectDir, "build.gradle.kts"), """
-                plugins {
-                    id("me.roundaround.allay")
-                }
-                tasks.register("printRunServer") {
-                    val rs = tasks.named<JavaExec>("runServer")
-                    doLast {
-                        val task = rs.get()
-                        println("MAIN_CLASS: " + task.mainClass.get())
-                        println("PROGRAM_ARGS: " + task.args)
-                    }
-                }
-                """);
-        write(new File(projectDir, "gradle.properties"), """
-                group_id=com.example
-                mod_id=testmod
-                mod_version=0.1.0
-                minecraft_version=26.1
-                loader_version=51.0.0
-                loader=forge
-                """);
-
-        String out = run("printRunServer").getOutput();
-        assertTrue(out.contains("MAIN_CLASS: cpw.mods.bootstraplauncher.BootstrapLauncher"),
-                "Forge runServer main class is BootstrapLauncher: " + out);
-        assertTrue(out.contains("--launchTarget"),
-                "Forge runServer prepends --launchTarget: " + out);
-        assertTrue(out.contains("forgeserveruserdev"),
-                "Launch target is forgeserveruserdev: " + out);
-        assertTrue(out.contains("--nogui"),
-                "Server still passes --nogui: " + out);
+        String out = run("printRunDeps").getOutput();
+        assertTrue(out.contains("DEP: parseLaunchProfile"),
+                "runClient dependsOn parseLaunchProfile: " + out);
+        assertTrue(out.contains("DEP: installProductionLoaderClient"),
+                "runClient dependsOn installProductionLoaderClient: " + out);
     }
 
     private BuildResult run(String... args) {

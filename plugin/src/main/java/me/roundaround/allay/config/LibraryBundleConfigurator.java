@@ -7,7 +7,6 @@ import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.BundledLibraryArtifact;
 import me.roundaround.allay.dsl.LibraryIdentity;
 import me.roundaround.allay.library.GenerateBundleInfoTask;
-import me.roundaround.allay.library.StripLibraryLoaderManifestsTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
@@ -172,88 +171,6 @@ public final class LibraryBundleConfigurator implements Configurator {
         // JPMS classpath sees two modules (the stripped library + the
         // consumer's auto-module) both exporting {libGroup}.{libId}.gen
         // and rejects the configuration with a ResolutionException.
-        // Loader-agnostic: safe on Fabric (flat classloader, would just
-        // skip the duplicate) and NeoForge alike, so always applied.
-        org.gradle.api.provider.Provider<java.util.Set<String>> bundleInfoFqns =
-                bundle.getIncoming().getArtifacts().getResolvedArtifacts()
-                        .map(LibraryBundleConfigurator::toBundledArtifacts)
-                        .map(artifacts -> {
-                            java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
-                            for (LibraryIdentity identity : uniqueIdentities(artifacts)) {
-                                out.add(identity.bundleInfoClass());
-                            }
-                            return out;
-                        });
-        TaskProvider<StripLibraryLoaderManifestsTask> stripTask = project.getTasks().register(
-                "stripLibraryLoaderManifests", StripLibraryLoaderManifestsTask.class, task -> {
-                    task.getLibraryJars().from(bundle);
-                    task.getManifestPath().set(manifestPath);
-                    task.getGeneratedClassFqns().set(bundleInfoFqns);
-                    // Forge-only: stamp FMLModType=GAMELIBRARY into
-                    // each stripped library's MANIFEST.MF so Forge's
-                    // BootstrapLauncher routes the jar into the
-                    // GAME-layer classloader alongside mods, instead
-                    // of as a separate JPMS auto-module. Without the
-                    // marker, library classes referencing Forge
-                    // GAME-layer types (event-bus BUS fields,
-                    // registries, etc.) trip LinkageError: loader
-                    // constraint violation at runtime because the
-                    // auto-module's classloader has its own disjoint
-                    // copies of those Class objects. Same value
-                    // mixinextras-forge declares for the same reason.
-                    // NeoForge / Fabric / Quilt have different
-                    // classloader topology that doesn't trip on the
-                    // loader-constraint issue; leave unset.
-                    if (activeLoader == LoaderProfile.FORGE) {
-                        task.getFmlModType().set("GAMELIBRARY");
-                    }
-                    task.getOutputDirectory().set(project.getLayout().getBuildDirectory()
-                            .dir("allay/stripped-libraries"));
-                });
-
-        project.afterEvaluate(p -> {
-            // Cheap "is bundling active" check: if no libBundle deps, no
-            // strip-and-swap needed — the existing runtimeClasspath
-            // extension is already a no-op on an empty configuration.
-            if (!hasLibraryDeps(p)) {
-                return;
-            }
-            ConfigurationContainer configurations = p.getConfigurations();
-            // Tear down the raw-jar extension that registerBundleConfigurations
-            // added eagerly. Without this the raw libBundle JARs would still
-            // reach runtimeClasspath alongside the stripped ones, defeating
-            // the strip — the active loader would see the original mod
-            // manifest on those duplicates and load each library as its own
-            // peer mod.
-            configurations.named("runtimeClasspath",
-                    c -> c.setExtendsFrom(filterOut(c.getExtendsFrom(), bundle)));
-            configurations.named("testRuntimeClasspath",
-                    c -> c.setExtendsFrom(filterOut(c.getExtendsFrom(), bundle)));
-            // Add the stripped output dir to runtimeOnly. The DirectoryProperty's
-            // asFileTree picks up every *.jar the task wrote — runtimeOnly
-            // propagates to runtimeClasspath + testRuntimeClasspath via the
-            // standard Java plugin extension chain.
-            p.getDependencies().add("runtimeOnly",
-                    p.fileTree(stripTask.flatMap(StripLibraryLoaderManifestsTask::getOutputDirectory))
-                            .builtBy(stripTask));
-        });
-    }
-
-    /**
-     * Return a copy of {@code extendsFrom} with {@code target} removed.
-     * Used to tear down the raw-libBundle extension on runtimeClasspath
-     * without disturbing the other configurations that legitimately
-     * inherit from runtimeClasspath's other parents.
-     */
-    private static java.util.Set<Configuration> filterOut(
-            java.util.Set<Configuration> extendsFrom, Configuration target) {
-        java.util.LinkedHashSet<Configuration> result = new java.util.LinkedHashSet<>();
-        for (Configuration c : extendsFrom) {
-            if (c != target) {
-                result.add(c);
-            }
-        }
-        return result;
     }
 
     /**

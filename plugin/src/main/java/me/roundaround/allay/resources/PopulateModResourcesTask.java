@@ -362,13 +362,12 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
         // patcher gets null and skips the manifest hook.
         String accessTransformsPath = resolveNativeOutputPath(outputDir);
 
-        // Fold library entrypoints into the consumer's manifest — pairs with
-        // StripLibraryLoaderManifestsTask, which removes the per-library
-        // loader manifest from the dev runtime classpath. With the manifest
-        // gone, the loader no longer auto-invokes each library's bootstrap;
-        // folding the FQNs into the consumer's entrypoint map restores that
-        // path. Loader-gated to Fabric/Quilt inside the extractor (NeoForge
-        // and Forge don't have an entrypoint-map model on the manifest side).
+        // Fold library entrypoints into the consumer's manifest. shadowJar
+        // shades libBundle JARs into the consumer jar, so the loader sees
+        // only the consumer's manifest; folding the library FQNs here is
+        // what bootstraps each library's initialization. Loader-gated to
+        // Fabric/Quilt inside the extractor (NeoForge and Forge don't have
+        // an entrypoint-map model on the manifest side).
         java.util.Map<String, java.util.Set<String>> libraryEntrypoints =
                 LibraryEntrypointExtractor.extract(
                         getLibraryBundleJars().getFiles(),

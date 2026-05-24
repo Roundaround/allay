@@ -264,34 +264,14 @@ public final class GameArtifactConfigurator implements Configurator {
                     p.files(resolveLibraries.map(t ->
                             t.getLibrariesDirectory().get().getAsFileTree()
                                     .matching(s -> s.include("**/*.jar")))));
-            // AL-015: raw client JAR goes ONLY to runtimeOnly. The loader
-            // applies access wideners + interface injections at class load
-            // and is idempotent on the unpatched bytecode; keeping the
-            // patched JAR off the runtime classpath sidesteps duplicate-
-            // interface and double-widening edge cases. The compile-side
-            // patched JAR is wired by PatchGameJarConfigurator (AL-015's
-            // `:patchGameJarForInjection` task output).
-            //
-            // NeoForge carve-out: the raw Mojang launcher jar's `META-INF`
-            // is missing `neoforge.mods.toml`, which is the signal
-            // GameLocator.preventLoadingOfObfuscatedClientJar uses to
-            // distinguish a merged dev jar from an unmodified launcher jar.
-            // Without it, the raw jar is claimed and Minecraft classes
-            // can't be located on the classpath — NPE in
-            // VersionSupportMatrix. LaunchPatchConfigurator registers
-            // `:patchClientJarForLaunch` to produce a sibling JAR with the
-            // sentinel entry injected; for NeoForge we wire THAT onto
-            // runtimeOnly instead of the raw jar. Other loaders keep the
-            // raw jar — none of them run the same claim heuristic.
             if (activeLoader == LoaderProfile.NEOFORGE || activeLoader == LoaderProfile.FORGE) {
-                // Production install path: parseLaunchProfile reads the
-                // installer-produced launch profile JSON + inheritsFrom
-                // chain + rule-resolves into a flat classpath-list file.
-                // All entries (patched MC + loader libs + Mojang libs +
-                // vanilla MC fallback) go on both compileOnly and
-                // runtimeOnly. AL-015's patchGameJarForInjection adds
-                // the consumer's interface-injection-baked patched MC
-                // on top for the compile side only.
+                // parseLaunchProfile reads the production install's
+                // launch profile JSON + inheritsFrom chain into a flat
+                // classpath list. All entries (patched MC + loader libs
+                // + Mojang libs + vanilla MC fallback) go on both
+                // compileOnly and runtimeOnly. PatchGameJarConfigurator
+                // adds the consumer's interface-injection-baked patched
+                // MC on top of the compile side only.
                 TaskProvider<ParseLaunchProfileTask> parseLaunchProfile =
                         p.getTasks().named(
                                 LoaderInstallConfigurator.PARSE_LAUNCH_PROFILE_TASK,

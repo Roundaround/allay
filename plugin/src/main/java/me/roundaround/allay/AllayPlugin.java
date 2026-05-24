@@ -9,15 +9,12 @@ import me.roundaround.allay.config.ConstantsConfigurator;
 import me.roundaround.allay.config.CorePluginsConfigurator;
 import me.roundaround.allay.config.DevWorldConfigurator;
 import me.roundaround.allay.config.ExtensionsConfigurator;
-import me.roundaround.allay.config.ForgeTransformerStripConfigurator;
 import me.roundaround.allay.config.GameArtifactConfigurator;
 import me.roundaround.allay.config.InterfaceInjectionsConfigurator;
-import me.roundaround.allay.config.LaunchPatchConfigurator;
 import me.roundaround.allay.config.LibraryBundleConfigurator;
 import me.roundaround.allay.config.LoaderInstallConfigurator;
 import me.roundaround.allay.config.LoaderPatchConfigurator;
 import me.roundaround.allay.config.ModHostingPublishingConfigurator;
-import me.roundaround.allay.config.NeoForgeCoremodPatchConfigurator;
 import me.roundaround.allay.config.PatchGameJarConfigurator;
 import me.roundaround.allay.config.PublishingConfigurator;
 import me.roundaround.allay.config.ResourcesConfigurator;
@@ -170,38 +167,7 @@ public class AllayPlugin implements Plugin<Project> {
         List<Configurator> configurators = List.of(
                 new CorePluginsConfigurator(properties),
                 new CompilationConfigurator(properties, activeLoader),
-                // GameArtifactConfigurator runs BEFORE LaunchPatchConfigurator
-                // (AL-046 Phase 3.5) so the version-suffixed `fetchGameJars_v{ver}`
-                // task is registered before LaunchPatchConfigurator's per-loader
-                // branch tries to look it up. The reverse dependency
-                // (GameArtifactConfigurator's NeoForge `runtimeOnly` carve-out
-                // looks up LaunchPatchConfigurator's `patchClientJarForLaunch`)
-                // is inside an `afterEvaluate` block on the consumer project,
-                // so it sees LaunchPatchConfigurator's registration when it
-                // resolves. Before Phase 3.5 the order was the opposite,
-                // working only because all loader subprojects shared the
-                // same minecraft_version (so fabric's GameArtifactConfigurator
-                // pre-registered the unsuffixed `fetchGameJars` for everyone
-                // before the second subproject's LaunchPatchConfigurator ran).
                 new GameArtifactConfigurator(properties, activeLoader),
-                // LaunchPatchConfigurator registers `:patchClientJarForLaunch`
-                // (NeoForge sentinel) / `:produceClientExtraForForge` (Forge
-                // client-extra rename). Only NeoForge / Forge instantiate
-                // their branch; Fabric / Quilt no-op.
-                new LaunchPatchConfigurator(properties, activeLoader),
-                // NeoForge-only: register `:stripNeoForgeCoremods` that
-                // produces a coremod-disabled copy of neoforge-universal.jar.
-                // RunConfigConfigurator looks it up by name to swap into
-                // the JavaExec classpath. Must run BEFORE
-                // RunConfigConfigurator so the task exists by the time
-                // runClient / runServer try to look it up. No-ops for
-                // every other loader.
-                new NeoForgeCoremodPatchConfigurator(properties, activeLoader),
-                // Forge-only counterpart: register `:stripForgeTransformers`
-                // that produces a transformer-disabled copy of
-                // forge-transformers-{version}.jar. Same ordering
-                // contract relative to RunConfigConfigurator.
-                new ForgeTransformerStripConfigurator(properties, activeLoader),
                 new RunConfigConfigurator(properties, activeLoader),
                 new ConstantsConfigurator(properties, activeLoader),
                 new AnnotationsConfigurator(properties),
@@ -239,21 +205,17 @@ public class AllayPlugin implements Plugin<Project> {
                 // adds the patched JAR to compileOnly, otherwise both
                 // raw and patched land on the compile classpath together).
                 new PatchGameJarConfigurator(properties),
-                // AL-046 / SPEC §5.20 — loader source-patch pipeline.
-                // Phase 1 wires `:extractLoaderPatches` + `:applyLoaderPatches`
-                // for NeoForge / Forge subprojects; no-ops on Fabric / Quilt.
-                // Must run AFTER SourcesConfigurator so `genGameSources` is
-                // registered on the root project by the time
-                // LoaderPatchConfigurator's named() lookup fires.
+                // Source-pipeline tasks for IDE source attach: extract +
+                // apply loader source patches, ATs as source comments via
+                // JST. NeoForge / Forge only; no-ops on Fabric / Quilt.
+                // Must run AFTER SourcesConfigurator so `genGameSources`
+                // is on the root project by the time the named() lookup
+                // fires.
                 new LoaderPatchConfigurator(properties, activeLoader),
-                // AL-047 Phase A — production-install runtime pipeline.
-                // Registers `:installProductionLoaderClient` on NeoForge /
-                // Forge subprojects when allay_use_production_install=true;
-                // returns early otherwise (including for Fabric / Quilt).
-                // Independent of LoaderPatchConfigurator's outputs — both
-                // configurators may coexist behind the opt-in flag during
-                // the AL-047 migration. Order relative to LoaderPatchConfigurator
-                // doesn't matter (no task-name overlap, no shared inputs).
+                // Production-install pipeline: invoke each loader's
+                // official installer headlessly + parse the launch
+                // profile. Compile + runtime classpath both consume
+                // the install. NeoForge / Forge only.
                 new LoaderInstallConfigurator(properties, activeLoader),
                 // PublishingConfigurator runs LAST among the maven-publish wirings
                 // so it sees the final state of jar/sourcesJar/shadowJar task wiring
