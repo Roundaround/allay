@@ -626,11 +626,21 @@ public final class RunConfigConfigurator implements Configurator {
         task.getJvmArgumentProviders().add(LaunchProfileArgs.jvmArgs(
                 manifestFile, installDir, profileId,
                 runDir, nativesDir, assetsDir, versionMetadataFile, authIdentity));
-        task.getArgumentProviders().add(LaunchProfileArgs.gameArgs(
-                manifestFile, installDir, profileId,
-                runDir, nativesDir, assetsDir, versionMetadataFile, authIdentity));
+        boolean useAuth = (kind == RunConfigSpec.Kind.CLIENT && authenticated);
+        // For the authenticated path, drop the profile's own
+        // --username/uuid/accessToken/userType pairs — AuthenticatedRunArgsProvider
+        // emits the live-credential versions a few lines down, and MC's
+        // joptsimple parser raises MultipleArgumentsForOptionException
+        // (not a last-wins) on the duplicate --uuid.
+        task.getArgumentProviders().add(useAuth
+                ? LaunchProfileArgs.gameArgsExcludingAuth(
+                        manifestFile, installDir, profileId,
+                        runDir, nativesDir, assetsDir, versionMetadataFile, authIdentity)
+                : LaunchProfileArgs.gameArgs(
+                        manifestFile, installDir, profileId,
+                        runDir, nativesDir, assetsDir, versionMetadataFile, authIdentity));
 
-        if (kind == RunConfigSpec.Kind.CLIENT && authenticated) {
+        if (useAuth) {
             task.getArgumentProviders().add(new AuthenticatedRunArgsProvider(credentialsFile));
         }
         if (kind == RunConfigSpec.Kind.SERVER) {

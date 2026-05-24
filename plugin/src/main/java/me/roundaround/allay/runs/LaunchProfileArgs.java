@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Variable substitution for Mojang launch profile arg lists.
@@ -97,7 +98,8 @@ public final class LaunchProfileArgs {
             File runDir, File nativesDir, File assetsDir, File versionMetadataFile,
             AuthIdentity auth) {
         return new SubstitutedArgsProvider(manifestFile, installDir, launchProfileId,
-                runDir, nativesDir, assetsDir, versionMetadataFile, auth, /*game*/ false);
+                runDir, nativesDir, assetsDir, versionMetadataFile, auth,
+                /*game*/ false, /*excludeAuthFlags*/ false);
     }
 
     public static CommandLineArgumentProvider gameArgs(
@@ -105,12 +107,42 @@ public final class LaunchProfileArgs {
             File runDir, File nativesDir, File assetsDir, File versionMetadataFile,
             AuthIdentity auth) {
         return new SubstitutedArgsProvider(manifestFile, installDir, launchProfileId,
-                runDir, nativesDir, assetsDir, versionMetadataFile, auth, /*game*/ true);
+                runDir, nativesDir, assetsDir, versionMetadataFile, auth,
+                /*game*/ true, /*excludeAuthFlags*/ false);
+    }
+
+    /**
+     * Variant of {@link #gameArgs} that drops the {@code --username} /
+     * {@code --uuid} / {@code --accessToken} / {@code --userType} flag
+     * pairs from the substituted output. Used by {@code runClientAuthenticated}
+     * so the four auth flags come solely from
+     * {@link me.roundaround.allay.auth.AuthenticatedRunArgsProvider}; the
+     * launch profile would otherwise emit them filled with the
+     * placeholder identity and jopt-simple would reject the duplicates
+     * ({@code MultipleArgumentsForOptionException}) at MC main().
+     */
+    public static CommandLineArgumentProvider gameArgsExcludingAuth(
+            Path manifestFile, Path installDir, String launchProfileId,
+            File runDir, File nativesDir, File assetsDir, File versionMetadataFile,
+            AuthIdentity auth) {
+        return new SubstitutedArgsProvider(manifestFile, installDir, launchProfileId,
+                runDir, nativesDir, assetsDir, versionMetadataFile, auth,
+                /*game*/ true, /*excludeAuthFlags*/ true);
     }
 
     private static final class SubstitutedArgsProvider
             implements CommandLineArgumentProvider, Serializable {
         private static final long serialVersionUID = 1L;
+        /**
+         * Flag pairs that {@link AuthenticatedRunArgsProvider} re-emits with
+         * the live credentials. When {@code excludeAuthFlags} is set we drop
+         * any occurrence here so MC's joptsimple parser doesn't see
+         * duplicate {@code --uuid} / etc. (which raises
+         * {@code MultipleArgumentsForOptionException}, not a last-wins).
+         */
+        private static final Set<String> AUTH_FLAGS = Set.of(
+                "--username", "--uuid", "--accessToken", "--userType");
+
         private final String manifestPath;
         private final String installPath;
         private final String launchProfileId;
@@ -120,11 +152,12 @@ public final class LaunchProfileArgs {
         private final String versionMetadataPath;
         private final AuthIdentity auth;
         private final boolean gameArgs;
+        private final boolean excludeAuthFlags;
 
         SubstitutedArgsProvider(
                 Path manifestFile, Path installDir, String launchProfileId,
                 File runDir, File nativesDir, File assetsDir, File versionMetadataFile,
-                AuthIdentity auth, boolean gameArgs) {
+                AuthIdentity auth, boolean gameArgs, boolean excludeAuthFlags) {
             this.manifestPath = manifestFile.toAbsolutePath().toString();
             this.installPath = installDir.toAbsolutePath().toString();
             this.launchProfileId = launchProfileId;
@@ -134,6 +167,7 @@ public final class LaunchProfileArgs {
             this.versionMetadataPath = versionMetadataFile.getAbsolutePath();
             this.auth = auth;
             this.gameArgs = gameArgs;
+            this.excludeAuthFlags = excludeAuthFlags;
         }
 
         @Override
@@ -158,6 +192,10 @@ public final class LaunchProfileArgs {
                 // property; leaving the launcher's empty placeholder
                 // in produces a malformed second -cp that java rejects.
                 if (!gameArgs && "-cp".equals(arg) && i + 1 < source.size()) {
+                    i++;
+                    continue;
+                }
+                if (excludeAuthFlags && AUTH_FLAGS.contains(arg) && i + 1 < source.size()) {
                     i++;
                     continue;
                 }
