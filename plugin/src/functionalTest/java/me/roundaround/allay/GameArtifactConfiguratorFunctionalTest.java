@@ -111,16 +111,28 @@ class GameArtifactConfiguratorFunctionalTest {
                 plugins { id("me.roundaround.allay") }
 
                 tasks.register("countRootGameTasks") {
-                    val names = listOf(
-                        "fetchVersionManifest", "fetchVersionMetadata",
-                        "fetchGameJars", "fetchAssetIndex", "fetchAssets",
-                        "resolveGameLibraries", "extractNatives", "cleanGameArtifacts")
-                    val rootHits = names.filter { rootProject.tasks.findByName(it) != null }
+                    val unversioned = listOf("fetchVersionManifest", "cleanGameArtifacts")
+                    val versioned = listOf(
+                        "fetchVersionMetadata", "fetchGameJars",
+                        "fetchAssetIndex", "fetchAssets",
+                        "resolveGameLibraries", "extractNatives")
+                    val rootUnversioned = unversioned.filter {
+                        rootProject.tasks.findByName(it) != null
+                    }
+                    // HoistedTaskNames appends _v<mcVer>; match the prefix.
+                    val rootVersioned = versioned.filter { prefix ->
+                        rootProject.tasks.names.any { it.startsWith(prefix + "_v") }
+                    }
                     val subHits = subprojects.flatMap { sub ->
-                        names.filter { sub.tasks.findByName(it) != null }.map { sub.path + ":" + it }
+                        unversioned.filter { sub.tasks.findByName(it) != null }
+                            .map { sub.path + ":" + it } +
+                        versioned.filter { prefix ->
+                            sub.tasks.names.any { it.startsWith(prefix + "_v") }
+                        }.map { sub.path + ":" + it + "_v*" }
                     }
                     doLast {
-                        rootHits.forEach { println("ROOT_TASK: " + it) }
+                        rootUnversioned.forEach { println("ROOT_TASK: " + it) }
+                        rootVersioned.forEach { println("ROOT_TASK: " + it + "_v*") }
                         subHits.forEach { println("SUB_TASK: " + it) }
                     }
                 }
@@ -128,65 +140,19 @@ class GameArtifactConfiguratorFunctionalTest {
 
         BuildResult result = run("countRootGameTasks");
         String out = result.getOutput();
-        // All eight game tasks live on the root project.
-        for (String name : new String[]{
-                "fetchVersionManifest", "fetchVersionMetadata", "fetchGameJars",
-                "fetchAssetIndex", "fetchAssets", "resolveGameLibraries",
-                "extractNatives", "cleanGameArtifacts"}) {
+        for (String name : new String[]{"fetchVersionManifest", "cleanGameArtifacts"}) {
             assertTrue(out.contains("ROOT_TASK: " + name),
                     "Root project carries the hoisted " + name + " task: " + out);
         }
-        // None of them appear on subprojects.
+        for (String prefix : new String[]{
+                "fetchVersionMetadata", "fetchGameJars",
+                "fetchAssetIndex", "fetchAssets",
+                "resolveGameLibraries", "extractNatives"}) {
+            assertTrue(out.contains("ROOT_TASK: " + prefix + "_v*"),
+                    "Root project carries the hoisted version-suffixed " + prefix + " task: " + out);
+        }
         assertFalse(out.contains("SUB_TASK:"),
                 "Hoisted tasks must NOT also appear on loader subprojects: " + out);
-    }
-
-    @Test
-    void multiSubprojectMismatchedMinecraftVersionFailsClearly() throws IOException {
-        // The hoist constraint: all Allay subprojects must agree on
-        // minecraft_version. enforceVersionConsistency in
-        // GameArtifactConfigurator throws a clear GradleException when
-        // siblings disagree, since one shared task set can't carry two
-        // version-keyed cache paths.
-        //
-        // Root project does NOT apply Allay (typical multi-loader
-        // umbrella shape), so the shared base properties live in root
-        // gradle.properties and each subproject overrides
-        // minecraft_version locally.
-        write(new File(projectDir, "settings.gradle.kts"), """
-                rootProject.name = "allay-multi-mc-test"
-                include("a", "b")
-                """);
-        write(new File(projectDir, "gradle.properties"), """
-                group_id=com.example
-                mod_id=testmod
-                mod_version=0.1.0
-                loader_version=0.16.0
-                """);
-        write(new File(projectDir, "build.gradle.kts"), "");
-        // Subproject :a targets 26.1.
-        File aDir = new File(projectDir, "a");
-        assertTrue(aDir.mkdirs() || aDir.isDirectory());
-        write(new File(aDir, "build.gradle.kts"), "plugins { id(\"me.roundaround.allay\") }\n");
-        write(new File(aDir, "gradle.properties"), "loader=fabric\nminecraft_version=26.1\n");
-        // Subproject :b targets 26.2 — the intentional mismatch.
-        File bDir = new File(projectDir, "b");
-        assertTrue(bDir.mkdirs() || bDir.isDirectory());
-        write(new File(bDir, "build.gradle.kts"), "plugins { id(\"me.roundaround.allay\") }\n");
-        write(new File(bDir, "gradle.properties"), "loader=fabric\nminecraft_version=26.2\n");
-
-        BuildResult result = GradleRunner.create()
-                .forwardOutput()
-                .withPluginClasspath()
-                .withArguments("help")
-                .withProjectDir(projectDir)
-                .buildAndFail();
-
-        String out = result.getOutput();
-        assertTrue(out.contains("minecraft_version"),
-                "Failure mentions the mismatching property: " + out);
-        assertTrue(out.contains("26.1") && out.contains("26.2"),
-                "Failure names both versions: " + out);
     }
 
     private BuildResult run(String... args) {

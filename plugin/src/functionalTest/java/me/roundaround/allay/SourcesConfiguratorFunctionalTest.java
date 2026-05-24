@@ -67,10 +67,18 @@ class SourcesConfiguratorFunctionalTest {
                 plugins { id("me.roundaround.allay") }
 
                 tasks.register("countSourceTasks") {
-                    val names = listOf("genGameSources", "genPatchedGameSources")
-                    val rootHits = names.filter { rootProject.tasks.findByName(it) != null }
+                    val prefixes = listOf("genGameSources", "genPatchedGameSources")
+                    val rootHits = prefixes.flatMap { prefix ->
+                        rootProject.tasks.names.filter {
+                            it == prefix || it.startsWith(prefix + "_v")
+                        }
+                    }
                     val subHits = subprojects.flatMap { sub ->
-                        names.filter { sub.tasks.findByName(it) != null }.map { sub.path + ":" + it }
+                        prefixes.flatMap { prefix ->
+                            sub.tasks.names.filter {
+                                it == prefix || it.startsWith(prefix + "_v")
+                            }.map { sub.path + ":" + it }
+                        }
                     }
                     doLast {
                         rootHits.forEach { println("ROOT_TASK: " + it) }
@@ -82,8 +90,10 @@ class SourcesConfiguratorFunctionalTest {
         BuildResult result = run("countSourceTasks");
         String out = result.getOutput();
 
-        // genGameSources lives only on root.
-        assertTrue(out.contains("ROOT_TASK: genGameSources"),
+        // genGameSources lives only on root (version-suffixed via
+        // HoistedTaskNames so multi-loader builds with different
+        // minecraft_version values get one chain per MC version).
+        assertTrue(out.contains("ROOT_TASK: genGameSources_v"),
                 "genGameSources hoisted onto root: " + out);
         // genPatchedGameSources lives on every applying project — three
         // loader subprojects and the root project itself (which also
@@ -113,8 +123,9 @@ class SourcesConfiguratorFunctionalTest {
         String out = result.getOutput();
         assertTrue(out.contains("VINEFLOWER_CONFIG: vineflower"),
                 "vineflower configuration registered: " + out);
-        assertTrue(out.contains("DEP_COUNT: 1"),
-                "one Vineflower dep declared: " + out);
+        // Vineflower itself + vineflower-plugins (unfinal-params SPI).
+        assertTrue(out.contains("DEP_COUNT: 2"),
+                "Vineflower + vineflower-plugins deps declared: " + out);
         assertTrue(out.contains("HAS_VF_REPO: true"),
                 "AllayVineflower repo registered: " + out);
     }
