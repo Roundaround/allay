@@ -23,35 +23,41 @@ import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 
 /**
- * Phase A: invoke a NeoForge / Forge production installer
- * headlessly to populate a Mojang-launcher-shaped install tree under
- * Allay's per-user cache. The resulting directory is what
- * Phase B (compile classpath) and Phase C (runClient via production
- * launch profile) consume.
+ * Invoke a loader's official production installer headlessly to populate
+ * a Mojang-launcher-shaped install tree under Allay's per-user cache.
+ * The resulting directory is what compile-classpath wiring and the
+ * {@code runClient} JavaExec consume.
  *
- * <h2>What the installer does</h2>
+ * <h2>What each installer does</h2>
  *
- * Both loaders publish an installer jar — {@code net.neoforged:neoforge
- * :<ver>:installer@jar} for NeoForge and
- * {@code net.minecraftforge:forge:<ver>:installer@jar} for Forge — that
- * resolves Mojang's client jar, downloads every transitive library, and
- * writes the loader's launch profile JSON + the patched MC jars into a
- * standard Mojang-launcher directory layout:
+ * Every supported loader publishes an installer jar (NeoForge:
+ * {@code net.neoforged:neoforge:<ver>:installer@jar}; Forge:
+ * {@code net.minecraftforge:forge:<ver>:installer@jar}; Fabric:
+ * {@code net.fabricmc:fabric-installer:<installerVer>}). Each writes
+ * the loader's launch profile JSON + libraries into the standard
+ * Mojang-launcher layout:
  *
  * <pre>
  * &lt;installDir&gt;/
  *   versions/&lt;profileId&gt;/&lt;profileId&gt;.json   # launch profile (mainClass, libraries, args)
- *   versions/&lt;profileId&gt;/&lt;profileId&gt;.jar    # patched MC binary
+ *   versions/&lt;profileId&gt;/&lt;profileId&gt;.jar    # patched MC binary (NeoForge / Forge only; empty for Fabric)
  *   libraries/&lt;group&gt;/&lt;artifact&gt;/&lt;ver&gt;/...  # the loader + its deps
  * </pre>
  *
- * Both installers historically share the same main class
- * ({@code net.minecraftforge.installer.SimpleInstaller}, fork lineage)
- * and the same CLI surface: {@code --install-client &lt;dir&gt;} +
- * {@code --install-server &lt;dir&gt;}, each accepting an optional target
- * dir that defaults to the user's launcher install. Allay always passes
- * a dir under the per-Gradle-user-home cache so the real launcher
- * install stays untouched.
+ * NeoForge / Forge installers ALSO download Mojang's client jar +
+ * vanilla libraries (they need them to apply binpatches). Fabric's
+ * installer skips Mojang artifacts (Fabric doesn't patch the MC jar,
+ * so the consumer pipeline supplies them via {@code fetchGameJars} +
+ * {@code resolveGameLibraries}).
+ *
+ * <h2>Install-arg surface</h2>
+ *
+ * Each loader's installer has a different CLI: NeoForge / Forge accept
+ * {@code --installClient <dir>}; Fabric uses
+ * {@code client -dir <dir> -mcversion <v> -loader <v> -noprofile}.
+ * {@link #getInstallArgs()} carries the per-loader arg list verbatim
+ * — built in {@code LoaderInstallConfigurator} so the task stays
+ * loader-agnostic.
  *
  * <h2>Caching</h2>
  *
@@ -88,9 +94,9 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
     public InstallLoaderHeadlessTask() {
         setGroup("Allay");
         setDescription(
-                "Invoke a NeoForge / Forge production installer headlessly to populate a "
+                "Invoke a loader's official installer headlessly to populate a "
                         + "Mojang-launcher-shaped install tree under "
-                        + "<gradleUserHome>/caches/allay/loader-install/. Phase A.");
+                        + "<gradleUserHome>/caches/allay/loader-install/.");
     }
 
     /**
@@ -140,6 +146,17 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
     @Input
     public abstract ListProperty<String> getAdditionalJvmArgs();
 
+    /**
+     * Per-loader installer CLI args. NeoForge / Forge:
+     * {@code ["--installClient", <installDir>]}. Fabric:
+     * {@code ["client", "-dir", <installDir>, "-mcversion", <v>, "-loader", <v>, "-noprofile"]}.
+     * Built in {@link me.roundaround.allay.config.LoaderInstallConfigurator}
+     * — the task itself does not inspect the values, just hands them to
+     * the installer's javaexec.
+     */
+    @Input
+    public abstract ListProperty<String> getInstallArgs();
+
     @OutputDirectory
     public abstract DirectoryProperty getInstallDirectory();
 
@@ -180,13 +197,12 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
         jvmArgs.add("-Djava.awt.headless=true");
         jvmArgs.addAll(getAdditionalJvmArgs().getOrElse(List.of()));
 
-        // `--installClient` (camelCase) is accepted by both NeoForge's
-        // SimpleInstaller (`acceptsAll(installClient, install-client)`)
-        // and Forge's older fork (only `--installClient`). Use the
-        // camelCase form so the same invocation works for both.
-        List<String> args = List.of(
-                "--installClient",
-                installDir.toAbsolutePath().toString());
+        List<String> args = getInstallArgs().get();
+        if (args.isEmpty()) {
+            throw new GradleException(
+                    "Allay: InstallLoaderHeadlessTask requires getInstallArgs() to be set "
+                            + "by the caller (LoaderInstallConfigurator). Empty arg list.");
+        }
 
         getLogger().lifecycle(
                 "Allay: installing {} {} (MC {}) into {}",

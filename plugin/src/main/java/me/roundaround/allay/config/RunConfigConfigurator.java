@@ -286,7 +286,9 @@ public final class RunConfigConfigurator implements Configurator {
             } else {
                 task.dependsOn(assembleTask, fetchAssetsTask, extractNativesTask);
             }
-            if (activeLoader == LoaderProfile.NEOFORGE || activeLoader == LoaderProfile.FORGE) {
+            if (activeLoader == LoaderProfile.NEOFORGE
+                    || activeLoader == LoaderProfile.FORGE
+                    || activeLoader == LoaderProfile.FABRIC) {
                 // Classpath = install's launch profile entries + Allay's
                 // resolveGameLibraries output (vanilla Mojang libs the
                 // installer doesn't fetch — lwjgl, log4j, joml, netty,
@@ -295,7 +297,10 @@ public final class RunConfigConfigurator implements Configurator {
                 // CompilationConfigurator's launcher dep
                 // (`net.neoforged:neoforge:V`), which trips FML's
                 // joined-mode detection ("patched Minecraft jar is
-                // missing").
+                // missing"), and on Fabric it re-introduces the
+                // raw libBundle JARs and makes Trove appear as a
+                // peer mod in ModMenu instead of folded into the
+                // consumer via fabric.classPathGroups.
                 TaskProvider<ParseLaunchProfileTask> parseTask = project.getTasks().named(
                         LoaderInstallConfigurator.PARSE_LAUNCH_PROFILE_TASK,
                         ParseLaunchProfileTask.class);
@@ -322,6 +327,56 @@ public final class RunConfigConfigurator implements Configurator {
                 task.classpath(project.files(resolveLibsTask.map(t ->
                         t.getLibrariesDirectory().get().getAsFileTree()
                                 .matching(s -> s.include("**/*.jar")))));
+                // Fabric's installer does not download the Mojang client
+                // jar (no MC patching), so add it explicitly from
+                // fetchGameJars — the launch profile's libraries[] does
+                // not include it either. NeoForge / Forge get the
+                // patched MC via their launch profile.
+                if (activeLoader == LoaderProfile.FABRIC) {
+                    TaskProvider<me.roundaround.allay.game.FetchGameJarsTask> fetchGameJars =
+                            project.getRootProject().getTasks().named(
+                                    HoistedTaskNames.forVersion("fetchGameJars", minecraftVersion),
+                                    me.roundaround.allay.game.FetchGameJarsTask.class);
+                    task.classpath(project.files(fetchGameJars.flatMap(
+                            me.roundaround.allay.game.FetchGameJarsTask::getClientJarFile)));
+                    // Add Gradle's runtimeClasspath for consumer-declared
+                    // deps that aren't part of the loader's install
+                    // (notably fabric-api, ModMenu, Cloth Config, etc.
+                    // added on `implementation` by CompilationConfigurator
+                    // when their property opt-ins are set). libBundle is
+                    // also on runtimeClasspath but the
+                    // `-Dfabric.classPathGroups` provider below groups
+                    // its entries under the consumer's mod context so
+                    // fabric-loader does not register them as peer mods.
+                    // Unlike NeoForge / Forge, Fabric has no joined-mode
+                    // detection to trip on the launcher Maven coord.
+                    //
+                    // Drop runtimeClasspath entries that the production
+                    // install dir already provides (fabric-loader,
+                    // sponge-mixin, intermediary, asm-9.x, mixinextras
+                    // — any of which can be pulled in transitively by
+                    // fabric-api / other consumer deps at a possibly
+                    // different version than the install dir's). The
+                    // install dir is authoritative; without dedup,
+                    // fabric-loader's startup tripwires fail with
+                    // "duplicate <library> classes found on classpath".
+                    // Match by filename (artifact id + version + .jar),
+                    // which stays stable across the two cache layouts
+                    // even when transitive resolution picks a different
+                    // group spelling.
+                    Configuration runtimeClasspath =
+                            project.getConfigurations().getByName("runtimeClasspath");
+                    Provider<List<File>> runtimeClasspathDedupedProvider = launchClasspath
+                            .map(installFiles -> {
+                                java.util.Set<String> installNames = installFiles.stream()
+                                        .map(File::getName)
+                                        .collect(java.util.stream.Collectors.toSet());
+                                return runtimeClasspath.getFiles().stream()
+                                        .filter(f -> !installNames.contains(f.getName()))
+                                        .toList();
+                            });
+                    task.classpath(project.files(runtimeClasspathDedupedProvider));
+                }
                 Configuration libBundle = project.getConfigurations().findByName("libBundle");
                 if (!noMod) {
                     if (activeLoader == LoaderProfile.NEOFORGE) {
@@ -342,6 +397,30 @@ public final class RunConfigConfigurator implements Configurator {
                                 : project.files();
                         task.getJvmArgumentProviders().add(new ModFoldersArgs(
                                 modId,
+                                sourceOutput.getClassesDirs(),
+                                sourceOutput.getResourcesDir(),
+                                libBundleJars));
+                    } else if (activeLoader == LoaderProfile.FABRIC) {
+                        // Fabric: the consumer source-set output + libBundle
+                        // jars need to be on the JVM classpath AND
+                        // announced via `-Dfabric.classPathGroups` as a
+                        // single group so fabric-loader treats them as one
+                        // mod context (the consumer). Without the group,
+                        // fabric-loader scans each libBundle JAR's
+                        // fabric.mod.json and lists the libraries as peer
+                        // mods in ModMenu next to the consumer.
+                        SourceSetOutput sourceOutput =
+                                project.getExtensions().getByType(JavaPluginExtension.class)
+                                        .getSourceSets()
+                                        .getByName(SourceSet.MAIN_SOURCE_SET_NAME)
+                                        .getOutput();
+                        FileCollection libBundleJars = libBundle != null
+                                ? libBundle
+                                : project.files();
+                        task.classpath(sourceOutput.getClassesDirs());
+                        task.classpath(project.files(sourceOutput.getResourcesDir()));
+                        task.classpath(libBundleJars);
+                        task.getJvmArgumentProviders().add(new FabricClassPathGroupsArgs(
                                 sourceOutput.getClassesDirs(),
                                 sourceOutput.getResourcesDir(),
                                 libBundleJars));
@@ -460,7 +539,9 @@ public final class RunConfigConfigurator implements Configurator {
                 + " (" + activeLoader.id() + " loader)" + descriptionSuffix + ".");
         task.setWorkingDir(runDir);
 
-        if (activeLoader == LoaderProfile.NEOFORGE || activeLoader == LoaderProfile.FORGE) {
+        if (activeLoader == LoaderProfile.NEOFORGE
+                || activeLoader == LoaderProfile.FORGE
+                || activeLoader == LoaderProfile.FABRIC) {
             configureFromLaunchProfile(task, kind, runDir, nativesDir, assetsDir,
                     versionMetadataFile, authenticated, credentialsFile);
             task.doFirst("createRunDir", t -> ensureExists(runDir));
@@ -611,7 +692,7 @@ public final class RunConfigConfigurator implements Configurator {
                 project.getGradle().getGradleUserHomeDir().toPath(),
                 activeLoader.id(), loaderVersion, mcVersion);
         String profileId = LoaderInstallConfigurator.launchProfileId(
-                activeLoader, loaderVersion, mcSegment);
+                activeLoader, loaderVersion, mcSegment, mcVersion);
         Path manifestFile = new File(project.getProjectDir(),
                 ".gradle/allay/install/launch-profile.json").toPath();
 
@@ -620,6 +701,16 @@ public final class RunConfigConfigurator implements Configurator {
                 .map(rf -> readMainClass(rf.getAsFile().toPath())));
 
         task.jvmArgs("-Xmx2G");
+        if (activeLoader == LoaderProfile.FABRIC) {
+            // -Dfabric.development=true flips fabric-loader into dev
+            // mode (loose-classpath discovery, dev mappings,
+            // intermediary fallback). The launch profile does not
+            // carry this — Mojang's launcher doesn't need it.
+            // NeoForge / Forge dev detection is heuristic-based and
+            // works without an analogous JVM arg here today; keep
+            // their path unchanged.
+            task.jvmArgs(activeLoader.developmentJvmArg());
+        }
 
         LaunchProfileArgs.AuthIdentity authIdentity = LaunchProfileArgs.AuthIdentity.placeholder();
 
@@ -901,6 +992,60 @@ public final class RunConfigConfigurator implements Configurator {
                 entries.add(modId + "%%" + p.getAbsolutePath());
             }
             return List.of("-Dfml.modFolders=" + String.join(File.pathSeparator, entries));
+        }
+    }
+
+    /**
+     * Fabric's analogue of {@link ModFoldersArgs}. Emits
+     * {@code -Dfabric.classPathGroups=<paths>} where {@code <paths>} is
+     * a {@link File#pathSeparator}-joined list of classpath entries that
+     * fabric-loader should treat as a single mod context.
+     *
+     * <p>fabric-loader's {@code ClasspathModCandidateFinder} scans each
+     * JVM classpath entry for {@code fabric.mod.json}. Without grouping,
+     * every libBundle JAR (e.g. trove-fabric-core) registers as its own
+     * peer mod next to the consumer. The classpath-groups property
+     * collapses all listed entries into one candidate — fabric-loader
+     * picks up the first {@code fabric.mod.json} it finds (the
+     * consumer's, via the resources dir) and folds the remaining
+     * entries' classes into that mod's classloader scope without
+     * triggering a second mod registration.
+     *
+     * <p>Defer to a provider so the source-set classes dirs don't need
+     * to be queryable at config time (eager
+     * {@code SourceSetOutput.classesDirs} access trips Gradle's
+     * "before task ':compileJava' has completed" guard).
+     */
+    private static final class FabricClassPathGroupsArgs implements CommandLineArgumentProvider {
+        private final FileCollection classesDirs;
+        private final File resourcesDir;
+        private final FileCollection libraryJars;
+
+        FabricClassPathGroupsArgs(FileCollection classesDirs, File resourcesDir,
+                                  FileCollection libraryJars) {
+            this.classesDirs = classesDirs;
+            this.resourcesDir = resourcesDir;
+            this.libraryJars = libraryJars;
+        }
+
+        @Override
+        public Iterable<String> asArguments() {
+            java.util.LinkedHashSet<File> paths = new java.util.LinkedHashSet<>();
+            for (File classesDir : classesDirs) {
+                paths.add(classesDir);
+            }
+            if (resourcesDir != null) {
+                paths.add(resourcesDir);
+            }
+            for (File libJar : libraryJars) {
+                paths.add(libJar);
+            }
+            java.util.List<String> entries = new java.util.ArrayList<>(paths.size());
+            for (File p : paths) {
+                entries.add(p.getAbsolutePath());
+            }
+            return List.of("-Dfabric.classPathGroups="
+                    + String.join(File.pathSeparator, entries));
         }
     }
 

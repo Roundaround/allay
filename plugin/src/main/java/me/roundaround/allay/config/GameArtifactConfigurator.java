@@ -264,7 +264,10 @@ public final class GameArtifactConfigurator implements Configurator {
                     p.files(resolveLibraries.map(t ->
                             t.getLibrariesDirectory().get().getAsFileTree()
                                     .matching(s -> s.include("**/*.jar")))));
-            if (activeLoader == LoaderProfile.NEOFORGE || activeLoader == LoaderProfile.FORGE) {
+            boolean usesInstall = (activeLoader == LoaderProfile.NEOFORGE
+                    || activeLoader == LoaderProfile.FORGE
+                    || activeLoader == LoaderProfile.FABRIC);
+            if (usesInstall) {
                 // parseLaunchProfile reads the production install's
                 // launch profile JSON + inheritsFrom chain into a flat
                 // classpath list. All entries (patched MC + loader libs
@@ -291,7 +294,15 @@ public final class GameArtifactConfigurator implements Configurator {
                         });
                 p.getDependencies().add("compileOnly", p.files(launchClasspath));
                 p.getDependencies().add("runtimeOnly", p.files(launchClasspath));
-            } else {
+            }
+            // Fabric / Quilt installers don't ship the Mojang MC jar
+            // (Fabric doesn't patch MC; Quilt has no install pipeline
+            // wired yet). Both still need the raw client jar on
+            // runtimeOnly so test runs and the legacy Quilt runClient
+            // path resolve it. The unified Fabric runClient also picks
+            // it up explicitly via configureFromLaunchProfile because
+            // the launch profile classpath alone does not include MC.
+            if (activeLoader == LoaderProfile.FABRIC || activeLoader == LoaderProfile.QUILT) {
                 p.getDependencies().add("runtimeOnly",
                         p.files(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile)));
             }

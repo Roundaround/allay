@@ -11,11 +11,11 @@ import org.gradle.api.tasks.TaskProvider;
 
 import java.io.File;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 
 /**
- * Registers the production-install runtime pipeline for NeoForge / Forge
- * subprojects:
+ * Registers the production-install runtime pipeline:
  *
  * <ul>
  *   <li>{@code :installProductionLoaderClient} — invokes the loader's
@@ -26,8 +26,12 @@ import java.util.Set;
  *       classpath text file that compile + runtime wiring consume.</li>
  * </ul>
  *
- * No-op on Fabric / Quilt (those loaders have no installer step; their
- * runtime is the launcher coord directly).
+ * Supports NeoForge, Forge, and Fabric (each loader has its own installer
+ * CLI surface — built per-loader in {@link #buildInstallArgs}). Quilt
+ * is a TODO: Quilt's installer args have a different shape that needs
+ * a tested smoke before adoption — until then, Quilt skips the install
+ * pipeline and {@code RunConfigConfigurator} falls back to the legacy
+ * runtimeClasspath path for it.
  */
 public final class LoaderInstallConfigurator implements Configurator {
 
@@ -44,9 +48,18 @@ public final class LoaderInstallConfigurator implements Configurator {
     public static final String PARSE_LAUNCH_PROFILE_TASK = "parseLaunchProfile";
 
     /**
-     * Maven classifier used to resolve the loader's installer jar.
+     * Maven classifier used to resolve NeoForge / Forge installer jars.
+     * Fabric publishes its installer at the base coord (no classifier).
      */
     public static final String INSTALLER_CLASSIFIER = "installer";
+
+    /**
+     * Fabric installer version. Pinned to a known-good release; bump
+     * when a newer one is needed. Fabric's installer is forward + back
+     * compatible with the loader versions that ship around the same
+     * time, so this rarely needs updating.
+     */
+    public static final String FABRIC_INSTALLER_VERSION = "1.0.2";
 
     private final AllayProperties properties;
     private final LoaderProfile activeLoader;
@@ -58,7 +71,12 @@ public final class LoaderInstallConfigurator implements Configurator {
 
     @Override
     public void apply(Project project) {
-        if (activeLoader != LoaderProfile.NEOFORGE && activeLoader != LoaderProfile.FORGE) {
+        if (activeLoader == LoaderProfile.QUILT) {
+            // TODO: Quilt installer wiring (installer coord is
+            // org.quiltmc:quilt-installer + subcommand-style CLI like
+            // Fabric's but with different flag spellings). Until then
+            // Quilt falls through RunConfigConfigurator's legacy
+            // runtimeClasspath path.
             return;
         }
 
@@ -66,8 +84,7 @@ public final class LoaderInstallConfigurator implements Configurator {
         String mcVersion = properties.minecraftVersion.get();
         String mcSegment = properties.loaderMcSegment.get();
 
-        String installerCoord = activeLoader.launcherCoordinate(loaderVersion, mcSegment)
-                + ":" + INSTALLER_CLASSIFIER + "@jar";
+        String installerCoord = installerCoordinate(activeLoader, loaderVersion, mcSegment);
 
         DependencyHandler deps = project.getDependencies();
         Configuration installerResolver = project.getConfigurations()
@@ -97,9 +114,11 @@ public final class LoaderInstallConfigurator implements Configurator {
                     task.getLoaderVersion().set(loaderVersion);
                     task.getMinecraftVersion().set(mcVersion);
                     task.getInstallDirectory().set(installDir.toFile());
+                    task.getInstallArgs().set(buildInstallArgs(
+                            activeLoader, installDir, mcVersion, loaderVersion));
                 });
 
-        String profileId = launchProfileId(activeLoader, loaderVersion, mcSegment);
+        String profileId = launchProfileId(activeLoader, loaderVersion, mcSegment, mcVersion);
         File parseOutDir = new File(project.getProjectDir(), ".gradle/allay/install");
         project.getTasks().register(
                 PARSE_LAUNCH_PROFILE_TASK, ParseLaunchProfileTask.class, task -> {
@@ -109,6 +128,51 @@ public final class LoaderInstallConfigurator implements Configurator {
                     task.getManifestFile().fileValue(new File(parseOutDir, "launch-profile.json"));
                     task.getClasspathFile().fileValue(new File(parseOutDir, "launch-classpath.txt"));
                 });
+    }
+
+    /**
+     * Per-loader Maven coordinate for the installer artifact.
+     * NeoForge / Forge re-use the launcher coord with the
+     * {@code :installer} classifier; Fabric publishes a separate
+     * {@code net.fabricmc:fabric-installer} artifact whose version
+     * is independent of {@code loader_version}.
+     */
+    private static String installerCoordinate(
+            LoaderProfile loader, String loaderVersion, String mcSegment) {
+        return switch (loader) {
+            case NEOFORGE, FORGE -> loader.launcherCoordinate(loaderVersion, mcSegment)
+                    + ":" + INSTALLER_CLASSIFIER + "@jar";
+            case FABRIC -> "net.fabricmc:fabric-installer:" + FABRIC_INSTALLER_VERSION;
+            case QUILT -> throw new IllegalStateException(
+                    "Quilt install pipeline not yet implemented — apply() short-circuits earlier.");
+        };
+    }
+
+    /**
+     * Per-loader installer CLI arg list. NeoForge / Forge:
+     * {@code [--installClient, <dir>]}. Fabric: subcommand-style
+     * {@code [client, -dir, <dir>, -mcversion, <v>, -loader, <v>, -noprofile]}.
+     * {@code -noprofile} tells Fabric's installer to skip writing to
+     * {@code launcher_profiles.json} so we don't depend on the stub
+     * the NeoForge / Forge path pre-seeds.
+     */
+    private static List<String> buildInstallArgs(
+            LoaderProfile loader, Path installDir, String mcVersion, String loaderVersion) {
+        String dir = installDir.toAbsolutePath().toString();
+        return switch (loader) {
+            // `--installClient` (camelCase) is accepted by both NeoForge's
+            // SimpleInstaller and Forge's older fork. Same arg list for
+            // both.
+            case NEOFORGE, FORGE -> List.of("--installClient", dir);
+            case FABRIC -> List.of(
+                    "client",
+                    "-dir", dir,
+                    "-mcversion", mcVersion,
+                    "-loader", loaderVersion,
+                    "-noprofile");
+            case QUILT -> throw new IllegalStateException(
+                    "Quilt install pipeline not yet implemented — apply() short-circuits earlier.");
+        };
     }
 
     /**
@@ -131,15 +195,31 @@ public final class LoaderInstallConfigurator implements Configurator {
      * <ul>
      *   <li>NeoForge: {@code neoforge-<loaderVersion>}.</li>
      *   <li>Forge: {@code <mcSegment>-forge-<loaderVersion>}.</li>
+     *   <li>Fabric: {@code fabric-loader-<loaderVersion>-<mcVersion>}.</li>
      * </ul>
      */
-    public static String launchProfileId(LoaderProfile loader, String loaderVersion, String mcSegment) {
+    public static String launchProfileId(
+            LoaderProfile loader, String loaderVersion, String mcSegment, String mcVersion) {
         return switch (loader) {
             case NEOFORGE -> "neoforge-" + loaderVersion;
             case FORGE -> mcSegment + "-forge-" + loaderVersion;
+            case FABRIC -> "fabric-loader-" + loaderVersion + "-" + mcVersion;
             default -> throw new IllegalArgumentException(
-                    "Launch profile id only defined for NeoForge / Forge; got " + loader);
+                    "Launch profile id only defined for NeoForge / Forge / Fabric; got " + loader);
         };
+    }
+
+    /**
+     * Whether the loader's installer produces a patched Minecraft jar
+     * inside the install tree. True for NeoForge / Forge (binpatch
+     * pipelines); false for Fabric (no jar patching — runs against the
+     * raw Mojang client jar at launch time). Callers that key off the
+     * patched jar's location (e.g. {@link PatchGameJarConfigurator})
+     * use this to fall back to the raw client jar when no patched jar
+     * is produced.
+     */
+    public static boolean installProducesPatchedMinecraftJar(LoaderProfile loader) {
+        return loader == LoaderProfile.NEOFORGE || loader == LoaderProfile.FORGE;
     }
 
     /**

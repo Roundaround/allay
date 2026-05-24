@@ -67,20 +67,20 @@ public final class PatchGameJarConfigurator implements Configurator {
         TaskProvider<FetchGameJarsTask> fetchGameJars = project.getRootProject().getTasks()
                 .named(HoistedTaskNames.forVersion("fetchGameJars", version), FetchGameJarsTask.class);
 
-        // NeoForge / Forge subprojects register installProductionLoaderClient
-        // (LoaderInstallConfigurator). When present, the patched MC produced
-        // by the loader's official installer is the right input — the loader's
-        // bytecode mods are already baked in, so patchGameJarForInjection
-        // layers consumer interface injections on top of that. Fabric / Quilt
-        // (no installer step) keep using the raw Mojang client jar.
+        // NeoForge / Forge: installProductionLoaderClient produces a
+        // binpatched MC jar — layer consumer interface injections on
+        // top of THAT. Fabric: install task runs (registers loader
+        // libs) but produces no patched jar, so fall back to the raw
+        // Mojang client jar. Quilt: no install task at all today.
         Task installTask = project.getTasks().findByName(
                 LoaderInstallConfigurator.INSTALL_PRODUCTION_LOADER_CLIENT_TASK);
 
         TaskProvider<PatchGameJarForInjectionTask> patchTask = project.getTasks().register(
                 "patchGameJarForInjection", PatchGameJarForInjectionTask.class, task -> {
-                    if (installTask instanceof InstallLoaderHeadlessTask install) {
+                    LoaderProfile loader = LoaderProfile.byId(properties.loader.get());
+                    if (installTask instanceof InstallLoaderHeadlessTask install
+                            && LoaderInstallConfigurator.installProducesPatchedMinecraftJar(loader)) {
                         task.dependsOn(install);
-                        LoaderProfile loader = LoaderProfile.byId(properties.loader.get());
                         String relPath = LoaderInstallConfigurator.patchedMinecraftJarRelativePath(
                                 loader,
                                 properties.resolvedLoaderVersion().get(),

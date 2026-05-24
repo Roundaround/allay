@@ -332,6 +332,17 @@ public final class CompilationConfigurator implements Configurator {
      * and declaring each entry as its own main-scope dep.
      */
     private void addLauncherDependency(DependencyHandler dependencies, AllayExtension extension) {
+        // Always add the launcher Maven coord. NeoForge / Forge need it
+        // on compileClasspath because their launch profile's libraries[]
+        // does not reference neoforge-universal.jar (FML loads it via
+        // the modular layer at runtime, not as a compile library);
+        // without the explicit coord, consumer source fails to import
+        // {@code net.neoforged.neoforge.registries.DeferredRegister}
+        // and friends. Fabric is fine with both copies on compile —
+        // identical SHAs, no compile-time duplicate detection — and the
+        // runtime duplicate is suppressed by
+        // {@code RunConfigConfigurator}'s artifactView filter that
+        // strips {@code net.fabricmc} from the run-task classpath.
         // resolvedLoaderVersion() applies the AL-010 sentinel resolution
         // (loader_version=latest → curated table lookup); see
         // AllayProperties#resolvedLoaderVersion javadoc for the contract.
@@ -370,6 +381,13 @@ public final class CompilationConfigurator implements Configurator {
             // handles them. No installer JSON to read here.
             return;
         }
+        // Both Fabric and Quilt go through this path. The Fabric
+        // production install also provides these libraries (sponge-mixin
+        // / ASM / mixinextras / intermediary) via parseLaunchProfile,
+        // so on Fabric they are present on the classpath twice — same
+        // SHAs, no compile-time issue. The runtime duplicate is
+        // suppressed by RunConfigConfigurator's artifactView filter that
+        // strips {@code net.fabricmc} from the run-task classpath.
         String coord = activeLoader.launcherCoordinate(
                 properties.resolvedLoaderVersion().get(), properties.loaderMcSegment.get());
 
