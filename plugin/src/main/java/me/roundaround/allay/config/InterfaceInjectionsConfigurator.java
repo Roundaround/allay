@@ -39,8 +39,8 @@ public final class InterfaceInjectionsConfigurator implements Configurator {
 
                     // Lazy provider: project.provider(...) defers source-dir resolution
                     // until task execution. The main source set's srcDirs may have
-                    // additions registered AFTER this configurator runs (e.g. Phase 7's
-                    // generateConstants and Phase 11b's generateBundleInfo each add a
+                    // additions registered AFTER this configurator runs (e.g.
+                    // generateConstants and generateBundleInfo each add a
                     // srcDir later); we want those generated dirs included if they
                     // somehow gain @InjectedInterface, though they normally shouldn't.
                     task.getSourceRoots().from(project.provider(main.getJava()::getSrcDirs));

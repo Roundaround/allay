@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * cover. Builds fixture JARs in a temp dir and asserts that the rewrite
  * touches the right files (and only those).
  *
- * <p>Phase 2 (AL-002): per-library identity is passed in as a
+ * <p>per-library identity is passed in as a
  * {@link LibraryIdentity} collection so the rewriter can apply the
  * package-prefix substitution once per bundled library — each test below
  * uses a single-element list for a {@code samplelib}-only consumer.
@@ -203,7 +203,7 @@ class LibraryBundleConfiguratorRelocateTest {
 
     @Test
     void multipleLibrariesEachGetTheirOwnPackagePrefixRewrite() throws IOException {
-        // Phase 2 multi-library — two libraries, each with its own mixin
+        // multi-library — two libraries, each with its own mixin
         // config + asset path. One pass rewrites both prefixes.
         File jar = new File(tempDir, "shaded-multi.jar");
         writeJar(jar, Map.of(

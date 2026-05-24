@@ -62,15 +62,13 @@ import java.util.Map;
  *                            JAR's loader manifest, keyed by Fabric-style
  *                            entrypoint type ({@code main}, {@code client},
  *                            {@code server}, {@code preLaunch}, {@code modmenu},
- *                            ...). Pairs with the {@code stripLibraryLoaderManifests}
- *                            task — the strip task removes the library's manifest
- *                            from the runtime classpath, so its entrypoints
- *                            (e.g. Trove's {@code TroveFabricEntrypoint}) need to
- *                            be folded into the consumer's manifest to stay
- *                            reachable. Empty for loaders without the strip
- *                            pipeline wired (NeoForge / Forge today, see
- *                            {@code LibraryBundleConfigurator}'s loader gate),
- *                            or when no library declared entrypoints.
+ *                            ...). shadowJar shades libBundle deps into the
+ *                            consumer jar, so the loader sees only the
+ *                            consumer's manifest; folding these FQNs in is
+ *                            what bootstraps each library's initialization
+ *                            (e.g. Trove's {@code TroveFabricEntrypoint}).
+ *                            Fabric / Quilt only; NeoForge / Forge don't
+ *                            have entrypoint-map manifests.
  */
 public record PatchContext(
         String groupId,

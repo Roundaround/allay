@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * ProjectBuilder is a lightweight test fixture that does NOT load
  * gradle.properties from disk, so anything that requires real properties to
  * be present (the happy-path validateRequired check, fullVersion, etc.) is
- * verified end-to-end by the Phase 2 functional test instead. These tests
+ * verified end-to-end in functional tests instead. These tests
  * cover only behavior that ProjectBuilder can faithfully reproduce.
  */
 class AllayPropertiesTest {

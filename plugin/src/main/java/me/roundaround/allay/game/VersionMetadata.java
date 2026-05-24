@@ -6,10 +6,10 @@ import java.util.List;
  * Per-version Mojang launcher metadata (the JSON pointed at by each
  * {@link MojangManifest.VersionEntry#url()}).
  *
- * <p>Field set covers everything Phase 5 currently needs: the game-jar
+ * <p>Field set covers everything currently needs: the game-jar
  * downloads, the asset index, and the libraries list (for
  * {@link ResolveGameLibrariesTask} + {@link ExtractNativesTask}). JVM
- * args / mainClass / javaVersion will be added when Phase 6's run config
+ * args / mainClass / javaVersion will be added when the run config
  * generator lands.
  */
 public record VersionMetadata(

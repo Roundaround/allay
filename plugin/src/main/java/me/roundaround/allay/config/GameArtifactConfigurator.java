@@ -64,7 +64,7 @@ import java.nio.file.Path;
  * task-graph wiring through {@code flatMap}/{@code .files(provider)}
  * propagates the dependency across the project boundary cleanly.
  *
- * <p>AL-046 Phase 3.5: per-MC-version task naming. Loader subprojects
+ * <p>per-MC-version task naming. Loader subprojects
  * can now pin different {@code minecraft_version} values (NeoForge
  * 26.1.2.41-beta needs MC 26.1.2 bytecode while Forge 26.1-62.0.9
  * uses the MC 26.1 coord prefix); to make that work, the
@@ -145,7 +145,7 @@ public final class GameArtifactConfigurator implements Configurator {
                     task.getEtagFile().fileValue(paths.versionManifestEtag().toFile());
                 });
 
-        // AL-046 Phase 3.5: every MC-version-dependent hoisted task
+        // every MC-version-dependent hoisted task
         // gets a `_v{ver}` suffix in its registered name so multi-loader
         // builds where loaders pin different `minecraft_version` values
         // get one task chain per MC version without name collisions.
@@ -168,7 +168,7 @@ public final class GameArtifactConfigurator implements Configurator {
                     task.getServerJarFile().fileValue(paths.serverJar(version).toFile());
                 });
 
-        // AL-046: register the `installertools` Configuration + the
+        //: register the `installertools` Configuration + the
         // `mergeMinecraftJars` task on the root project so all loader
         // subprojects share one merged JAR per MC version. The task is
         // a prerequisite for `genGameSources` (which now decompiles the
@@ -332,7 +332,7 @@ public final class GameArtifactConfigurator implements Configurator {
             // satisfy installertools' POM transitives.
             cfg.setTransitive(false);
             cfg.setDescription(
-                    "Installertools fatjar classpath for `mergeMinecraftJars` (AL-046). "
+                    "Installertools fatjar classpath for `mergeMinecraftJars`. "
                             + "Resolves at task time so the tool's deps stay off the plugin's "
                             + "own runtime classpath and the consumer's compile classpath.");
         });

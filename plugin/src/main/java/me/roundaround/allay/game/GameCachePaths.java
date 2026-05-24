@@ -67,7 +67,7 @@ public final class GameCachePaths {
      * {@link me.roundaround.allay.game.MergeMinecraftJarsTask}. Carries
      * the dist-manifest the vineflower-plugins {@code add-onlyin}
      * plugin reads during decompile so {@code @OnlyIn} annotations
-     * land in the source — required for AL-046's loader-source-patch
+     * land in the source — required for's loader-source-patch
      * baseline alignment.
      */
     public Path joinedJar(String id) {

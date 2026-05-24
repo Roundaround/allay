@@ -165,7 +165,7 @@ class ConfigurationCacheRegressionFunctionalTest {
     // artifact published to a real repo, the CC store fails on the
     // resolution error, NOT on a captured-Project violation. End-to-end
     // bundling-mode CC validation is the maintainer-script item in
-    // scripts/maintainer-smoke.md (the Phase 18 deferred set), where a
+    // scripts/maintainer-smoke.md (the deferred set), where a
     // real library artifact is available.
 
     private BuildResult run(String... args) {

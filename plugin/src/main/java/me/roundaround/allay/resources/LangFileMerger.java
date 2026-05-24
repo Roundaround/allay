@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 /**
  * Loader-agnostic lang-file merge step from SPEC §5.5 step 1. Walks a list
  * of {@code .json} sources (project resources, eventually library JAR
- * extracts in Phase 11), groups them by filename, unions their entries
+ * extracts during populateModResources), groups them by filename, unions their entries
  * (later sources win on key collisions), sorts by key, expands
  * {@code ${name}} tokens against the supplied bindings, and writes one
  * merged file per language under {@code {outputDir}/{filename}}.

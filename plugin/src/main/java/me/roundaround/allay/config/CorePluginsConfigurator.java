@@ -8,7 +8,7 @@ import org.gradle.api.Project;
  * {@code java-library} unconditionally, {@code maven-publish} only when
  * Maven credentials are configured. The shading plugin
  * ({@code com.gradleup.shadow}) is deferred to the library-bundling phase
- * because Phase 2 doesn't yet ship any shading code paths and pulling in
+ * — only the bundled-import surface is needed today and pulling in
  * the dependency before it's used would bloat consumer classpaths.
  */
 public final class CorePluginsConfigurator implements Configurator {

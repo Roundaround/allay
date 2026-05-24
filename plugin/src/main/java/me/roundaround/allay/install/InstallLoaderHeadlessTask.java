@@ -23,9 +23,9 @@ import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 
 /**
- * AL-047 Phase A: invoke a NeoForge / Forge production installer
+ * Phase A: invoke a NeoForge / Forge production installer
  * headlessly to populate a Mojang-launcher-shaped install tree under
- * Allay's per-user cache. The resulting directory is what AL-047
+ * Allay's per-user cache. The resulting directory is what
  * Phase B (compile classpath) and Phase C (runClient via production
  * launch profile) consume.
  *
@@ -57,7 +57,7 @@ import java.util.jar.Manifest;
  *
  * Output dir lives at
  * {@code <gradleUserHome>/caches/allay/loader-install/<loader>/<loaderVer>-mc<mcVer>/}
- * — keyed the same way AL-046's
+ * — keyed the same way's
  * {@link me.roundaround.allay.config.LoaderPatchConfigurator#loaderCacheRoot}
  * keys its outputs, so multiple consumer projects on the same triple
  * share one install. Gradle's standard incremental-task semantics handle
@@ -90,12 +90,12 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
         setDescription(
                 "Invoke a NeoForge / Forge production installer headlessly to populate a "
                         + "Mojang-launcher-shaped install tree under "
-                        + "<gradleUserHome>/caches/allay/loader-install/. AL-047 Phase A.");
+                        + "<gradleUserHome>/caches/allay/loader-install/. Phase A.");
     }
 
     /**
      * The resolved {@code *-installer.jar} for the active loader. Same
-     * shape AL-046's userdev resolvers use — a detached
+     * shape's userdev resolvers use — a detached
      * {@code transitive=false} configuration carrying
      * {@code <launcher-coord>:installer@jar}. {@code @Classpath} (rather
      * than {@code @InputFile}) so Gradle hashes the jar's contents
@@ -189,7 +189,7 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
                 installDir.toAbsolutePath().toString());
 
         getLogger().lifecycle(
-                "Allay AL-047: installing {} {} (MC {}) into {}",
+                "Allay: installing {} {} (MC {}) into {}",
                 loaderName, loaderVer, mcVer, installDir);
 
         Path logFile = installDir.resolve("allay-install.log");
@@ -216,7 +216,7 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
         Path librariesDir = installDir.resolve("libraries");
         if (!Files.isDirectory(versionsDir) || !Files.isDirectory(librariesDir)) {
             throw new GradleException(
-                    "Allay AL-047: " + loaderName + " installer completed but did not write "
+                    "Allay: " + loaderName + " installer completed but did not write "
                             + "versions/ or libraries/ under " + installDir + " — check "
                             + logFile + " for installer-side errors.");
         }
@@ -229,7 +229,7 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
                         + "minecraftVersion=" + mcVer + "\n");
 
         getLogger().lifecycle(
-                "Allay AL-047: {} {} install complete ({})", loaderName, loaderVer, installDir);
+                "Allay: {} {} install complete ({})", loaderName, loaderVer, installDir);
     }
 
     private static String resolveMainClass(Path jar) throws IOException {
@@ -237,13 +237,13 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
             Manifest manifest = jf.getManifest();
             if (manifest == null) {
                 throw new GradleException(
-                        "Allay AL-047: installer jar " + jar + " has no MANIFEST.MF; "
+                        "Allay: installer jar " + jar + " has no MANIFEST.MF; "
                                 + "cannot resolve Main-Class for headless invocation.");
             }
             String mc = manifest.getMainAttributes().getValue("Main-Class");
             if (mc == null || mc.isBlank()) {
                 throw new GradleException(
-                        "Allay AL-047: installer jar " + jar + " manifest has no Main-Class; "
+                        "Allay: installer jar " + jar + " manifest has no Main-Class; "
                                 + "cannot resolve entry point for headless invocation.");
             }
             return mc;

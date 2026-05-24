@@ -18,7 +18,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
 /**
- * AL-046 Phase 1.7 prerequisite (SPEC §5.20): pull the
+ *  prerequisite (SPEC §5.20): pull the
  * {@code ats/*.cfg} access-transformer files out of a resolved
  * NeoForge or Forge {@code -userdev.jar}.
  *
@@ -53,7 +53,7 @@ public abstract class ExtractLoaderAccessTransformersTask extends DefaultTask {
         setDescription(
                 "Extract the ats/*.cfg access-transformer files from a resolved NeoForge or Forge "
                         + "userdev JAR into <gradleUserHome>/caches/allay/loader/{loader}/{loaderVer}/ats/. "
-                        + "AL-046 / SPEC §5.20 Phase 1.7.");
+                        + ".");
     }
 
     @InputFile

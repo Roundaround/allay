@@ -73,19 +73,6 @@ public final class LibraryBundleConfigurator implements Configurator {
         // an empty file list and the Shadow task degrades to a plain JAR copy.
         registerBundleConfigurations(project);
 
-        // Register :stripLibraryLoaderManifests and wire its output dir onto
-        // runtimeOnly. Strips the loader's mod manifest from each libBundle
-        // JAR so the loader's classpath scan doesn't pick it up as a peer
-        // mod alongside the consumer. Runs on all three loaders now that
-        // Trove's per-loader-core modules expose static bootstrap APIs
-        // (TroveFabricEntrypoint / TroveNeoForge / TroveForge) instead of
-        // @Mod-driven self-registration — for Fabric the consumer's manifest
-        // still folds in the library entrypoints, and for NeoForge / Forge
-        // the consumer's @Mod constructor calls Trove*.bootstrap(...)
-        // explicitly. Library JARs that ship without the loader manifest
-        // (e.g. trove core after this refactor) flow through untouched.
-        registerStripTask(project);
-
         // generateBundleInfo always registered too — at execution time it
         // walks libBundle's resolved artifacts and emits one BundleInfo.java
         // per bundled library. Empty input = empty output (no-op).
@@ -136,41 +123,6 @@ public final class LibraryBundleConfigurator implements Configurator {
                 wireShadowJarOutputIntoAssemble(p);
             }
         });
-    }
-
-    /**
-     * Register {@code :stripLibraryLoaderManifests} and swap
-     * {@code runtimeClasspath}'s view of {@code libBundle} from the raw
-     * JARs to the stripped ones. Compile classpath keeps the raw JARs
-     * because consumer source still imports {@code me.roundaround.trove.*}
-     * directly — the compiler needs the unmodified signatures + the
-     * library's own internal references.
-     *
-     * <p>The swap technique: {@code registerBundleConfigurations} extends
-     * {@code runtimeClasspath} (and test counterparts) from {@code libBundle}
-     * unconditionally — when this path is active we remove that extension
-     * and add the stripped output dir to {@code runtimeOnly} instead. The
-     * {@code testRuntimeClasspath} chain inherits via
-     * {@code testRuntimeOnly extendsFrom runtimeOnly} so tests see the
-     * stripped JARs too.
-     */
-    private void registerStripTask(Project project) {
-        Configuration bundle = project.getConfigurations()
-                .getByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
-
-        // Use the active loader's own manifest path so the strip pass
-        // targets fabric.mod.json on Fabric and META-INF/neoforge.mods.toml
-        // / META-INF/mods.toml on NeoForge / Forge.
-        String manifestPath = activeLoader.modManifestPath();
-        // Derive the set of BundleInfo FQNs to strip from each library's
-        // resolved identity — same Provider chain generateBundleInfo
-        // walks. Each library's stripped JAR loses its stub
-        // {libGroup}.{libId}.gen.BundleInfo so the consumer's exploded
-        // build/classes copy (carrying the consumer-specific values) is
-        // the only one on the runtime classpath. Without this, Forge's
-        // JPMS classpath sees two modules (the stripped library + the
-        // consumer's auto-module) both exporting {libGroup}.{libId}.gen
-        // and rejects the configuration with a ResolutionException.
     }
 
     /**

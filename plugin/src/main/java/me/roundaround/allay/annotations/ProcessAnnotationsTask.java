@@ -23,7 +23,7 @@ import java.util.Set;
 
 /**
  * Runs the {@link ClassFileScanner} over the project's compiled classes
- * (Phase 8a) and writes the resolved {@link ScanResult} as JSON for
+ * and writes the resolved {@link ScanResult} as JSON for
  * {@code populateModResources} to consume (SPEC §5.6, §6).
  *
  * <p>Output path: {@code {buildDir}/allay/annotations/out.json}.

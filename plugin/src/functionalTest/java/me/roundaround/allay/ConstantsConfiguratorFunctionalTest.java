@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Verifies {@code generateConstants} writes the right Java sources at the
  * spec-required paths, with the spec-required content. Runs the task in
  * isolation so the test stays hermetic — actually compiling the generated
- * sources would require Phase 5's network-dependent game artifacts.
+ * sources would require the network-dependent game artifacts.
  */
 class ConstantsConfiguratorFunctionalTest {
 

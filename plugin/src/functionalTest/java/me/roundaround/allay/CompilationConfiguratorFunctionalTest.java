@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>Tests run with the plugin classpath injected by TestKit. The plugin
  * api jar dep declared at {@code me.roundaround:allay:<v>:api} resolves
- * from the user's real Maven Local because Phase 0's smoke test
+ * from the user's real Maven Local because the smoke test
  * publishes there; if a future change breaks publish-to-local, the
  * tests here will fail with an unresolved-dep marker.
  */

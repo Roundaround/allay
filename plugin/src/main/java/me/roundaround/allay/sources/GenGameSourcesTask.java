@@ -138,7 +138,7 @@ public abstract class GenGameSourcesTask extends DefaultTask {
         // Flag set mirrors NeoForm 26.1.2-1's `decompile` function
         // verbatim (config.json on https://maven.neoforged.net/releases/
         // net/neoforged/neoform/26.1.2-1/neoform-26.1.2-1.zip). Matching
-        // bit-for-bit is what makes the AL-046 loader-patch pipeline
+        // bit-for-bit is what makes the loader-patch pipeline
         // work — NeoForge / Forge generate their `patches/**` against
         // the output of THIS exact flag combination, so any added /
         // dropped / re-ordered flag risks per-file line drift that

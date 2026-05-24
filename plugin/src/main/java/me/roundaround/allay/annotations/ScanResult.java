@@ -68,7 +68,7 @@ public record ScanResult(
 
     /**
      * Returns the union of all classes referenced as mixin targets across
-     * every recorded mixin. Used by the game-JAR scanning pass (Phase 8b)
+     * every recorded mixin. Used by the game-JAR scanning pass
      * to know which classes need {@code @Environment} lookup.
      */
     public Set<String> allMixinTargets() {

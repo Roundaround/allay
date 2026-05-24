@@ -68,7 +68,7 @@ public final class SourcesConfigurator implements Configurator {
      *   <li><strong>Unfinal Parameters</strong> — strips {@code final}
      *       from method parameters in Vineflower's emitted source.
      *       Default-on via {@code -unfinal-params=1}. <strong>This is
-     *       what makes the AL-046 loader source-patch pipeline work</strong>
+     *       what makes the loader source-patch pipeline work</strong>
      *       — NeoForge and Forge generate their {@code patches/**}
      *       against a {@code final}-free baseline, and without this
      *       plugin every concrete-method patch (where Mojang's
@@ -80,7 +80,7 @@ public final class SourcesConfigurator implements Configurator {
      *       {@code -add-onlyin=1}. Requires a joined client+server JAR
      *       (and a sidecar dist-manifest) to function; with the raw
      *       client JAR alone the plugin no-ops, which is acceptable for
-     *       AL-011's IDE-attach use case but means AL-046 patches with
+     *       AL-011's IDE-attach use case but means patches with
      *       {@code @OnlyIn} context lines will fail until Allay merges
      *       client+server before decompile.</li>
      * </ul>
@@ -158,7 +158,7 @@ public final class SourcesConfigurator implements Configurator {
                             + "Resolves at task time so the plugin's own runtime classpath stays clean.");
         });
         root.getDependencies().add(VINEFLOWER_CONFIGURATION, VINEFLOWER_COORDINATES);
-        // AL-046 dependency: drops `final` from method parameters in
+        // dependency: drops `final` from method parameters in
         // Vineflower's emitted source so loader patches apply cleanly.
         // Discovery is purely classpath-side (Vineflower's ServiceLoader);
         // no flag toggle needed beyond the defaults.
@@ -177,7 +177,7 @@ public final class SourcesConfigurator implements Configurator {
                 // includeGroupAndSubgroups so this repo serves both
                 // `net.neoforged:vineflower-plugins:*` and the deeper
                 // `net.neoforged.installertools:installertools:*` (used
-                // by MergeMinecraftJarsTask for AL-046's joined-jar
+                // by MergeMinecraftJarsTask for's joined-jar
                 // input). includeGroup alone only matches the exact
                 // string and would miss subgroups.
                 r.content(c -> c.includeGroupAndSubgroups("net.neoforged"));
@@ -188,7 +188,7 @@ public final class SourcesConfigurator implements Configurator {
     /**
      * Idempotent registration of {@code genGameSources_v{ver}} on the
      * root project. Wired to {@code mergeMinecraftJars_v{ver}}'s joined
-     * JAR output (Phase 3.5 — per-MC-version task names) +
+     * JAR output +
      * {@code resolveGameLibraries_v{ver}}'s downloaded library JARs.
      */
     private static TaskProvider<GenGameSourcesTask> ensureGenGameSourcesRegistered(
@@ -198,7 +198,7 @@ public final class SourcesConfigurator implements Configurator {
         if (tasks.getNames().contains(genName)) {
             return tasks.named(genName, GenGameSourcesTask.class);
         }
-        // AL-046: genGameSources now decompiles the joined client+server
+        //: genGameSources now decompiles the joined client+server
         // JAR from `mergeMinecraftJars` (also root-hoisted, registered by
         // GameArtifactConfigurator) rather than the raw client JAR. The
         // dist-manifest the merge step writes is what lets vineflower-

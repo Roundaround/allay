@@ -20,7 +20,7 @@ import java.util.jar.JarFile;
 
 /**
  * Reads the {@code mcp} coordinate from a resolved NeoForge or Forge
- * {@code -userdev.jar}'s {@code config.json}. AL-046 / SPEC §5.20.
+ * {@code -userdev.jar}'s {@code config.json}. SPEC §5.20.
  *
  * <p>Both userdev shapes declare which "normalization zip" their
  * patches were generated against:

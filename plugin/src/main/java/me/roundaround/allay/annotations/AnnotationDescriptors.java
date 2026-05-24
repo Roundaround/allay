@@ -3,7 +3,7 @@ package me.roundaround.allay.annotations;
 /**
  * JVM type descriptors for the annotations the bytecode scanner looks for.
  * Kept in one place so the strings stay synchronized with the canonical
- * sources: Allay's own API jar (Phase 1), SpongePowered's mixin library,
+ * sources: Allay's own API jar, SpongePowered's mixin library,
  * and Fabric Loader.
  */
 public final class AnnotationDescriptors {

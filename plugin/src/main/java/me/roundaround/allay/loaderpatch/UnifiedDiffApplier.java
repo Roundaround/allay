@@ -42,7 +42,7 @@ public final class UnifiedDiffApplier {
      * one offset matches) defends against false positives in the wider
      * window. 200 is empirically the smallest value that lets the NeoForge
      * 26.1.2.41-beta patch set apply against AL-011's
-     * vineflower-plugins-enabled output; revisit when AL-046 lands the
+     * vineflower-plugins-enabled output; revisit when lands the
      * client+server jar-merge step (PROCESS_MINECRAFT_JAR equivalent)
      * which may close the remaining per-file drift entirely and let us
      * drop the window back to the standard ~32.
@@ -70,7 +70,7 @@ public final class UnifiedDiffApplier {
         // coordinates — and once the cumulative miss exceeds FUZZ_WINDOW
         // the late hunks fail to apply even though the matching content is
         // sitting right there in the source. This is the exact failure
-        // shape AL-046 Phase 1 hit on GlCommandEncoder hunk #4.
+        // shape  hit on GlCommandEncoder hunk #4.
         int patchImpact = 0;
         int baselineDrift = 0;
         int hunkIndex = 0;

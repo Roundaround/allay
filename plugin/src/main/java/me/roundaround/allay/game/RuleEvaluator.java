@@ -15,7 +15,7 @@ import java.util.List;
  *
  * <p>Only OS {@code name} and {@code arch} matching is implemented;
  * {@code version} (a regex) and feature flags are out of scope for
- * Phase 5 and would only matter for legacy MC versions Allay doesn't
+ * and would only matter for legacy MC versions Allay doesn't
  * target.
  */
 public final class RuleEvaluator {

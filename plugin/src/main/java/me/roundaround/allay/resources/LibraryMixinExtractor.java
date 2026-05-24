@@ -20,7 +20,7 @@ import java.util.stream.Stream;
 
 /**
  * Extracts mixin config files from each bundled library JAR, rewrites
- * the embedded {@code package} field to match the Phase 11e Shadow
+ * the embedded {@code package} field to match the Shadow
  * relocation rule, renames each file with the consumer's {@code {modId}.}
  * prefix, and returns the new filenames so the active loader's
  * {@link ManifestPatcher} can add them to the consumer manifest's
@@ -33,7 +33,7 @@ import java.util.stream.Stream;
  * so the rewriting + emit steps are the same regardless.
  *
  * <p>The library's mixin config files (and the manifest entry itself)
- * are excluded from the Phase 11e Shadow JAR output — the consumer's
+ * are excluded from the Shadow JAR output — the consumer's
  * manifest is canonical, and the extracted-and-renamed configs ship
  * inside {@code populateModResources}'s output directory.
  */

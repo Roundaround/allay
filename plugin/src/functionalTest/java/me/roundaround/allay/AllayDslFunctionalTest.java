@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies that every documented {@code allay { … }} sub-block parses and
- * evaluates without errors in a real consumer build. Phase 3 has no
+ * evaluates without errors in a real consumer build. has no
  * downstream behavior to verify, so these tests just lock in the DSL
  * shape — future phases will extend them with assertions about how
  * downstream tasks consume the configured state.

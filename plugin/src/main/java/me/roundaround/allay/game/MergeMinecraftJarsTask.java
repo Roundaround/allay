@@ -18,7 +18,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * AL-046 prerequisite (SPEC §5.20): merge Mojang's client + server JARs
+ * prerequisite (SPEC §5.20): merge Mojang's client + server JARs
  * into a single joined JAR via {@code net.neoforged.installertools}'s
  * {@code PROCESS_MINECRAFT_JAR} task.
  *
@@ -68,7 +68,7 @@ public abstract class MergeMinecraftJarsTask extends DefaultTask {
                         + "installertools' PROCESS_MINECRAFT_JAR step. The joined JAR carries "
                         + "the dist-manifest the vineflower-plugins `add-onlyin` plugin reads "
                         + "to attribute @OnlyIn(Dist.CLIENT/SERVER) annotations during decompile. "
-                        + "AL-046 / SPEC §5.20 prerequisite.");
+                        + "SPEC §5.20 prerequisite.");
     }
 
     /**

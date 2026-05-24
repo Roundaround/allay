@@ -37,7 +37,7 @@ import java.util.stream.Stream;
  * (interface → target class via implementing mixins) and snapshot a
  * {@link ScanResult}. The same scanner instance can fold project + library
  * scans into one result so the consumer's manifest can include library
- * mixins (Phase 11).
+ * mixins.
  *
  * <p>Game-class env refinement (AL-017) plugs in at {@link #build(Function)}:
  * pass a target-FQN → env lookup and any mixin without an explicit

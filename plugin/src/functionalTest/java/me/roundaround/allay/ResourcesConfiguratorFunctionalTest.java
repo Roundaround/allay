@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * manifest patching behavior is exhaustively unit-tested
  * ({@code LangFileMergerTest}, {@code MixinConfigGeneratorTest},
  * {@code FabricManifestPatcherTest}); end-to-end execution would require
- * Phase 5's network-dependent game artifacts to satisfy the
+ * the network-dependent game artifacts to satisfy the
  * {@code processAnnotations → compileJava} chain, so it stays out of CI.
  */
 class ResourcesConfiguratorFunctionalTest {

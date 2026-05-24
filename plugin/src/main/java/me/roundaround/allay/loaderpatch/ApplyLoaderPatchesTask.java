@@ -30,7 +30,7 @@ import java.util.jar.JarFile;
 import java.util.stream.Stream;
 
 /**
- * AL-046 (SPEC §5.20.1): apply a unified-diff patch set against a
+ * SPEC §5.20.1: apply a unified-diff patch set against a
  * decompiled MC source tree, writing a patched .java tree to disk.
  *
  * <h2>Two registration sites</h2>
@@ -43,12 +43,11 @@ import java.util.stream.Stream;
  *       normalization patch set against the raw {@code genGameSources}
  *       output (a JAR). Result is a directory tree of .java files
  *       Allay's Vineflower output should have produced if NeoForm's
- *       baseline-normalization step had run inline. Phase 1.6.</li>
+ *       baseline-normalization step had run inline.</li>
  *   <li>{@code :applyLoaderPatches} — applies the loader's own
  *       userdev patch set against the NeoForm-normalized tree (a
- *       directory). Result is the patched-MC source tree the
- *       {@code :compileLoaderPatchedMc} step will recompile. Phase 1
- *       primary.</li>
+ *       directory). Result is the patched-MC source tree the IDE
+ *       attaches as source.</li>
  * </ol>
  *
  * <h2>Inputs</h2>
@@ -91,7 +90,7 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
         setGroup("Allay");
         setDescription(
                 "Apply a unified-diff patch set to a decompiled MC source tree "
-                        + "(JAR or directory input); write the patched .java tree. AL-046 (SPEC §5.20.1).");
+                        + "(JAR or directory input); write the patched .java tree. SPEC §5.20.1.");
     }
 
     /**
@@ -156,7 +155,7 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
         boolean haveDir = getSourceDirectory().isPresent();
         if (haveJar == haveDir) {
             throw new GradleException(
-                    "AL-046 (" + ctx + "): exactly one of sourceJar / sourceDirectory must be set "
+                    "(" + ctx + "): exactly one of sourceJar / sourceDirectory must be set "
                             + "(have sourceJar=" + haveJar + ", sourceDirectory=" + haveDir + ").");
         }
 
@@ -188,7 +187,7 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
                         throw e;
                     }
                     getLogger().warn(
-                            "Allay AL-046 ({}): SKIPPING patch (continueOnError=true): {}",
+                            "Allay ({}): SKIPPING patch (continueOnError=true): {}",
                             ctx, e.getMessage().split("\n", 2)[0]);
                     skippedEntries++;
                 }
@@ -207,7 +206,7 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
         long totalPatchFiles = countPatchFiles(patchesDir);
         if (patchFilesSeen != totalPatchFiles) {
             throw new GradleException(
-                    "AL-046 (" + ctx + "): saw " + patchFilesSeen + " patch matches but the patches "
+                    "(" + ctx + "): saw " + patchFilesSeen + " patch matches but the patches "
                             + "directory contains " + totalPatchFiles + " *.java.patch files. Orphan "
                             + "patches:\n" + describeOrphans(patchesDir, sources.keySet()));
         }
@@ -265,7 +264,7 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
             return UnifiedDiffParser.parse(targetRel, body);
         } catch (UnifiedDiffParser.PatchParseException e) {
             throw new GradleException(
-                    "AL-046 (" + ctx + "): failed to parse "
+                    "(" + ctx + "): failed to parse "
                             + patchRelFromAbsolute(patchFile) + " — " + e.getMessage(), e);
         }
     }
@@ -276,7 +275,7 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
             return UnifiedDiffApplier.apply(source, patch);
         } catch (UnifiedDiffApplier.PatchApplyException e) {
             throw new GradleException(
-                    "AL-046 (" + ctx + "): failed to apply "
+                    "(" + ctx + "): failed to apply "
                             + patchRelFromAbsolute(patchFile) + " — " + e.getMessage(), e);
         }
     }

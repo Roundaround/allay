@@ -2,7 +2,7 @@ package me.roundaround.allay.game;
 
 /**
  * Canonical naming for root-hoisted, MC-version-keyed Allay tasks.
- * AL-046 Phase 3.5.
+ * .
  *
  * <p>Multi-loader Allay builds can pin different {@code minecraft_version}
  * values per loader subproject (e.g., NeoForge 26.1.2.41-beta needs

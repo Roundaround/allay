@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- * AL-046 Phase 1.7 (SPEC §5.20): apply NeoForge / Forge source-level
+ *  (SPEC §5.20): apply NeoForge / Forge source-level
  * access-transformer files to a decompiled MC source tree via
  * NeoForge's Java Source Transformer (JST).
  *
@@ -76,7 +76,7 @@ public abstract class ApplyLoaderAccessTransformersTask extends DefaultTask {
                 "Apply a loader's source-level access transformers to a decompiled MC source tree "
                         + "via JST. Runs between applyNeoFormPatches and applyLoaderPatches so the "
                         + "loader's userdev patches see the AT-modified visibility their context "
-                        + "lines were generated against. AL-046 / SPEC §5.20 Phase 1.7.");
+                        + "lines were generated against.");
     }
 
     @InputDirectory

@@ -7,8 +7,7 @@ import org.gradle.api.provider.Property;
 /**
  * Per-version metadata shared across every mod-hosting platform workflow
  * (SPEC §4.8). None of these are required — sensible defaults are derived
- * from the build context inside the publishing tasks themselves (Phase 14
- * / Phase 15), so Phase 3 only exposes the property surface here.
+ * from the build context inside the publishing tasks themselves , so only exposes the property surface here.
  *
  * <p>Defaults that depend on project state (description/changelog file
  * resolution, version type inference from {@code mod_version}, loader and

@@ -111,7 +111,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                     task.getGroupId().set(properties.groupId);
                     task.getModId().set(properties.modId);
                     // Default mod name = mod_id capitalized first-letter; consumer can override
-                    // via release block (Phase 15 doesn't add a modName property; keeping the
+                    // via release block ( doesn't add a modName property; keeping the
                     // default in the task wiring is enough until a real consumer asks).
                     task.getModName().set(properties.modId);
                     task.getVersion().set(properties.modVersion);

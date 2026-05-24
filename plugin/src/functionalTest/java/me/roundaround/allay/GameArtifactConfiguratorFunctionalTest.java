@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies the Phase 5 task graph is registered correctly. Doesn't actually
+ * Verifies the task graph is registered correctly. Doesn't actually
  * run the network fetchers — those would be flaky in CI and are exercised
  * by the unit tests against localhost. This test only checks that the
  * task names + minecraft configuration appear in a real consumer build.

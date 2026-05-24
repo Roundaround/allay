@@ -78,7 +78,7 @@ public final class AllayProperties {
      * <p>Fabric / Quilt: irrelevant for the same reason — their loader
      * coords are MC-version-independent.
      *
-     * <p>AL-046 Phase 3.5.
+     * <p>.
      */
     public final Provider<String> loaderMcSegment;
 

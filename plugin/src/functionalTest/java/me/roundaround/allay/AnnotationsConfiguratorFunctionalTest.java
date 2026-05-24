@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Verifies the {@code processAnnotations} task is registered under the
  * Allay group and respects the {@code AnnotationsExtension} feature
  * gating. Doesn't actually execute the task — that would require
- * Phase 5's network-dependent game artifacts to satisfy the
+ * the network-dependent game artifacts to satisfy the
  * {@code compileJava} dependency edge. The bytecode-scanning behavior
  * is exhaustively unit-tested in {@code ClassFileScannerTest}.
  */

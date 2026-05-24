@@ -14,7 +14,7 @@ import java.util.List;
  *
  * <ul>
  *   <li>{@code cleanAllayCache} — wipes the per-project Allay cache
- *       ({@code {projectDir}/.gradle/allay/}). That's where Phase 15's
+ *       ({@code {projectDir}/.gradle/allay/}). That's where 
  *       {@code release/published-versions.json} lives, plus any future
  *       project-scoped cache files. Force-clear gives the consumer a
  *       fresh slate after a release-publishing experiment goes
@@ -35,7 +35,7 @@ public final class CleanupConfigurator implements Configurator {
 
     @Override
     public void apply(Project project) {
-        // Per-project cache directory — same path Phase 15's
+        // Per-project cache directory — same path 
         // ModHostingPublishingConfigurator uses for the
         // published-versions.json file, plus any future project-scoped
         // caches Allay introduces.

@@ -22,12 +22,13 @@ import java.nio.file.Path;
 import java.util.Set;
 
 /**
- * Wires the SPEC §5.20 / AL-046 loader source-patch pipeline for
- * NeoForge and Forge subprojects.
+ * Wires the SPEC §5.20 source-patch pipeline for NeoForge / Forge
+ * subprojects. Output is a per-loader patched .java tree consumed by
+ * the IDE for source-attach; the binary classpath the loader actually
+ * runs against comes from the production install (see
+ * {@link LoaderInstallConfigurator}).
  *
  * <h2>Pipeline shape</h2>
- *
- * Per loader subproject:
  *
  * <pre>
  * fetchGameJars ─┐
@@ -39,17 +40,22 @@ import java.util.Set;
  *                                                            ▼
  *                                            applyNeoFormPatches
  *                                                            │
+ *               extractLoaderAccessTransformers (userdev `ats/`)
+ *                                                            │
+ *                                                            ▼
+ *                                  applyLoaderAccessTransformers (JST)
+ *                                                            │
  *               extractLoaderPatches (from userdev jar)      │
  *                                                            ▼
  *                                            applyLoaderPatches
  *                                                            │
  *                                                            ▼
- *                                      (Phase 2: compile + AT pass)
+ *                                       patched-MC source tree
  * </pre>
  *
  * <ol>
  *   <li>{@code :extractNeoFormPatches} / {@code :applyNeoFormPatches}
- *       (Phase 1.6) — pulls the {@code mcp} coord (e.g.
+ *       — pulls the {@code mcp} coord (e.g.
  *       {@code net.neoforged:neoform:26.1.2-1@zip} for NeoForge or
  *       {@code de.oceanlabs.mcp:mcp_config:...@zip} for Forge) out of
  *       the userdev {@code config.json}, resolves the zip, extracts
@@ -58,24 +64,26 @@ import java.util.Set;
  *       source tree matching the baseline the loader's own patches
  *       were generated against (modifier rewrites like
  *       {@code private boolean isDown} → {@code boolean isDown}).</li>
+ *   <li>{@code :extractLoaderAccessTransformers} /
+ *       {@code :applyLoaderAccessTransformers} — extracts the
+ *       {@code ats/*.cfg} files from the userdev JAR and runs JST
+ *       (NeoForged's source-transformer tool) over the NeoForm-
+ *       normalized tree to apply the loader's access transformers
+ *       to source.</li>
  *   <li>{@code :extractLoaderPatches} / {@code :applyLoaderPatches}
- *       (Phase 1) — extracts the {@code patches/**} tree from the
- *       userdev JAR and applies them against the NeoForm-normalized
- *       source tree. Output is the patched-MC source tree the
- *       Phase 2 compile step will recompile.</li>
+ *       — extracts the {@code patches/**} tree from the userdev JAR
+ *       and applies them against the AT-modified tree. Output is the
+ *       patched-MC source tree the IDE attaches as source.</li>
  * </ol>
  *
- * Phase 2 will add {@code :compileLoaderPatchedMc} +
- * {@code :applyLoaderAccessTransformers} and route NeoForge / Forge
- * {@code runtimeOnly} through the resulting patched-MC JAR.
+ * <h2>Cache scope</h2>
  *
- * <h2>Cache scope (SPEC §5.20.2)</h2>
- *
- * Outputs land under per-Gradle-user-home so two consumer projects on
- * the same {@code (loader, loaderVer, mcVer)} triple share one
- * patched-MC artifact. The triple is encoded in the directory name so
- * a loader-version bump or MC-version bump doesn't quietly invalidate
- * a sibling that's still pinned.
+ * Outputs land under {@code <gradleUserHome>/caches/allay/loader/}
+ * so two consumer projects on the same {@code (loader, loaderVer,
+ * mcVer)} triple share one patched-MC source tree. The triple is
+ * encoded in the directory name so a loader-version bump or
+ * MC-version bump doesn't quietly invalidate a sibling that's still
+ * pinned.
  */
 public final class LoaderPatchConfigurator implements Configurator {
 
@@ -121,7 +129,7 @@ public final class LoaderPatchConfigurator implements Configurator {
         // Forge's userdev jar is published under the loader-coord MC
         // segment (e.g. 26.1) which can differ from the Mojang jar
         // version the consumer pins (e.g. 26.1.2 for binpatch
-        // checksums). Phase 3.5.
+        // checksums).
         String loaderMcSegment = properties.loaderMcSegment.get();
 
         Path loaderCache = loaderCacheRoot(
@@ -156,14 +164,14 @@ public final class LoaderPatchConfigurator implements Configurator {
             Set<File> files = userdevResolver.getFiles();
             if (files.isEmpty()) {
                 throw new IllegalStateException(
-                        "Allay AL-046: userdev resolution returned no files for "
+                        "Allay: userdev resolution returned no files for "
                                 + userdevCoord + " — check loader_version + the loader's "
                                 + "official Maven repo registration in CompilationConfigurator.");
             }
             return files.iterator().next();
         });
 
-        // Phase 1: extract loader's own userdev patches.
+        // extract loader's own userdev patches.
         TaskProvider<ExtractLoaderPatchesTask> extractLoaderTask = project.getTasks().register(
                 EXTRACT_LOADER_PATCHES_TASK, ExtractLoaderPatchesTask.class, task -> {
                     task.getUserdevJar().fileProvider(userdevJarProvider);
@@ -179,11 +187,10 @@ public final class LoaderPatchConfigurator implements Configurator {
                 .named(HoistedTaskNames.forVersion("genGameSources", mcVersion),
                         GenGameSourcesTask.class);
 
-        // Phase 1.6: read the `mcp` coord from userdev's config.json,
+        // read the `mcp` coord from userdev's config.json,
         // resolve the zip, extract its patches/**, apply them.
         // Result feeds into applyLoaderPatches below as the source dir
-        // (replacing the direct genGameSources jar wiring that Phase 1
-        // had before this configurator extension).
+        //.
         Provider<String> neoformCoordProvider = project.getProviders().of(
                 LoaderNormalizationZipCoordValueSource.class, spec ->
                         spec.parameters(p -> p.getUserdevJar().fileProvider(userdevJarProvider)));
@@ -204,7 +211,7 @@ public final class LoaderPatchConfigurator implements Configurator {
             String coord = neoformCoordProvider.getOrNull();
             if (coord == null) {
                 throw new IllegalStateException(
-                        "Allay AL-046: could not read `mcp` coord from " + userdevCoord
+                        "Allay: could not read `mcp` coord from " + userdevCoord
                                 + "'s config.json — the loader's userdev shape may be unexpected. "
                                 + "Without the NeoForm/MCP normalization patches, loader patches "
                                 + "won't apply against Vineflower output.");
@@ -215,7 +222,7 @@ public final class LoaderPatchConfigurator implements Configurator {
             Set<File> files = neoformResolver.getFiles();
             if (files.isEmpty()) {
                 throw new IllegalStateException(
-                        "Allay AL-046: NeoForm/MCP zip resolution returned no files for "
+                        "Allay: NeoForm/MCP zip resolution returned no files for "
                                 + neoformCoordProvider.getOrElse("<unresolved>")
                                 + " — check the loader's official Maven repo registration.");
             }
@@ -256,7 +263,7 @@ public final class LoaderPatchConfigurator implements Configurator {
                     task.getContinueOnError().set(continueOnError);
                 });
 
-        // Phase 1.7: extract + apply the loader's source-level access
+        // extract + apply the loader's source-level access
         // transformers between NeoForm normalization and the loader's
         // userdev patches. Without this step, ATs like
         // `default net.minecraft.client.KeyMapping isDown` never run,
@@ -334,7 +341,7 @@ public final class LoaderPatchConfigurator implements Configurator {
             cfg.setCanBeConsumed(false);
             cfg.setCanBeResolved(true);
             cfg.setDescription(
-                    "JST CLI classpath for `applyLoaderAccessTransformers` (AL-046 Phase 1.7). "
+                    "JST CLI classpath for `applyLoaderAccessTransformers`. "
                             + "Resolves at task time so JST's IntelliJ-Community-shaded deps stay "
                             + "off the plugin's own runtime classpath and the consumer's compile "
                             + "classpath.");
@@ -343,9 +350,9 @@ public final class LoaderPatchConfigurator implements Configurator {
     }
 
     /**
-     * Convenience accessor for the per-loader cache root. Phase 2's
-     * compile + AT tasks will share the same directory layout, so the
-     * helper lives here for them to reuse.
+     * Per-loader cache root for source-pipeline intermediate trees.
+     * Public so sibling configurators can resolve the same directory
+     * shape without recomputing it.
      */
     public static Path loaderCacheRoot(Path gradleUserHome, String loaderId, String loaderVer, String mcVer) {
         return gradleUserHome.resolve("caches/allay/loader")
