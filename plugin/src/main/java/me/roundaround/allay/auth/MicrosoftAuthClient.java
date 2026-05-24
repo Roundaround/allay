@@ -66,23 +66,29 @@ import java.time.Instant;
  *
  * <h2>Azure app registration</h2>
  *
- * The {@code clientId} is a public OAuth client identifier — the same
- * value is hard-coded in every distributed copy of Prism Launcher and
- * Mojang's official launcher. It is NOT a secret. The maintainer
- * registers an Azure app one time (scopes {@code XboxLive.signin
- * offline_access}, no redirect URI for the Device Code Flow) and
- * Allay ships the resulting GUID as {@link #DEFAULT_CLIENT_ID}.
+ * The {@code clientId} is a public OAuth client identifier — not a
+ * secret. Mojang's {@code login_with_xbox} endpoint allowlists which
+ * Azure apps may exchange XSTS tokens for Minecraft sessions, and
+ * stopped accepting new third-party launcher registrations around
+ * late 2024. See {@code scripts/azure-app-setup.md} for the policy
+ * background and how to choose the right value for
+ * {@link #DEFAULT_CLIENT_ID} in different contexts.
  */
 public final class MicrosoftAuthClient {
 
     /**
-     * The default OAuth {@code client_id} Allay ships. Populated from
-     * the maintainer's Azure app registration; an empty value means
-     * "no app registered yet" and the login task fails loud with
-     * actionable instructions rather than POSTing garbage at
-     * Microsoft.
+     * The default OAuth {@code client_id} Allay ships. Ships with
+     * Prism Launcher's grandfathered allowlisted ID so a fresh
+     * Allay checkout authenticates end-to-end without each maintainer
+     * having to register + apply for a Mojang allowlist exception.
+     * See {@code scripts/azure-app-setup.md} for the rationale and
+     * for switching to a maintainer-owned ID.
+     *
+     * <p>Allay's own (currently un-allowlisted) registration:
+     * {@code 63b6b8ae-22cf-4daf-a0f8-86af239b6455}. Swap back when
+     * Microsoft processes an allowlist exception for the Allay app.
      */
-    public static final String DEFAULT_CLIENT_ID = "";
+    public static final String DEFAULT_CLIENT_ID = "c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb";
 
     public static final String DEFAULT_DEVICE_CODE_URL =
             "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
