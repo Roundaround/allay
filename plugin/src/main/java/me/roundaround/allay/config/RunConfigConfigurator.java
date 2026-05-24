@@ -11,8 +11,11 @@ import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.HoistedTaskNames;
 import me.roundaround.allay.game.RuleEvaluator;
+import me.roundaround.allay.install.InstallLoaderHeadlessTask;
+import me.roundaround.allay.install.ParseLaunchProfileTask;
 import me.roundaround.allay.properties.LoaderUserdevRunsValueSource;
 import me.roundaround.allay.runs.GenerateRunConfigsTask;
+import me.roundaround.allay.runs.LaunchProfileArgs;
 import me.roundaround.allay.runs.LoaderProfile;
 import me.roundaround.allay.runs.RunConfigSpec;
 import me.roundaround.allay.runs.RunConfigTokens;
@@ -468,6 +471,13 @@ public final class RunConfigConfigurator implements Configurator {
                 + " (" + activeLoader.id() + " loader)" + descriptionSuffix + ".");
         task.setWorkingDir(runDir);
 
+        if (activeLoader == LoaderProfile.NEOFORGE || activeLoader == LoaderProfile.FORGE) {
+            configureFromLaunchProfile(task, kind, runDir, nativesDir, assetsDir,
+                    versionMetadataFile, authenticated, credentialsFile);
+            task.doFirst("createRunDir", t -> ensureExists(runDir));
+            return;
+        }
+
         String main = userdev.isPresent()
                 ? userdev.mainClass()
                 : (kind == RunConfigSpec.Kind.CLIENT ? activeLoader.clientMainClass() : activeLoader.serverMainClass());
@@ -571,6 +581,81 @@ public final class RunConfigConfigurator implements Configurator {
         }
 
         task.doFirst("createRunDir", t -> ensureExists(runDir));
+    }
+
+    /**
+     * Configure a {@link JavaExec} run task from the production install's
+     * launch profile. Reads mainClass + jvmArgs + gameArgs from the
+     * parseLaunchProfile manifest, substitutes Mojang launcher
+     * variables ({@code ${library_directory}}, {@code ${game_directory}},
+     * {@code ${auth_*}}, etc.) at task execution time, and adds the
+     * standard {@code -Xmx2G} JVM arg. Authenticated runs pass real
+     * credentials in for the {@code ${auth_*}} variables; unauthenticated
+     * runs use the placeholder identity.
+     */
+    private void configureFromLaunchProfile(
+            JavaExec task,
+            RunConfigSpec.Kind kind,
+            File runDir,
+            File nativesDir,
+            File assetsDir,
+            File versionMetadataFile,
+            boolean authenticated,
+            Path credentialsFile) {
+        Project project = task.getProject();
+        TaskProvider<ParseLaunchProfileTask> parseTask = project.getTasks().named(
+                LoaderInstallConfigurator.PARSE_LAUNCH_PROFILE_TASK,
+                ParseLaunchProfileTask.class);
+        TaskProvider<InstallLoaderHeadlessTask> installTask = project.getTasks().named(
+                LoaderInstallConfigurator.INSTALL_PRODUCTION_LOADER_CLIENT_TASK,
+                InstallLoaderHeadlessTask.class);
+        task.dependsOn(parseTask, installTask);
+
+        // Compute install dir + profile id + manifest path from properties
+        // directly. Cheaper + no Gradle "querying mapped value before task
+        // completes" error than going through task-provider .get() chains
+        // at config time.
+        String loaderVersion = properties.resolvedLoaderVersion().get();
+        String mcSegment = properties.loaderMcSegment.get();
+        String mcVersion = properties.minecraftVersion.get();
+        Path installDir = LoaderInstallConfigurator.installCacheRoot(
+                project.getGradle().getGradleUserHomeDir().toPath(),
+                activeLoader.id(), loaderVersion, mcVersion);
+        String profileId = LoaderInstallConfigurator.launchProfileId(
+                activeLoader, loaderVersion, mcSegment);
+        Path manifestFile = new File(project.getProjectDir(),
+                ".gradle/allay/install/launch-profile.json").toPath();
+
+        task.getMainClass().set(parseTask
+                .flatMap(ParseLaunchProfileTask::getManifestFile)
+                .map(rf -> readMainClass(rf.getAsFile().toPath())));
+
+        task.jvmArgs("-Xmx2G");
+
+        LaunchProfileArgs.AuthIdentity authIdentity = LaunchProfileArgs.AuthIdentity.placeholder();
+
+        task.getJvmArgumentProviders().add(LaunchProfileArgs.jvmArgs(
+                manifestFile, installDir, profileId,
+                runDir, nativesDir, assetsDir, versionMetadataFile, authIdentity));
+        task.getArgumentProviders().add(LaunchProfileArgs.gameArgs(
+                manifestFile, installDir, profileId,
+                runDir, nativesDir, assetsDir, versionMetadataFile, authIdentity));
+
+        if (kind == RunConfigSpec.Kind.CLIENT && authenticated) {
+            task.getArgumentProviders().add(new AuthenticatedRunArgsProvider(credentialsFile));
+        }
+        if (kind == RunConfigSpec.Kind.SERVER) {
+            task.args("--nogui");
+        }
+    }
+
+    private static String readMainClass(Path manifestFile) {
+        try {
+            return me.roundaround.allay.install.LaunchProfileManifest.read(manifestFile).mainClass();
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(
+                    "Could not read mainClass from launch profile manifest at " + manifestFile, e);
+        }
     }
 
     /**
