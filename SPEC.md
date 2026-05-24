@@ -1112,6 +1112,27 @@ three things; the second is loader-specific.
    Only the *reference* to the mixin config from the mod manifest differs by
    loader (see step 2 above); the mixin config file itself is universal.
 
+4. **`pack.mcmeta` emission.** Loader-agnostic — every loader's resource-pack
+   registration consults the same vanilla file, but only some tolerate its
+   absence: Fabric synthesizes a default; NeoForge's
+   `ResourcePackLoader.readWithOptionalMeta` returns default `Pack.Metadata`
+   when the JSON section is missing; **Forge** calls vanilla
+   `Pack.readPackMetadata`, which returns `null` when the file is missing —
+   the per-mod pack is then dropped silently (only a "Missing metadata in
+   pack mod:{modId}" WARN logged) and every blockstate / model / texture
+   from the mod renders as the magenta/black missing texture in dev runs.
+   To keep the produced JAR uniform across loaders, Allay emits a minimal
+   `pack.mcmeta` at the JAR root unconditionally — skipped only when the
+   consumer hand-authored one in any of their resource srcDirs (the
+   source-merged `common/src/main/resources/` is checked alongside the
+   loader subproject's own resources dir, so an authored file in either
+   wins). Content:
+   - `description` — `allay.description` if set, else the modId.
+   - `pack_format` — the resource pack format for the configured MC
+     version. Hardcoded to 84 (MC 26.1) per SPEC §1.1's MC 26.1+ scope;
+     future MC versions add an entry to the lookup table inside
+     `PackMetadataWriter`.
+
 The conventional mixin config file name and the package-to-config mapping are loader-
 specific. In the current implementation, the rule is: any package whose path contains
 a segment named `mixin` (e.g. `…mixin`, `…mixin.client`) becomes its own config; the

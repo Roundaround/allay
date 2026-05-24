@@ -1,0 +1,111 @@
+package me.roundaround.allay.resources;
+
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+/**
+ * Synthesizes a minimal {@code pack.mcmeta} at the populate output's
+ * root so the consumer's mod jar carries a valid resource pack header.
+ * Loader-agnostic — every loader's resource-pack registration consults
+ * the same vanilla file, but only some tolerate its absence:
+ *
+ * <ul>
+ *   <li><b>Fabric</b>: synthesizes a default when missing — no warning,
+ *       resources still loaded.</li>
+ *   <li><b>NeoForge</b>: {@code ResourcePackLoader.readWithOptionalMeta}
+ *       returns a default {@code Pack.Metadata} when the JSON section is
+ *       absent — resources still loaded.</li>
+ *   <li><b>Forge</b>: {@code ResourcePackLoader.findPacks} calls vanilla
+ *       {@code Pack.readPackMetadata}, which returns {@code null} on
+ *       missing metadata. The per-mod pack is dropped silently (only a
+ *       {@code "Missing metadata in pack mod:{modId}"} warning logged),
+ *       and every blockstate / model / texture from the mod renders as
+ *       the magenta/black missing texture in dev runs.</li>
+ * </ul>
+ *
+ * <p>The skip-if-authored rule lets a consumer override Allay's defaults
+ * (e.g. to set a translation-keyed description or a custom pack format).
+ * Every resource srcDir is checked, not just the primary, so a
+ * {@code pack.mcmeta} hand-authored in {@code common/src/main/resources/}
+ * still wins in a source-merged multi-loader layout.
+ */
+public final class PackMetadataWriter {
+
+    /**
+     * Resource pack format for MC 26.1, taken from the client jar's
+     * internal {@code version.json}'s {@code pack_version.resource_major}.
+     * Allay's SPEC §1.1 scopes the plugin to MC 26.1+, so hardcoding the
+     * current value matches the supported surface. Future MC releases
+     * need a one-line bump here (and a lookup table when more than one
+     * version is in flight).
+     */
+    private static final int PACK_FORMAT_MC_26_1 = 84;
+
+    private static final String FILENAME = "pack.mcmeta";
+
+    private PackMetadataWriter() {
+    }
+
+    /**
+     * Emit {@code pack.mcmeta} into {@code outputDir} unless the consumer
+     * already authored one in any of their resource roots.
+     *
+     * @param primaryResourcesDir First resource srcDir (typically the
+     *                            loader subproject's
+     *                            {@code src/main/resources/}). May be
+     *                            {@code null} when the source set has no
+     *                            resource roots at all.
+     * @param additionalResourcesDirs Additional resource srcDirs (e.g.
+     *                                the source-merged {@code common/src/main/resources/}).
+     *                                May be empty; entries are skipped
+     *                                when not directories.
+     * @param description Mod description, surfaced as the pack
+     *                    description field. Falls back to
+     *                    {@code fallbackName} when null or blank.
+     * @param fallbackName Last-ditch description when neither
+     *                     {@code description} nor an authored pack.mcmeta
+     *                     is available — typically the modId.
+     * @param outputDir Populate task output root; the file lands at
+     *                  {@code outputDir/pack.mcmeta}.
+     */
+    public static void writeIfMissing(
+            Path primaryResourcesDir,
+            List<Path> additionalResourcesDirs,
+            String description,
+            String fallbackName,
+            Path outputDir) throws IOException {
+        if (consumerAuthored(primaryResourcesDir, additionalResourcesDirs)) {
+            return;
+        }
+        Files.createDirectories(outputDir);
+        Path target = outputDir.resolve(FILENAME);
+        Files.writeString(target, buildContent(description, fallbackName));
+    }
+
+    private static boolean consumerAuthored(Path primary, List<Path> additional) {
+        if (primary != null && Files.isRegularFile(primary.resolve(FILENAME))) {
+            return true;
+        }
+        for (Path dir : additional) {
+            if (dir != null && Files.isRegularFile(dir.resolve(FILENAME))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String buildContent(String description, String fallbackName) {
+        String resolved = description == null || description.isBlank() ? fallbackName : description;
+        JsonObject pack = new JsonObject();
+        pack.addProperty("description", resolved);
+        pack.addProperty("pack_format", PACK_FORMAT_MC_26_1);
+        JsonObject root = new JsonObject();
+        root.add("pack", pack);
+        return new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
+    }
+}

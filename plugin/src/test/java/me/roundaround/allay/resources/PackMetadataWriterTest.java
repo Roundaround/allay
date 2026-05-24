@@ -1,0 +1,120 @@
+package me.roundaround.allay.resources;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class PackMetadataWriterTest {
+
+    @TempDir
+    Path tempDir;
+
+    @Test
+    void writesPackMcmetaWhenConsumerHasNone() throws IOException {
+        Path primary = tempDir.resolve("primary");
+        Path output = tempDir.resolve("out");
+        Files.createDirectories(primary);
+
+        PackMetadataWriter.writeIfMissing(primary, List.of(), "My cool mod", "testmod", output);
+
+        Path emitted = output.resolve("pack.mcmeta");
+        assertTrue(Files.isRegularFile(emitted), "pack.mcmeta should be emitted");
+        JsonObject root = parse(emitted);
+        JsonObject pack = root.getAsJsonObject("pack");
+        assertNotNull(pack, "root should have a pack section");
+        assertEquals("My cool mod", pack.get("description").getAsString());
+        assertTrue(pack.has("pack_format"), "pack_format must be present for Forge's strict parser");
+        assertTrue(pack.get("pack_format").getAsInt() > 0);
+    }
+
+    @Test
+    void skipsWhenConsumerAuthoredInPrimary() throws IOException {
+        Path primary = tempDir.resolve("primary");
+        Files.createDirectories(primary);
+        Files.writeString(primary.resolve("pack.mcmeta"), "{\"pack\":{\"description\":\"hand-rolled\",\"pack_format\":1}}");
+        Path output = tempDir.resolve("out");
+
+        PackMetadataWriter.writeIfMissing(primary, List.of(), "DSL desc", "testmod", output);
+
+        assertFalse(Files.exists(output.resolve("pack.mcmeta")),
+                "Allay should not overwrite an authored pack.mcmeta");
+    }
+
+    @Test
+    void skipsWhenConsumerAuthoredInAdditionalDir() throws IOException {
+        // Source-merged multi-loader layout: primary is the loader subproject's
+        // resources dir, additional is the common one — and the consumer may
+        // have put pack.mcmeta in either.
+        Path primary = tempDir.resolve("loader-resources");
+        Path common = tempDir.resolve("common-resources");
+        Files.createDirectories(primary);
+        Files.createDirectories(common);
+        Files.writeString(common.resolve("pack.mcmeta"), "{\"pack\":{\"description\":\"common\",\"pack_format\":1}}");
+        Path output = tempDir.resolve("out");
+
+        PackMetadataWriter.writeIfMissing(primary, List.of(common), "DSL", "testmod", output);
+
+        assertFalse(Files.exists(output.resolve("pack.mcmeta")),
+                "Authored pack.mcmeta in any srcDir should suppress generation");
+    }
+
+    @Test
+    void fallsBackToModIdWhenDescriptionIsNull() throws IOException {
+        Path output = tempDir.resolve("out");
+
+        PackMetadataWriter.writeIfMissing(null, List.of(), null, "testmod", output);
+
+        JsonObject pack = parse(output.resolve("pack.mcmeta")).getAsJsonObject("pack");
+        assertEquals("testmod", pack.get("description").getAsString());
+    }
+
+    @Test
+    void fallsBackToModIdWhenDescriptionIsBlank() throws IOException {
+        Path output = tempDir.resolve("out");
+
+        PackMetadataWriter.writeIfMissing(null, List.of(), "   ", "testmod", output);
+
+        JsonObject pack = parse(output.resolve("pack.mcmeta")).getAsJsonObject("pack");
+        assertEquals("testmod", pack.get("description").getAsString());
+    }
+
+    @Test
+    void writesWhenPrimaryResourcesDirIsNull() throws IOException {
+        // Edge case: source set with no resource roots at all. Should still
+        // emit since there's no authored file to defer to.
+        Path output = tempDir.resolve("out");
+
+        PackMetadataWriter.writeIfMissing(null, List.of(), "desc", "testmod", output);
+
+        assertTrue(Files.isRegularFile(output.resolve("pack.mcmeta")));
+    }
+
+    @Test
+    void emittedFileIsValidJsonWithExpectedShape() throws IOException {
+        Path output = tempDir.resolve("out");
+
+        PackMetadataWriter.writeIfMissing(null, List.of(), "desc", "testmod", output);
+
+        // Confirm it parses and matches the {"pack": {description, pack_format}} shape
+        // that Pack.readPackMetadata accepts on every supported loader.
+        JsonObject root = parse(output.resolve("pack.mcmeta"));
+        assertEquals(1, root.size(), "Top-level should contain only the pack section");
+        JsonObject pack = root.getAsJsonObject("pack");
+        assertEquals(2, pack.size(), "Pack section should contain only description + pack_format");
+    }
+
+    private static JsonObject parse(Path file) throws IOException {
+        return JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+    }
+}

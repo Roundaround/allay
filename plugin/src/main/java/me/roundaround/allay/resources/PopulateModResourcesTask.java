@@ -342,6 +342,30 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
         // in P20.6.
         emitNativeClassTweakerOutput(resourcesDir, outputDir);
 
+        // Step 1d: pack.mcmeta synthesis (loader-agnostic). Forge's
+        // ResourcePackLoader.findPacks calls vanilla Pack.readPackMetadata
+        // which returns null on a missing pack.mcmeta — the per-mod pack
+        // is then dropped silently (only a "Missing metadata in pack
+        // mod:{modId}" WARN logged) and every blockstate / model / texture
+        // from the mod renders as the magenta/black missing texture in
+        // dev runs. NeoForge and Fabric both tolerate the absence, but
+        // emitting on every loader keeps the produced JAR uniform across
+        // them (and the field is read by the data-pack repository on the
+        // server side regardless of loader). Skipped when the consumer
+        // hand-authored a pack.mcmeta in any of their resource srcDirs.
+        List<Path> additionalDirs = new ArrayList<>();
+        for (File extra : getAdditionalResourcesDirs().getFiles()) {
+            if (extra.isDirectory()) {
+                additionalDirs.add(extra.toPath());
+            }
+        }
+        PackMetadataWriter.writeIfMissing(
+                resourcesDir,
+                additionalDirs,
+                getModDescription().getOrNull(),
+                modId,
+                outputDir);
+
         // Step 2: mod manifest patching (loader-specific dispatch).
         ManifestPatcher patcher = patcherFor(getLoaderId().get());
         if (patcher == null) {
