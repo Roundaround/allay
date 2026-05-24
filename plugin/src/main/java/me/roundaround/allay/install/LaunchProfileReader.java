@@ -44,11 +44,27 @@ final class LaunchProfileReader {
         String parentId = loader.inheritsFrom;
         Path vanillaJar = null;
         while (parentId != null) {
-            ProfileData parent = readProfile(installDir, parentId);
-            // The vanilla jar lives at versions/<id>/<id>.jar for the
-            // root profile (the one with no inheritsFrom). Walk down to
-            // the bottom of the chain.
+            // The vanilla MC jar lives at versions/<id>/<id>.jar for
+            // every entry in the chain; capture it before checking for
+            // a profile JSON since some installers (Forge) write the
+            // jar without a sibling JSON.
             vanillaJar = installDir.resolve("versions").resolve(parentId).resolve(parentId + ".jar");
+            Path parentJson = installDir.resolve("versions").resolve(parentId).resolve(parentId + ".json");
+            if (!Files.isRegularFile(parentJson)) {
+                // Parent profile JSON absent (Forge installer omits the
+                // vanilla profile JSON, keeps only the jar). Stop
+                // walking. The Mojang libraries we'd otherwise pick up
+                // from the parent are provided separately via Allay's
+                // resolveGameLibraries output on the runtime classpath.
+                // Inject the standard vanilla MC game args though —
+                // Minecraft.main requires `--accessToken` / `--version`
+                // and the loader's profile doesn't carry them.
+                ProfileData synthetic = new ProfileData();
+                synthetic.gameArgs.addAll(vanillaGameArgsFallback());
+                merged = mergeChildOntoParent(synthetic, merged);
+                break;
+            }
+            ProfileData parent = readProfile(installDir, parentId);
             merged = mergeChildOntoParent(parent, merged);
             parentId = parent.inheritsFrom;
         }
@@ -197,6 +213,29 @@ final class LaunchProfileReader {
         merged.gameArgs.addAll(parent.gameArgs);
         merged.gameArgs.addAll(child.gameArgs);
         return merged;
+    }
+
+    /**
+     * Canonical vanilla MC game args (the set Mojang's launcher passes
+     * to {@code net.minecraft.client.main.Main}). Used as a fallback
+     * when the vanilla profile JSON isn't present in the install dir
+     * (Forge's installer is one such case — it ships the vanilla jar
+     * but not the JSON). {@code LaunchProfileArgs} substitutes the
+     * {@code ${variable}} placeholders at task-execution time.
+     */
+    private static List<String> vanillaGameArgsFallback() {
+        return List.of(
+                "--username", "${auth_player_name}",
+                "--version", "${version_name}",
+                "--gameDir", "${game_directory}",
+                "--assetsDir", "${assets_root}",
+                "--assetIndex", "${assets_index_name}",
+                "--uuid", "${auth_uuid}",
+                "--accessToken", "${auth_access_token}",
+                "--clientId", "${clientid}",
+                "--xuid", "${auth_xuid}",
+                "--userType", "${user_type}",
+                "--versionType", "${version_type}");
     }
 
     private static final class ProfileData {

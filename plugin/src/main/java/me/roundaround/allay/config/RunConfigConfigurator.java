@@ -324,40 +324,67 @@ public final class RunConfigConfigurator implements Configurator {
                                 .matching(s -> s.include("**/*.jar")))));
                 Configuration libBundle = project.getConfigurations().findByName("libBundle");
                 if (!noMod) {
-                    SourceSetOutput sourceOutput =
-                            project.getExtensions().getByType(JavaPluginExtension.class)
-                                    .getSourceSets()
-                                    .getByName(SourceSet.MAIN_SOURCE_SET_NAME)
-                                    .getOutput();
-                    // FML's InDevFolderLocator reads `-Dfml.modFolders`
-                    // (`<modId>%%<path>` per entry, `File.pathSeparator`
-                    // between entries; same modId merges into one virtual
-                    // jar internally) to load dev-mode mods + their
-                    // bundled libraries through the FML classloader.
-                    // Production launches get the same effect because
-                    // libBundle deps are shaded into the consumer jar
-                    // and discovered as one mod jar in mods/; dev needs
-                    // to route them the same way so library code (e.g.
-                    // Trove's `TroveNeoForge.bootstrap(...)`) can
-                    // resolve `net.neoforged.neoforge.*` types via
-                    // libraryDirectory at class-load time. If libBundle
-                    // jars stay on the system classpath, the system
-                    // classloader loads them without visibility into
-                    // FML's GAME-layer classes → NoClassDefFoundError.
-                    String modId = properties.modId.get();
-                    FileCollection libBundleJars = libBundle != null
-                            ? libBundle
-                            : project.files();
-                    task.getJvmArgumentProviders().add(new ModFoldersArgs(
-                            modId,
-                            sourceOutput.getClassesDirs(),
-                            sourceOutput.getResourcesDir(),
-                            libBundleJars));
+                    if (activeLoader == LoaderProfile.NEOFORGE) {
+                        // NeoForge: route the consumer source-set output +
+                        // libBundle jars through `-Dfml.modFolders`. Same
+                        // modId across entries merges into one composite
+                        // virtual jar inside FML's classloader — the
+                        // dev-mode equivalent of one shaded mod jar. Faster
+                        // iteration than building a real jar each cycle.
+                        SourceSetOutput sourceOutput =
+                                project.getExtensions().getByType(JavaPluginExtension.class)
+                                        .getSourceSets()
+                                        .getByName(SourceSet.MAIN_SOURCE_SET_NAME)
+                                        .getOutput();
+                        String modId = properties.modId.get();
+                        FileCollection libBundleJars = libBundle != null
+                                ? libBundle
+                                : project.files();
+                        task.getJvmArgumentProviders().add(new ModFoldersArgs(
+                                modId,
+                                sourceOutput.getClassesDirs(),
+                                sourceOutput.getResourcesDir(),
+                                libBundleJars));
+                    } else {
+                        // Forge: no fml.modFolders equivalent for the
+                        // production `forge_client` launch target. Stage
+                        // the consumer's shadowJar (libBundle deps already
+                        // shaded inside) into <runDir>/mods/ so Forge's
+                        // ModsFolderLocator discovers it the same way it
+                        // does in production. assemble (already a task
+                        // dependency) builds shadowJar; a doFirst here
+                        // copies the artifact into mods/.
+                        TaskProvider<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar> shadowJarTask =
+                                project.getTasks().named("shadowJar",
+                                        com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar.class);
+                        task.dependsOn(shadowJarTask);
+                        // Capture the shadowJar's archive file as a
+                        // Provider<RegularFile> + resolve it at task time
+                        // — the closure can't capture the Task reference
+                        // (the config cache rejects subtypes of Task as
+                        // serializable values).
+                        Provider<java.io.File> shadowJarArchive = shadowJarTask
+                                .flatMap(com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar::getArchiveFile)
+                                .map(rf -> rf.getAsFile());
+                        java.io.File modsDir = new java.io.File(runDir, "mods");
+                        task.doFirst("stageConsumerModJar", t -> {
+                            java.io.File built = shadowJarArchive.get();
+                            java.io.File staged = new java.io.File(modsDir, built.getName());
+                            ensureExists(modsDir);
+                            try {
+                                java.nio.file.Files.copy(built.toPath(), staged.toPath(),
+                                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                            } catch (java.io.IOException e) {
+                                throw new RuntimeException(
+                                        "Could not stage shadowJar to " + staged, e);
+                            }
+                        });
+                    }
                 } else if (libBundle != null) {
                     // noMod: consumer's mod isn't loaded, so libBundle
-                    // routing to FML is irrelevant — fall through to
-                    // system classpath (matches the existing AL-013
-                    // no-mod assumption that no consumer code runs).
+                    // routing is irrelevant — fall through to system
+                    // classpath (matches the existing AL-013 no-mod
+                    // assumption that no consumer code runs).
                     task.classpath(libBundle);
                 }
                 return;

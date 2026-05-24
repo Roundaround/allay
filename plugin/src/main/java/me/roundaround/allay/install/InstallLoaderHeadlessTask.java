@@ -180,8 +180,12 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
         jvmArgs.add("-Djava.awt.headless=true");
         jvmArgs.addAll(getAdditionalJvmArgs().getOrElse(List.of()));
 
+        // `--installClient` (camelCase) is accepted by both NeoForge's
+        // SimpleInstaller (`acceptsAll(installClient, install-client)`)
+        // and Forge's older fork (only `--installClient`). Use the
+        // camelCase form so the same invocation works for both.
         List<String> args = List.of(
-                "--install-client",
+                "--installClient",
                 installDir.toAbsolutePath().toString());
 
         getLogger().lifecycle(
