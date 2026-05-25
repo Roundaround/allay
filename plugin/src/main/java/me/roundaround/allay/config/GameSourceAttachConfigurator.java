@@ -88,11 +88,12 @@ public final class GameSourceAttachConfigurator implements Configurator {
             repo.content(content -> content.includeModule(REPO_GROUP, REPO_ARTIFACT));
         });
 
-        // Declare on `implementation` (not `compileOnly`) so IntelliJ
-        // maps it to COMPILE scope. Declared at apply time (not
-        // afterEvaluate) so IntelliJ's Gradle sync sees it during
-        // initial project evaluation.
-        project.getDependencies().add("implementation",
+        // Declare on `compileOnly` so the synthetic coordinate does not
+        // leak into published POMs for library modules. IntelliJ still
+        // resolves sources from the local repo's -sources.jar during
+        // sync. Declared at apply time (not afterEvaluate) so Gradle
+        // sync sees it during initial project evaluation.
+        project.getDependencies().add("compileOnly",
                 REPO_GROUP + ":" + REPO_ARTIFACT + ":" + version);
 
         // The bytecode JAR must exist before compileClasspath resolves.
