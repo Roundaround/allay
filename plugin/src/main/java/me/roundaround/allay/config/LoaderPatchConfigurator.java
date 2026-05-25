@@ -129,7 +129,7 @@ public final class LoaderPatchConfigurator implements Configurator {
         // segment (e.g. 26.1) which can differ from the Mojang jar
         // version the consumer pins (e.g. 26.1.2 for binpatch
         // checksums).
-        String loaderMcSegment = properties.loaderMcSegment.get();
+        String loaderMcSegment = properties.minecraftVersion.get();
 
         Path loaderCache = loaderCacheRoot(
                 project.getGradle().getGradleUserHomeDir().toPath(), loaderId, loaderVersion, mcVersion);

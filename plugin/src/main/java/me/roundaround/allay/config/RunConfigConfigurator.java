@@ -699,7 +699,7 @@ public final class RunConfigConfigurator implements Configurator {
         // completes" error than going through task-provider .get() chains
         // at config time.
         String loaderVersion = properties.resolvedLoaderVersion().get();
-        String mcSegment = properties.loaderMcSegment.get();
+        String mcSegment = properties.minecraftVersion.get();
         String mcVersion = properties.minecraftVersion.get();
         Path installDir = LoaderInstallConfigurator.installCacheRoot(
                 project.getGradle().getGradleUserHomeDir().toPath(),
@@ -973,7 +973,7 @@ public final class RunConfigConfigurator implements Configurator {
         DependencyHandler dependencies = project.getDependencies();
         // AL-010 sentinel resolution; see AllayProperties#resolvedLoaderVersion.
         String coord = activeLoader.launcherCoordinate(
-                properties.resolvedLoaderVersion().get(), properties.loaderMcSegment.get()) + ":userdev@jar";
+                properties.resolvedLoaderVersion().get(), properties.minecraftVersion.get()) + ":userdev@jar";
 
         Configuration userdevResolver = project.getConfigurations()
                 .detachedConfiguration(dependencies.create(coord));

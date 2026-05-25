@@ -83,7 +83,7 @@ public final class PatchGameJarConfigurator implements Configurator {
                         String relPath = LoaderInstallConfigurator.patchedMinecraftJarRelativePath(
                                 loader,
                                 properties.resolvedLoaderVersion().get(),
-                                properties.loaderMcSegment.get());
+                                properties.minecraftVersion.get());
                         task.getRawClientJar().set(install.getInstallDirectory().file(relPath));
                     } else {
                         task.getRawClientJar().set(

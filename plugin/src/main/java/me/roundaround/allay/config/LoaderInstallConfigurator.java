@@ -69,7 +69,7 @@ public final class LoaderInstallConfigurator implements Configurator {
     public void apply(Project project) {
         String loaderVersion = properties.resolvedLoaderVersion().get();
         String mcVersion = properties.minecraftVersion.get();
-        String mcSegment = properties.loaderMcSegment.get();
+        String mcSegment = properties.minecraftVersion.get();
 
         String installerCoord = installerCoordinate(activeLoader, loaderVersion, mcSegment);
 
