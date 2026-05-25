@@ -161,7 +161,7 @@ public final class GameArtifactConfigurator implements Configurator {
         // is what lets the vineflower-plugins add-onlyin plugin emit
         // @OnlyIn annotations the loader patches expect in context).
         ensureInstallertoolsConfiguration(root);
-        ensureRegistered(
+        TaskProvider<MergeMinecraftJarsTask> mergeJars = ensureRegistered(
                 root, "mergeMinecraftJars",
                 MergeMinecraftJarsTask.class, task -> {
                     task.getClientJar().set(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile));
@@ -281,14 +281,12 @@ public final class GameArtifactConfigurator implements Configurator {
                 p.getDependencies().add("runtimeOnly", p.files(launchClasspath));
             }
             // Fabric installers don't ship the Mojang MC jar (Fabric
-            // doesn't patch MC). It still needs the raw client jar on
-            // runtimeOnly so test runs resolve it. The unified Fabric
-            // runClient also picks it up explicitly via
-            // configureFromLaunchProfile because the launch profile
-            // classpath alone does not include MC.
+            // doesn't patch MC). Use the joined client+server JAR on
+            // runtimeOnly so test runs and IDE navigation see the full
+            // class surface (server-only classes included).
             if (activeLoader == LoaderProfile.FABRIC) {
                 p.getDependencies().add("runtimeOnly",
-                        p.files(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile)));
+                        p.files(mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar)));
             }
         });
 

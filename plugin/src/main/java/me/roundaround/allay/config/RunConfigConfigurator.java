@@ -331,18 +331,17 @@ public final class RunConfigConfigurator implements Configurator {
                 task.classpath(project.files(resolveLibsTask.map(t ->
                         t.getLibrariesDirectory().get().getAsFileTree()
                                 .matching(s -> s.include("**/*.jar")))));
-                // Fabric's installer does not download the Mojang client
-                // jar (no MC patching), so add it explicitly from
-                // fetchGameJars — the launch profile's libraries[] does
-                // not include it either. NeoForge / Forge get the
-                // patched MC via their launch profile.
+                // Fabric's installer does not download the Mojang MC jar
+                // (no MC patching), so add the joined client+server JAR
+                // explicitly. NeoForge / Forge get the patched MC via
+                // their launch profile.
                 if (activeLoader == LoaderProfile.FABRIC) {
-                    TaskProvider<me.roundaround.allay.game.FetchGameJarsTask> fetchGameJars =
+                    TaskProvider<me.roundaround.allay.game.MergeMinecraftJarsTask> mergeJarsTask =
                             project.getRootProject().getTasks().named(
-                                    "fetchGameJars",
-                                    me.roundaround.allay.game.FetchGameJarsTask.class);
-                    task.classpath(project.files(fetchGameJars.flatMap(
-                            me.roundaround.allay.game.FetchGameJarsTask::getClientJarFile)));
+                                    "mergeMinecraftJars",
+                                    me.roundaround.allay.game.MergeMinecraftJarsTask.class);
+                    task.classpath(project.files(mergeJarsTask.flatMap(
+                            me.roundaround.allay.game.MergeMinecraftJarsTask::getJoinedJar)));
                     // Add Gradle's runtimeClasspath for consumer-declared
                     // deps that aren't part of the loader's install
                     // (notably fabric-api, ModMenu, Cloth Config, etc.

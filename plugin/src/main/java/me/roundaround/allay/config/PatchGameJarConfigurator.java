@@ -1,7 +1,7 @@
 package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
-import me.roundaround.allay.game.FetchGameJarsTask;
+import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.gamepatch.PatchGameJarForInjectionTask;
 import me.roundaround.allay.install.InstallLoaderHeadlessTask;
 import me.roundaround.allay.runs.LoaderProfile;
@@ -63,14 +63,13 @@ public final class PatchGameJarConfigurator implements Configurator {
         JavaPluginExtension javaExt = project.getExtensions().getByType(JavaPluginExtension.class);
         SourceSet main = javaExt.getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME);
 
-        TaskProvider<FetchGameJarsTask> fetchGameJars = project.getRootProject().getTasks()
-                .named("fetchGameJars", FetchGameJarsTask.class);
+        TaskProvider<MergeMinecraftJarsTask> mergeJars = project.getRootProject().getTasks()
+                .named("mergeMinecraftJars", MergeMinecraftJarsTask.class);
 
         // NeoForge / Forge: installProductionLoaderClient produces a
-        // binpatched MC jar — layer consumer interface injections on
-        // top of THAT. Fabric: install task runs (registers loader
-        // libs) but produces no patched jar, so fall back to the raw
-        // Mojang client jar.
+        // binpatched MC jar (built from the joined JAR + loader binary
+        // patches) — layer consumer interface injections on top of THAT.
+        // Fabric: no loader binpatches, so use the joined JAR directly.
         Task installTask = project.getTasks().findByName(
                 LoaderInstallConfigurator.INSTALL_PRODUCTION_LOADER_CLIENT_TASK);
 
@@ -87,7 +86,7 @@ public final class PatchGameJarConfigurator implements Configurator {
                         task.getRawClientJar().set(install.getInstallDirectory().file(relPath));
                     } else {
                         task.getRawClientJar().set(
-                                fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile));
+                                mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));
                     }
                     task.getSourceRoots().from(project.provider(() -> userAuthoredSourceDirs(project, main)));
                     task.getPatchedJar().fileValue(outJar);
