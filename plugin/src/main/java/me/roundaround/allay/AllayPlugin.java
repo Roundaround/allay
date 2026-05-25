@@ -246,6 +246,18 @@ public class AllayPlugin implements Plugin<Project> {
             configurator.apply(project);
         }
 
+        project.getTasks().register("allaySetup", task -> {
+            task.setGroup(AllayTaskGroups.SETUP);
+            task.setDescription(
+                    "Bootstrap the dev environment: resolve versions, patch game JARs, "
+                            + "generate patched sources, and prepare the dev world. "
+                            + "Run this after cloning or changing minecraft_version.");
+            task.dependsOn("allayResolveVersions");
+            task.dependsOn("patchGameJarForInjection");
+            task.dependsOn("genPatchedGameSources");
+            task.dependsOn("prepareDevWorld");
+        });
+
         project.afterEvaluate(p -> {
             // Log whether anything's on libBundle. Detail (which libraries,
             // which versions) is intentionally not logged here — it would

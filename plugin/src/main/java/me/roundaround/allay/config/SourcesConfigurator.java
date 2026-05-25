@@ -1,6 +1,7 @@
 package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
+import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
@@ -246,6 +247,8 @@ public final class SourcesConfigurator implements Configurator {
 
         TaskProvider<GenPatchedGameSourcesTask> patchedTask = project.getTasks().register(
                 "genPatchedGameSources", GenPatchedGameSourcesTask.class, task -> {
+                    task.setGroup(AllayTaskGroups.SETUP);
+                    task.setDescription("Generate patched MC sources JAR with consumer interface injections + class tweaker directives applied.");
                     task.getRawSourcesJar().set(genGameSources.flatMap(GenGameSourcesTask::getSourcesJar));
                     task.getSourceRoots().from(project.provider(main.getJava()::getSrcDirs));
                     task.getPatchedSourcesJar().fileValue(patchedJar);

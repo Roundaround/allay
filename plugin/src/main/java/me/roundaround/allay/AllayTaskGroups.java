@@ -35,9 +35,10 @@ public final class AllayTaskGroups {
 
     /**
      * Scaffolding / one-shot regeneration tasks
-     * ({@code bootstrapLoaderSubprojects}, {@code prepareDevWorld},
-     * {@code updateInterfaceInjections}, {@code generateRunConfigs},
-     * {@code allayResolveVersions}).
+     * ({@code allaySetup}, {@code allayResolveVersions},
+     * {@code patchGameJarForInjection}, {@code genPatchedGameSources},
+     * {@code prepareDevWorld}, {@code bootstrapLoaderSubprojects},
+     * {@code updateInterfaceInjections}, {@code generateRunConfigs}).
      */
     public static final String SETUP = "allay setup";
 

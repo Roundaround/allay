@@ -1,6 +1,7 @@
 package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
+import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.gamepatch.PatchGameJarForInjectionTask;
 import me.roundaround.allay.install.InstallLoaderHeadlessTask;
@@ -75,6 +76,8 @@ public final class PatchGameJarConfigurator implements Configurator {
 
         TaskProvider<PatchGameJarForInjectionTask> patchTask = project.getTasks().register(
                 "patchGameJarForInjection", PatchGameJarForInjectionTask.class, task -> {
+                    task.setGroup(AllayTaskGroups.SETUP);
+                    task.setDescription("Patch the joined MC JAR with consumer interface injections + class tweaker directives.");
                     LoaderProfile loader = LoaderProfile.byId(properties.loader.get());
                     if (installTask instanceof InstallLoaderHeadlessTask install
                             && LoaderInstallConfigurator.installProducesPatchedMinecraftJar(loader)) {
