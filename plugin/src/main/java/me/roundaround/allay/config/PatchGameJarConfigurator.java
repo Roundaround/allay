@@ -111,13 +111,9 @@ public final class PatchGameJarConfigurator implements Configurator {
                     }
                 }
             }
-            // Wire the patched JAR onto compileOnly. Direct add (not
-            // through `minecraft`) keeps the per-config split clean:
-            // compileOnly = libs (via minecraft) + patched client (here);
-            // runtimeOnly = libs (via minecraft) + raw client (via
-            // GameArtifactConfigurator's afterEvaluate).
-            p.getDependencies().add("compileOnly",
-                    p.files(patchTask.flatMap(PatchGameJarForInjectionTask::getPatchedJar)));
+            // compileOnly wiring of the patched JAR is handled by
+            // GameSourceAttachConfigurator via a local Maven repo
+            // (enables IntelliJ source attachment).
         });
     }
 

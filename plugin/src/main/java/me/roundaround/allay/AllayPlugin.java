@@ -8,6 +8,7 @@ import me.roundaround.allay.config.CleanupConfigurator;
 import me.roundaround.allay.config.CommonSourcesConfigurator;
 import me.roundaround.allay.config.CompilationConfigurator;
 import me.roundaround.allay.config.Configurator;
+import me.roundaround.allay.config.GameSourceAttachConfigurator;
 import me.roundaround.allay.config.ConstantsConfigurator;
 import me.roundaround.allay.config.CorePluginsConfigurator;
 import me.roundaround.allay.config.DevWorldConfigurator;
@@ -208,6 +209,12 @@ public class AllayPlugin implements Plugin<Project> {
                 // adds the patched JAR to compileOnly, otherwise both
                 // raw and patched land on the compile classpath together).
                 new PatchGameJarConfigurator(properties),
+                // IDE source attachment: rewrites patched bytecode +
+                // sources output paths into a local Maven repo layout so
+                // IntelliJ auto-discovers the -sources.jar during sync.
+                // Must run AFTER SourcesConfigurator (genPatchedGameSources)
+                // and PatchGameJarConfigurator (patchGameJarForInjection).
+                new GameSourceAttachConfigurator(properties),
                 // Source-pipeline tasks for IDE source attach: extract +
                 // apply loader source patches, ATs as source comments via
                 // JST. NeoForge / Forge only; no-ops on Fabric.
