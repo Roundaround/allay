@@ -126,8 +126,12 @@ public final class EclipseRunConfigWriter implements IdeRunConfigWriter {
         xml.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n");
         xml.append("<launchConfiguration type=\"org.eclipse.buildship.core.launch.runconfiguration\">\n");
         xml.append("    <!-- ").append(IdeRunConfigWriter.MARKER).append(" -->\n");
-        xml.append("    <stringAttribute key=\"tasks\" value=\":")
-                .append(IntelliJRunConfigWriter.escapeXml(spec.taskName())).append("\"/>\n");
+        // qualifiedTaskPath() prefixes the subproject path when applicable
+        // (":fabric:runClientNoMod") so the IDE-driven invocation resolves
+        // in multi-subproject layouts. For single-project consumers it
+        // emits the existing ":taskName" shape.
+        xml.append("    <stringAttribute key=\"tasks\" value=\"")
+                .append(IntelliJRunConfigWriter.escapeXml(spec.qualifiedTaskPath())).append("\"/>\n");
         xml.append("    <stringAttribute key=\"working_dir\" value=\"${workspace_loc:")
                 .append(IntelliJRunConfigWriter.escapeXml(project)).append("}\"/>\n");
         xml.append("    <booleanAttribute key=\"build_scans_enabled\" value=\"false\"/>\n");

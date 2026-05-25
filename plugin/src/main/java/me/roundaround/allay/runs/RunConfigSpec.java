@@ -69,7 +69,8 @@ public record RunConfigSpec(
         String classpathConfigName,
         String ideaModuleName,
         String projectName,
-        LaunchStyle launchStyle
+        LaunchStyle launchStyle,
+        String gradleProjectPath
 ) implements Serializable {
 
     public RunConfigSpec {
@@ -81,12 +82,48 @@ public record RunConfigSpec(
         if (launchStyle == null) {
             launchStyle = LaunchStyle.APPLICATION;
         }
+        if (gradleProjectPath == null || gradleProjectPath.isEmpty()) {
+            gradleProjectPath = ":";
+        }
+    }
+
+    /**
+     * Convenience constructor preserving the 15-arg shape — defaults
+     * {@link #gradleProjectPath()} to {@code ":"} (root project),
+     * which is the right shape for single-project consumers and for
+     * Allay's own functional tests. Multi-subproject call sites pass
+     * the consumer subproject's {@code project.getPath()} so the
+     * emitted IDE Gradle-task invocations resolve to the right task
+     * (e.g. {@code :fabric:runClientNoMod} instead of the unresolvable
+     * root-only {@code :runClientNoMod}).
+     */
+    public RunConfigSpec(
+            String taskName,
+            String displayName,
+            String description,
+            Kind kind,
+            String mainClass,
+            File workingDir,
+            List<String> jvmArgs,
+            List<String> jvmArgTemplates,
+            Map<String, String> systemProperties,
+            Map<String, String> envTemplates,
+            List<String> programArgTemplates,
+            String classpathConfigName,
+            String ideaModuleName,
+            String projectName,
+            LaunchStyle launchStyle) {
+        this(taskName, displayName, description, kind, mainClass, workingDir,
+                jvmArgs, jvmArgTemplates, systemProperties, envTemplates,
+                programArgTemplates, classpathConfigName, ideaModuleName,
+                projectName, launchStyle, ":");
     }
 
     /**
      * Convenience constructor preserving the 14-arg shape — defaults
-     * {@link #launchStyle()} to {@link LaunchStyle#APPLICATION}. Used
-     * by call sites that pre-date the launch-style split.
+     * {@link #launchStyle()} to {@link LaunchStyle#APPLICATION} and
+     * {@link #gradleProjectPath()} to {@code ":"}. Used by call sites
+     * that pre-date the launch-style split.
      */
     public RunConfigSpec(
             String taskName,
@@ -106,7 +143,22 @@ public record RunConfigSpec(
         this(taskName, displayName, description, kind, mainClass, workingDir,
                 jvmArgs, jvmArgTemplates, systemProperties, envTemplates,
                 programArgTemplates, classpathConfigName, ideaModuleName,
-                projectName, LaunchStyle.APPLICATION);
+                projectName, LaunchStyle.APPLICATION, ":");
+    }
+
+    /**
+     * The fully-qualified Gradle task path to invoke from this spec —
+     * either {@code ":taskName"} (root project) or
+     * {@code ":subprojectPath:taskName"} (subproject). Used by the
+     * IDE writers when emitting {@link LaunchStyle#GRADLE_TASK} configs
+     * so the IDE-driven Gradle invocation resolves to the correct
+     * task in multi-subproject layouts.
+     */
+    public String qualifiedTaskPath() {
+        if (gradleProjectPath.equals(":")) {
+            return ":" + taskName;
+        }
+        return gradleProjectPath + ":" + taskName;
     }
 
     public enum Kind {CLIENT, SERVER}

@@ -147,6 +147,32 @@ class EclipseRunConfigWriterTest {
     }
 
     @Test
+    void renderGradleTaskQualifiesTaskPathForSubproject() {
+        // AL-013 multi-subproject: gradleProjectPath = ":fabric" → the
+        // Buildship launch must invoke ":fabric:runClientNoMod" so the
+        // task resolves correctly in multi-subproject layouts.
+        RunConfigSpec subprojectSpec = new RunConfigSpec(
+                "runClientNoMod",
+                "client (no mod)",
+                "Launches the client WITHOUT the consumer's mod loaded.",
+                RunConfigSpec.Kind.CLIENT,
+                "ignored.MainClass",
+                new File("run"),
+                List.of(), List.of(), Map.of(), Map.of(), List.of(),
+                "runtimeClasspath", "examplemod.fabric.main", "fabric",
+                RunConfigSpec.LaunchStyle.GRADLE_TASK,
+                ":fabric");
+
+        String xml = EclipseRunConfigWriter.render(subprojectSpec,
+                new IdeRunConfigWriter.ResolvedTokens(List.of(), List.of(), Map.of()));
+
+        assertTrue(xml.contains("key=\"tasks\" value=\":fabric:runClientNoMod\""),
+                "qualified task path emitted for subprojects: " + xml);
+        assertFalse(xml.contains("key=\"tasks\" value=\":runClientNoMod\""),
+                "bare :taskName MUST NOT appear in subproject specs (won't resolve): " + xml);
+    }
+
+    @Test
     void isApplicableRequiresProjectFile() {
         File rootDir = tmp.toFile();
         File projDir = new File(rootDir, "p");

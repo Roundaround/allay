@@ -121,7 +121,11 @@ public final class IntelliJRunConfigWriter implements IdeRunConfigWriter {
         xml.append("      <option name=\"taskDescriptions\"><list /></option>\n");
         xml.append("      <option name=\"taskNames\">\n");
         xml.append("        <list>\n");
-        xml.append("          <option value=\":").append(escapeXml(spec.taskName())).append("\" />\n");
+        // qualifiedTaskPath() prefixes the subproject path when applicable
+        // (":fabric:runClientNoMod") so the IDE-driven invocation resolves
+        // in multi-subproject layouts. For single-project consumers it
+        // emits the existing ":taskName" shape.
+        xml.append("          <option value=\"").append(escapeXml(spec.qualifiedTaskPath())).append("\" />\n");
         xml.append("        </list>\n");
         xml.append("      </option>\n");
         xml.append("      <option name=\"vmOptions\" value=\"\" />\n");

@@ -182,6 +182,33 @@ class IntelliJRunConfigWriterTest {
     }
 
     @Test
+    void renderGradleTaskQualifiesTaskPathForSubproject() {
+        // AL-013 multi-subproject: gradleProjectPath = ":fabric" → the
+        // IDE invocation must be ":fabric:runClientNoMod" (not the
+        // root-only ":runClientNoMod" which doesn't resolve when the
+        // task lives on a subproject).
+        RunConfigSpec subprojectSpec = new RunConfigSpec(
+                "runClientNoMod",
+                "client (no mod)",
+                "Launches the client WITHOUT the consumer's mod loaded.",
+                RunConfigSpec.Kind.CLIENT,
+                "ignored.MainClass",
+                new File("run"),
+                List.of(), List.of(), Map.of(), Map.of(), List.of(),
+                "runtimeClasspath", "examplemod.fabric.main", "fabric",
+                RunConfigSpec.LaunchStyle.GRADLE_TASK,
+                ":fabric");
+
+        String xml = IntelliJRunConfigWriter.render(subprojectSpec,
+                new IdeRunConfigWriter.ResolvedTokens(List.of(), List.of(), Map.of()));
+
+        assertTrue(xml.contains("<option value=\":fabric:runClientNoMod\" />"),
+                "qualified task path emitted for subprojects: " + xml);
+        assertFalse(xml.contains("<option value=\":runClientNoMod\" />"),
+                "bare :taskName MUST NOT appear in subproject specs (won't resolve): " + xml);
+    }
+
+    @Test
     void isApplicableRequiresIdeaDir() {
         File rootDir = tmp.toFile();
         IntelliJRunConfigWriter writer = new IntelliJRunConfigWriter();
