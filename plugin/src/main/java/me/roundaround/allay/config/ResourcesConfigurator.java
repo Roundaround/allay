@@ -139,6 +139,35 @@ public final class ResourcesConfigurator implements Configurator {
             if (activeLoader == LoaderProfile.NEOFORGE || activeLoader == LoaderProfile.FORGE) {
                 task.exclude(properties.modId.get() + ".classtweaker");
             }
+
+            // Generate META-INF/MANIFEST.MF with MixinConfigs attribute
+            // in the resources output. Required for:
+            // - Forge: mods in mods/ use MANIFEST.MF for mixin discovery
+            //   (shadowJar stamps it separately via LibraryBundleConfigurator)
+            // - NeoForge: modFolders virtual jars may need it as fallback
+            //   when MixinFacade doesn't process TOML-based configs
+            // - Fabric: harmless (Fabric reads from fabric.mod.json)
+            java.io.File resourcesOutputDir = project.getExtensions()
+                    .getByType(JavaPluginExtension.class)
+                    .getSourceSets()
+                    .getByName(SourceSet.MAIN_SOURCE_SET_NAME)
+                    .getOutput().getResourcesDir();
+            task.doLast("generateMixinConfigsManifest", action -> {
+                if (resourcesOutputDir == null || !resourcesOutputDir.isDirectory()) return;
+                String[] configs = resourcesOutputDir.list((dir, name) -> name.endsWith(".mixins.json"));
+                if (configs == null || configs.length == 0) return;
+                java.util.Arrays.sort(configs);
+                java.io.File metaInf = new java.io.File(resourcesOutputDir, "META-INF");
+                metaInf.mkdirs();
+                java.io.File manifestFile = new java.io.File(metaInf, "MANIFEST.MF");
+                String content = "Manifest-Version: 1.0\n"
+                        + "MixinConfigs: " + String.join(",", configs) + "\n";
+                try {
+                    java.nio.file.Files.writeString(manifestFile.toPath(), content);
+                } catch (java.io.IOException e) {
+                    throw new RuntimeException("Failed to write MixinConfigs manifest", e);
+                }
+            });
         });
 
         // Library mode: disable the task. The library project ships hand-authored
