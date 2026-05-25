@@ -10,6 +10,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -37,7 +38,7 @@ class TomlManifestPatcherTest {
                 "${modId} expanded to context.modId() in the rendered output");
         assertEquals("0.1.0+26.1", modEntry.get("version"));
         assertEquals("testmod", modEntry.get("displayName"));
-        assertEquals("icon.png", modEntry.get("logoFile"));
+        assertEquals("assets/testmod/icon.png", modEntry.get("logoFile"));
         assertEquals("Built with Allay v0.1.0-SNAPSHOT.", modEntry.get("description"));
     }
 
@@ -328,16 +329,17 @@ class TomlManifestPatcherTest {
     }
 
     @Test
-    void forgePatcherEmitsAccessTransformersArrayToo() {
-        // The TomlManifestPatcher is parameterized; both NeoForge and Forge
-        // share the array shape per SPEC §5.17 since their mods.toml schemas
-        // converged on this point.
+    void forgePatcherEmitsAccessTransformersAsSingleTable() {
+        // Forge expects [accessTransformers] (single table), not
+        // [[accessTransformers]] (array of tables) — the latter makes
+        // Forge's ModFileParser throw "I wasn't expecting a multi-object
+        // list". NeoForge uses the array form; see the NeoForge test above.
         String out = forge.patch(null, ctx()
                 .accessTransformsPath("META-INF/accesstransformer.cfg").build()).manifestContent();
         TomlDocument parsed = parseToml(out);
-        List<TomlTable> ats = (List<TomlTable>) parsed.get("accessTransformers");
-        assertEquals(1, ats.size());
-        assertEquals("META-INF/accesstransformer.cfg", ats.get(0).get("file"));
+        Object ats = parsed.get("accessTransformers");
+        assertInstanceOf(TomlTable.class, ats);
+        assertEquals("META-INF/accesstransformer.cfg", ((TomlTable) ats).get("file"));
     }
 
     @Test

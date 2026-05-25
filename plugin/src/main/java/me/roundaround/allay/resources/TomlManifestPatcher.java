@@ -95,7 +95,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         applyRepository(modsEntry, context.repository());
         applyDescription(modsEntry, context);
         addMixinConfigs(config, context);
-        addAccessTransformers(config, context);
+        addAccessTransformers(config, context, loaderDependencyId);
         addDependencies(config, context);
 
         // Interface injections: write the manifest key + return a sidecar
@@ -332,30 +332,39 @@ public final class TomlManifestPatcher implements ManifestPatcher {
     }
 
     /**
-     * SPEC §5.17 step 3 (NeoForge / Forge): append an
-     * {@code [[accessTransformers]] file = "..."} entry at the manifest's
-     * root level (sibling of {@code [[mods]]}, not nested under it — both
-     * loaders' schemas parse the array from the root). Skipped when no AW
-     * path is set on the context (consumer didn't author a file) or when
-     * an entry with the same file path already exists (consumer's manual
-     * declaration wins, matching the rest of the patcher's tie-breaking).
+     * SPEC §5.17 step 3: declare the access-transformer file path in the
+     * manifest. NeoForge uses {@code [[accessTransformers]]} (array of
+     * tables); Forge uses {@code [accessTransformers]} (single table).
      */
-    private static void addAccessTransformers(TomlDocument config, PatchContext context) {
+    private static void addAccessTransformers(TomlDocument config, PatchContext context, String loaderId) {
         String path = context.accessTransformsPath();
         if (path == null || path.isBlank()) {
             return;
         }
-        List<TomlTable> existing = config.getOrElse("accessTransformers", new ArrayList<TomlTable>());
-        for (TomlTable entry : existing) {
-            Object filePath = entry.get("file");
-            if (filePath instanceof String s && path.equals(s)) {
-                return;
+        if ("forge".equals(loaderId)) {
+            Object existing = config.get("accessTransformers");
+            if (existing instanceof TomlTable t) {
+                Object filePath = t.get("file");
+                if (filePath instanceof String s && path.equals(s)) {
+                    return;
+                }
             }
+            TomlTable entry = TomlDocument.newTable();
+            entry.set("file", path);
+            config.set("accessTransformers", entry);
+        } else {
+            List<TomlTable> existing = config.getOrElse("accessTransformers", new ArrayList<TomlTable>());
+            for (TomlTable entry : existing) {
+                Object filePath = entry.get("file");
+                if (filePath instanceof String s && path.equals(s)) {
+                    return;
+                }
+            }
+            TomlTable entry = TomlDocument.newTable();
+            entry.set("file", path);
+            existing.add(entry);
+            config.set("accessTransformers", existing);
         }
-        TomlTable entry = TomlDocument.newTable();
-        entry.set("file", path);
-        existing.add(entry);
-        config.set("accessTransformers", existing);
     }
 
     private void addDependencies(TomlDocument config, PatchContext context) {
