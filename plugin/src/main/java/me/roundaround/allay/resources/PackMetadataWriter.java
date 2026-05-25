@@ -1,6 +1,7 @@
 package me.roundaround.allay.resources;
 
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
 import java.io.IOException;
@@ -104,8 +105,26 @@ public final class PackMetadataWriter {
         JsonObject pack = new JsonObject();
         pack.addProperty("description", resolved);
         pack.addProperty("pack_format", PACK_FORMAT_MC_26_1);
+        // MC 26.1's strict parser requires min_format + max_format on any
+        // pack declaring pack_format > 64 (the cutoff at which the
+        // [major, minor] compat-range fields became mandatory). Without
+        // them MC logs "Pack declares support for version newer than 64,
+        // but is missing mandatory fields min_format and max_format" and
+        // falls back to a default pack type. Pin both to the current
+        // major with minor=0; widening the range is a consumer concern,
+        // and a consumer that needs it can hand-author pack.mcmeta to
+        // suppress this writer entirely.
+        pack.add("min_format", formatRange(PACK_FORMAT_MC_26_1, 0));
+        pack.add("max_format", formatRange(PACK_FORMAT_MC_26_1, 0));
         JsonObject root = new JsonObject();
         root.add("pack", pack);
         return new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
+    }
+
+    private static JsonArray formatRange(int major, int minor) {
+        JsonArray range = new JsonArray(2);
+        range.add(major);
+        range.add(minor);
+        return range;
     }
 }

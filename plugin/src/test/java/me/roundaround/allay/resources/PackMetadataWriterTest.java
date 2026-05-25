@@ -106,12 +106,21 @@ class PackMetadataWriterTest {
 
         PackMetadataWriter.writeIfMissing(null, List.of(), "desc", "testmod", output);
 
-        // Confirm it parses and matches the {"pack": {description, pack_format}} shape
-        // that Pack.readPackMetadata accepts on every supported loader.
+        // Confirm it parses and matches the {"pack": {description, pack_format,
+        // min_format, max_format}} shape that Pack.readPackMetadata accepts on
+        // every supported loader. MC 26.1's strict parser requires min_format
+        // and max_format on any pack with pack_format > 64.
         JsonObject root = parse(output.resolve("pack.mcmeta"));
         assertEquals(1, root.size(), "Top-level should contain only the pack section");
         JsonObject pack = root.getAsJsonObject("pack");
-        assertEquals(2, pack.size(), "Pack section should contain only description + pack_format");
+        assertEquals(4, pack.size(),
+                "Pack section should contain description + pack_format + min_format + max_format");
+        assertTrue(pack.has("min_format"), "min_format required when pack_format > 64");
+        assertTrue(pack.has("max_format"), "max_format required when pack_format > 64");
+        assertEquals(2, pack.getAsJsonArray("min_format").size(),
+                "min_format is a [major, minor] pair");
+        assertEquals(2, pack.getAsJsonArray("max_format").size(),
+                "max_format is a [major, minor] pair");
     }
 
     private static JsonObject parse(Path file) throws IOException {
