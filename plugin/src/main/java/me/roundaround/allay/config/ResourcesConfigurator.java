@@ -150,10 +150,10 @@ public final class ResourcesConfigurator implements Configurator {
         // afterEvaluate fires on the same project, and there's exactly one
         // AllayExtension per project. Reusing the outer reference avoids a
         // shadow declaration; the inner block still runs in afterEvaluate so
-        // configureForLibrary() / library bundle wiring see the user's final
+        // libraryMode() / library bundle wiring see the user's final
         // DSL state.
         project.afterEvaluate(p -> {
-            if (extension.isConfiguredForLibrary()) {
+            if (extension.isLibraryMode()) {
                 populate.configure(t -> t.setEnabled(false));
                 return;
             }
@@ -181,7 +181,7 @@ public final class ResourcesConfigurator implements Configurator {
             AllayExtension extension,
             TaskProvider<PopulateModResourcesTask> populate,
             AllayProperties properties) {
-        if (extension.isConfiguredForLibrary()) {
+        if (extension.isLibraryMode()) {
             return;
         }
         Configuration bundle = project.getConfigurations().findByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME);

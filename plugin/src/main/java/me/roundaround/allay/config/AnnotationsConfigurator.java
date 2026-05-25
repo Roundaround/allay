@@ -102,7 +102,7 @@ public final class AnnotationsConfigurator implements Configurator {
             Project project,
             AllayExtension extension,
             TaskProvider<ProcessAnnotationsTask> processAnnotations) {
-        if (extension.isConfiguredForLibrary()) {
+        if (extension.isLibraryMode()) {
             return;
         }
         Configuration bundle = project.getConfigurations().findByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME);

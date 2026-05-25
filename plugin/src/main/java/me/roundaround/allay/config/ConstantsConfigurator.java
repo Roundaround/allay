@@ -48,7 +48,7 @@ import java.util.Map;
  * </ul>
  *
  * <p>Generation is gated on {@link ConstantsExtension#isEnabled()}.
- * Library mode ({@code configureForLibrary()}) disables generation
+ * Library mode ({@code libraryMode()}) disables generation
  * entirely.
  */
 public final class ConstantsConfigurator implements Configurator {
@@ -159,7 +159,7 @@ public final class ConstantsConfigurator implements Configurator {
         // wiring is a no-op on the umbrella itself, but per-loader subprojects still
         // pull the umbrella's generated dir into their own source sets below.
         project.afterEvaluate(p -> {
-            if (extension.isConfiguredForLibrary()) {
+            if (extension.isLibraryMode()) {
                 generateConstants.configure(t -> t.setEnabled(false));
                 return;
             }

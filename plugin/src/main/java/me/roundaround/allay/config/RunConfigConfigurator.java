@@ -504,7 +504,7 @@ public final class RunConfigConfigurator implements Configurator {
     }
 
     /**
-     * Library-mode projects ({@code configureForLibrary()}) carry their
+     * Library-mode projects ({@code libraryMode()}) carry their
      * loader / userdev / game / mixin deps on {@code compileOnly} +
      * {@code testCompileOnly} + {@code testRuntimeOnly} instead of
      * {@code implementation} (see {@code CompilationConfigurator
@@ -526,7 +526,7 @@ public final class RunConfigConfigurator implements Configurator {
      */
     private static void augmentClasspathForLibraryMode(Project project, JavaExec task) {
         AllayExtension extension = project.getExtensions().getByType(AllayExtension.class);
-        if (extension.isConfiguredForLibrary()) {
+        if (extension.isLibraryMode()) {
             task.classpath(project.getConfigurations().getByName("compileClasspath"));
         }
     }

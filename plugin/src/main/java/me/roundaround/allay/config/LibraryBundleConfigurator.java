@@ -110,9 +110,9 @@ public final class LibraryBundleConfigurator implements Configurator {
         registerShadowJarConfigurationAction(project, extension);
 
         // Disable generateBundleInfo + shadowJar when this project IS the
-        // library (configureForLibrary) — the library doesn't bundle itself.
+        // library (libraryMode) — the library doesn't bundle itself.
         project.afterEvaluate(p -> {
-            if (extension.isConfiguredForLibrary()) {
+            if (extension.isLibraryMode()) {
                 generateBundleInfo.configure(t -> t.setEnabled(false));
                 return;
             }
@@ -154,7 +154,7 @@ public final class LibraryBundleConfigurator implements Configurator {
      */
     private void registerShadowJarConfigurationAction(Project project, AllayExtension extension) {
         project.getTasks().named("shadowJar", ShadowJar.class, task -> {
-            if (extension.isConfiguredForLibrary() || !hasLibraryDeps(project)) {
+            if (extension.isLibraryMode() || !hasLibraryDeps(project)) {
                 task.setEnabled(false);
                 // AL-049: clear the configurations Shadow shades from. Disabled
                 // tasks STILL get their inputs walked when Gradle builds the
@@ -178,7 +178,7 @@ public final class LibraryBundleConfigurator implements Configurator {
         // Disable the standard jar when bundling is active — its output
         // would be redundant with shadowJar.
         project.getTasks().named("jar", Jar.class, task -> {
-            if (!extension.isConfiguredForLibrary() && hasLibraryDeps(project)) {
+            if (!extension.isLibraryMode() && hasLibraryDeps(project)) {
                 task.setEnabled(false);
             }
         });

@@ -297,7 +297,7 @@ public final class CompilationConfigurator implements Configurator {
      */
     private static void addLibraryAwareMainScopeDep(
             DependencyHandler dependencies, AllayExtension extension, String coord) {
-        if (extension.isConfiguredForLibrary()) {
+        if (extension.isLibraryMode()) {
             dependencies.add(JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME, coord);
             dependencies.add(JavaPlugin.TEST_COMPILE_ONLY_CONFIGURATION_NAME, coord);
             dependencies.add(JavaPlugin.TEST_RUNTIME_ONLY_CONFIGURATION_NAME, coord);
@@ -556,7 +556,7 @@ public final class CompilationConfigurator implements Configurator {
         // toggle is only relevant when this project is NOT a library itself.
         if (properties.modMenuVersion.isPresent() && activeLoader.fabricCompatibleAddons()) {
             String modMenuCoord = Constants.modMenuCoordinates(properties.resolvedModMenuVersion().get());
-            if (extension.isConfiguredForLibrary()) {
+            if (extension.isLibraryMode()) {
                 addLibraryAwareMainScopeDep(dependencies, extension, modMenuCoord);
             } else {
                 String configuration = properties.modMenuCompileOnly.get()

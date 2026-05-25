@@ -36,7 +36,7 @@ public final class Constants {
 
     /**
      * Canonical SpongePowered Mixin coordinate for TR-017 loader-neutral
-     * library subprojects (the new {@code configureForLoaderNeutralLibrary()}
+     * library subprojects (the new {@code loaderNeutralLibraryMode()}
      * mode). Per-loader subprojects don't consult this: they pick up
      * sponge-mixin through their loader's installer-libs / userdev
      * resolution path (Fabric reads {@code fabric-installer.json} from the

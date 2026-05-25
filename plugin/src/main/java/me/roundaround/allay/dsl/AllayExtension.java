@@ -9,7 +9,7 @@ import javax.inject.Inject;
 
 /**
  * Top-level {@code allay { … }} DSL block (SPEC §4). Aggregates every
- * sub-extension, exposes the {@link #configureForLibrary()} flag, and
+ * sub-extension, exposes the {@link #libraryMode()} flag, and
  * carries three identity-level mod-metadata properties
  * ({@link #getDescription() description}, {@link #getAuthors() authors},
  * {@link #getRepository() repository}) that the per-loader
@@ -52,8 +52,8 @@ public abstract class AllayExtension {
     private final Property<String> archivesSuffix;
     private final Property<String> commonSourcesDir;
 
-    private boolean configuredForLibrary = false;
-    private boolean configuredForLoaderNeutralLibrary = false;
+    private boolean libraryMode = false;
+    private boolean loaderNeutralLibraryMode = false;
 
     @Inject
     public AllayExtension(ObjectFactory objects) {
@@ -78,12 +78,12 @@ public abstract class AllayExtension {
      * library <em>bundling</em>: a project that <em>is</em> the library
      * doesn't bundle itself.
      */
-    public void configureForLibrary() {
-        this.configuredForLibrary = true;
+    public void libraryMode() {
+        this.libraryMode = true;
     }
 
-    public boolean isConfiguredForLibrary() {
-        return configuredForLibrary;
+    public boolean isLibraryMode() {
+        return libraryMode;
     }
 
     /**
@@ -98,18 +98,18 @@ public abstract class AllayExtension {
      * subproject's {@code gradle.properties}: that's what tells
      * {@code apply()} to skip every per-loader configurator. The DSL
      * method exists for documentation symmetry with
-     * {@link #configureForLibrary()} so build scripts can declare the
+     * {@link #libraryMode()} so build scripts can declare the
      * mode in one obvious place, but if {@code loader_neutral} is unset
      * (or {@code false}) this method is a no-op — apply() has already
      * committed to the per-loader code path by the time the build
      * script's {@code allay {…}} block runs.
      */
-    public void configureForLoaderNeutralLibrary() {
-        this.configuredForLoaderNeutralLibrary = true;
+    public void loaderNeutralLibraryMode() {
+        this.loaderNeutralLibraryMode = true;
     }
 
-    public boolean isConfiguredForLoaderNeutralLibrary() {
-        return configuredForLoaderNeutralLibrary;
+    public boolean isLoaderNeutralLibraryMode() {
+        return loaderNeutralLibraryMode;
     }
 
     public ConstantsExtension getConstants() {
@@ -249,7 +249,7 @@ public abstract class AllayExtension {
      * bundling has no DSL or property surface. Consumers declare deps
      * on the {@code libBundle} configuration directly.
      *
-     * <p>{@link #configureForLibrary()} also does not inherit: it's a
+     * <p>{@link #libraryMode()} also does not inherit: it's a
      * per-project "this project IS the library" flag, not a shared knob.
      */
     public void inheritFrom(AllayExtension parent) {

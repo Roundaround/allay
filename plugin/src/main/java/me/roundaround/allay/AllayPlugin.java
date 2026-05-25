@@ -134,7 +134,7 @@ public class AllayPlugin implements Plugin<Project> {
             // (PublishingConfigurator), jar manifest / test fixups
             // (StandardTasksConfigurator).
             //
-            // configureForLibrary() / configureForLoaderNeutralLibrary() are
+            // libraryMode() / loaderNeutralLibraryMode() are
             // both still legal here — they set DSL flags consumed by other
             // configurators, none of which run in this mode anyway, so the
             // DSL methods are effectively documentation in loader-neutral

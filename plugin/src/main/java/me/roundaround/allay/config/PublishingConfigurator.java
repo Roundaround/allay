@@ -139,7 +139,7 @@ public final class PublishingConfigurator implements Configurator {
     private void wireArtifacts(Project project, PublishingExtension publishing) {
         AllayExtension extension = project.getExtensions().getByType(AllayExtension.class);
 
-        boolean useShadow = !extension.isConfiguredForLibrary()
+        boolean useShadow = !extension.isLibraryMode()
                 && LibraryBundleConfigurator.hasLibraryDeps(project);
 
         publishing.getPublications().named(PUBLICATION_NAME, MavenPublication.class, publication -> {

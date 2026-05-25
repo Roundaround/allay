@@ -174,7 +174,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         CurseForgeExtension curseforge = extension.getCurseforge();
         ReleaseExtension release = extension.getRelease();
 
-        boolean useShadow = !extension.isConfiguredForLibrary()
+        boolean useShadow = !extension.isLibraryMode()
                 && LibraryBundleConfigurator.hasLibraryDeps(project);
         Provider<RegularFile> primaryJar = useShadow
                 ? project.getTasks().named("shadowJar", ShadowJar.class)
