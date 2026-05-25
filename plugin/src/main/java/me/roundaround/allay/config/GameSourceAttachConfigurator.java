@@ -72,29 +72,24 @@ public final class GameSourceAttachConfigurator implements Configurator {
         // Gradle construct the dependency graph).
         writePom(pomFile, version);
 
-        // Register the local repo with exclusiveContent so it only serves
-        // this synthetic coordinate and doesn't shadow anything else.
-        project.getRepositories().exclusiveContent(spec -> {
-            spec.forRepository(() -> project.getRepositories().maven(repo -> {
-                repo.setName("AllayGameArtifacts");
-                repo.setUrl(repoRoot);
-                repo.metadataSources(sources -> {
-                    sources.mavenPom();
-                    sources.artifact();
-                });
-            }));
-            spec.filter(filter -> filter.includeModule(REPO_GROUP, REPO_ARTIFACT));
+        // Register the local repo with a content filter so it only
+        // serves our synthetic coordinate.
+        project.getRepositories().maven(repo -> {
+            repo.setName("AllayGameArtifacts");
+            repo.setUrl(repoRoot);
+            repo.metadataSources(sources -> {
+                sources.mavenPom();
+                sources.artifact();
+            });
+            repo.content(content -> content.includeModule(REPO_GROUP, REPO_ARTIFACT));
         });
 
         // Declare on `implementation` (not `compileOnly`) so IntelliJ
-        // maps it to COMPILE scope — `compileOnly` maps to PROVIDED
-        // which some IntelliJ+Gradle combinations don't resolve into
-        // the editor classpath. The runtime duplicate is harmless: the
-        // loader's own install pipeline loads MC classes at runtime via
-        // its class-layer mechanism, so this JAR on runtimeClasspath is
-        // ignored.
-        project.afterEvaluate(p ->
-                p.getDependencies().add("implementation", REPO_GROUP + ":" + REPO_ARTIFACT + ":" + version));
+        // maps it to COMPILE scope. Declared at apply time (not
+        // afterEvaluate) so IntelliJ's Gradle sync sees it during
+        // initial project evaluation.
+        project.getDependencies().add("implementation",
+                REPO_GROUP + ":" + REPO_ARTIFACT + ":" + version);
 
         // The bytecode JAR must exist before compileClasspath resolves.
         // Wire an explicit dependsOn so Gradle runs the patching task
