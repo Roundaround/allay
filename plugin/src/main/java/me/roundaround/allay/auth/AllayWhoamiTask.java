@@ -1,5 +1,7 @@
 package me.roundaround.allay.auth;
 
+import me.roundaround.allay.AllayTaskGroups;
+
 import org.gradle.api.DefaultTask;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
@@ -24,7 +26,7 @@ public abstract class AllayWhoamiTask extends DefaultTask {
     public abstract Property<String> getAuthDir();
 
     public AllayWhoamiTask() {
-        setGroup("Allay");
+        setGroup(AllayTaskGroups.AUTH);
         setDescription("Print the cached Minecraft identity and token freshness.");
         notCompatibleWithConfigurationCache(
                 "AllayWhoamiTask reads a live global file; cached output would be stale.");

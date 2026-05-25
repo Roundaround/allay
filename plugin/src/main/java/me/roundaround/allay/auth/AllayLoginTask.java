@@ -1,5 +1,7 @@
 package me.roundaround.allay.auth;
 
+import me.roundaround.allay.AllayTaskGroups;
+
 import org.gradle.api.DefaultTask;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
@@ -55,7 +57,7 @@ public abstract class AllayLoginTask extends DefaultTask {
     public abstract Property<String> getClientId();
 
     public AllayLoginTask() {
-        setGroup("Allay");
+        setGroup(AllayTaskGroups.AUTH);
         setDescription("Sign in to a Microsoft / Minecraft account once; the cached login serves every Allay project on this machine.");
         notCompatibleWithConfigurationCache(
                 "AllayLoginTask is interactive and writes a global credentials file outside the project tree.");

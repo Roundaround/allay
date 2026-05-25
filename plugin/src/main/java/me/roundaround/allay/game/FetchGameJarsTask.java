@@ -26,7 +26,6 @@ import java.nio.file.Path;
 public abstract class FetchGameJarsTask extends DefaultTask {
 
     public FetchGameJarsTask() {
-        setGroup("Allay");
         setDescription("Downloads the client and server JARs from Mojang's CDN (SHA-1 verified).");
     }
 

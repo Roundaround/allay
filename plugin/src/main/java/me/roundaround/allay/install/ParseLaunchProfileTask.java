@@ -40,7 +40,6 @@ import java.util.Map;
 public abstract class ParseLaunchProfileTask extends DefaultTask {
 
     public ParseLaunchProfileTask() {
-        setGroup("Allay");
         setDescription(
                 "Parse the production install's launch profile JSON (loader + inheritsFrom "
                         + "chain), apply OS rules, emit a merged manifest + classpath list.");

@@ -2,6 +2,7 @@ package me.roundaround.allay.config;
 
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar;
 import me.roundaround.allay.AllayProperties;
+import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.publishing.OpenLocalMavenRepoTask;
 import org.gradle.api.Project;
@@ -113,7 +114,7 @@ public final class PublishingConfigurator implements Configurator {
                 + "PublicationToMavenLocal";
 
         project.getTasks().register("publishLocal", task -> {
-            task.setGroup("Allay");
+            task.setGroup(AllayTaskGroups.PUBLISHING);
             task.setDescription("Convenience alias for " + localTaskName + ".");
             task.dependsOn(localTaskName);
         });
@@ -122,7 +123,7 @@ public final class PublishingConfigurator implements Configurator {
             String remoteTaskName = "publish" + capitalize(PUBLICATION_NAME)
                     + "PublicationTo" + properties.selfHostedMavenName.get() + "Repository";
             project.getTasks().register("publishRelease", task -> {
-                task.setGroup("Allay");
+                task.setGroup(AllayTaskGroups.PUBLISHING);
                 task.setDescription("Convenience alias for " + remoteTaskName + ".");
                 task.dependsOn(remoteTaskName);
             });

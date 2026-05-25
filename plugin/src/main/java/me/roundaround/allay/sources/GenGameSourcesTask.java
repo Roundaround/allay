@@ -69,7 +69,6 @@ public abstract class GenGameSourcesTask extends DefaultTask {
     private static final String VINEFLOWER_MAIN = "org.jetbrains.java.decompiler.main.decompiler.ConsoleDecompiler";
 
     public GenGameSourcesTask() {
-        setGroup("Allay");
         setDescription(
                 "Decompile the Mojang client JAR via Vineflower into Allay's shared game sources cache "
                         + "({gameCache}/sources/{version}/client.jar). AL-011.");

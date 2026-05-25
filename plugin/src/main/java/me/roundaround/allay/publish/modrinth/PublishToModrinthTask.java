@@ -1,5 +1,7 @@
 package me.roundaround.allay.publish.modrinth;
 
+import me.roundaround.allay.AllayTaskGroups;
+
 import me.roundaround.allay.publish.PublishedVersionsCache;
 import me.roundaround.allay.publish.ReleaseMetadata;
 import org.gradle.api.DefaultTask;
@@ -47,7 +49,7 @@ import java.util.Map;
 public abstract class PublishToModrinthTask extends DefaultTask {
 
     public PublishToModrinthTask() {
-        setGroup("Allay");
+        setGroup(AllayTaskGroups.PUBLISHING);
         setDescription("Uploads the current build's JAR(s) to Modrinth as a new version (SPEC §5.14, workflow 1).");
     }
 

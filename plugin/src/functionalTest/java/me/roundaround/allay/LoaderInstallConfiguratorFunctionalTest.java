@@ -31,7 +31,7 @@ class LoaderInstallConfiguratorFunctionalTest {
     @Test
     void tasksRegisteredOnNeoForge() throws IOException {
         writeBuild("", neoForgeProps());
-        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        String out = run("tasks", "--all").getOutput();
         assertTrue(out.contains("installProductionLoaderClient"),
                 "installProductionLoaderClient registered on NeoForge: " + out);
         assertTrue(out.contains("parseLaunchProfile"),
@@ -41,7 +41,7 @@ class LoaderInstallConfiguratorFunctionalTest {
     @Test
     void tasksRegisteredOnForge() throws IOException {
         writeBuild("", forgeProps());
-        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        String out = run("tasks", "--all").getOutput();
         assertTrue(out.contains("installProductionLoaderClient"),
                 "installProductionLoaderClient registered on Forge: " + out);
         assertTrue(out.contains("parseLaunchProfile"),
@@ -57,7 +57,7 @@ class LoaderInstallConfiguratorFunctionalTest {
         // surfaces them on compileClasspath + runtimeClasspath. The pair
         // therefore registers on Fabric subprojects too.
         writeBuild("", fabricProps());
-        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        String out = run("tasks", "--all").getOutput();
         assertTrue(out.contains("installProductionLoaderClient"),
                 "installProductionLoaderClient registered on Fabric: " + out);
         assertTrue(out.contains("parseLaunchProfile"),

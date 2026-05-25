@@ -87,7 +87,6 @@ import java.util.stream.Stream;
 public abstract class ApplyLoaderPatchesTask extends DefaultTask {
 
     public ApplyLoaderPatchesTask() {
-        setGroup("Allay");
         setDescription(
                 "Apply a unified-diff patch set to a decompiled MC source tree "
                         + "(JAR or directory input); write the patched .java tree. SPEC §5.20.1.");

@@ -2,6 +2,7 @@ package me.roundaround.allay.config;
 
 import com.google.gson.Gson;
 import me.roundaround.allay.AllayProperties;
+import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.game.ExtractNativesTask;
 import me.roundaround.allay.game.FetchAssetIndexTask;
 import me.roundaround.allay.game.FetchAssetsTask;
@@ -308,7 +309,7 @@ public final class GameArtifactConfigurator implements Configurator {
         });
 
         ensureRegistered(root, "cleanGameArtifacts", Delete.class, task -> {
-            task.setGroup("Allay");
+            task.setGroup(AllayTaskGroups.CLEANUP);
             task.setDescription("Deletes Allay's per-Gradle-user-home game artifact cache.");
             task.delete(cacheRoot.toFile());
         });

@@ -93,9 +93,9 @@ class MultiLoaderDisabledFunctionalTest {
         // dumps the root project; we want each child's view independently so
         // the disabled assertions are explicit per-loader.
         BuildResult result = run(
-                ":fabric:tasks", "--group", "Allay", "--all",
-                ":neoforge:tasks", "--group", "Allay", "--all",
-                ":forge:tasks", "--group", "Allay", "--all");
+                ":fabric:tasks", "--all",
+                ":neoforge:tasks", "--all",
+                ":forge:tasks", "--all");
 
         String out = result.getOutput();
         assertTrue(out.contains("BUILD SUCCESSFUL"),
@@ -243,7 +243,7 @@ class MultiLoaderDisabledFunctionalTest {
         writeLoader(new File(projectDir, "neoforge"),
                 "loader=neoforge\nallay_disabled=true\n", null);
 
-        BuildResult result = run(":neoforge:tasks", "--group", "Allay", "--all");
+        BuildResult result = run(":neoforge:tasks", "--all");
         String out = result.getOutput();
         assertTrue(out.contains("BUILD SUCCESSFUL"), out);
 

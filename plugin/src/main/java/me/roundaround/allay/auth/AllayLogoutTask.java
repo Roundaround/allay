@@ -1,5 +1,7 @@
 package me.roundaround.allay.auth;
 
+import me.roundaround.allay.AllayTaskGroups;
+
 import org.gradle.api.DefaultTask;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
@@ -22,7 +24,7 @@ public abstract class AllayLogoutTask extends DefaultTask {
     public abstract Property<String> getAuthDir();
 
     public AllayLogoutTask() {
-        setGroup("Allay");
+        setGroup(AllayTaskGroups.AUTH);
         setDescription("Forget the cached Minecraft credentials so :runClientAuthenticated requires :allayLogin again.");
         notCompatibleWithConfigurationCache(
                 "AllayLogoutTask mutates a global file outside the project tree.");

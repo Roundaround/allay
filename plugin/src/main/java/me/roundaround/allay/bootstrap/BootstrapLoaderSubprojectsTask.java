@@ -1,5 +1,7 @@
 package me.roundaround.allay.bootstrap;
 
+import me.roundaround.allay.AllayTaskGroups;
+
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.tasks.Internal;
@@ -40,7 +42,7 @@ public abstract class BootstrapLoaderSubprojectsTask extends DefaultTask {
     private static final List<String> LOADERS = List.of("fabric", "neoforge", "forge");
 
     public BootstrapLoaderSubprojectsTask() {
-        setGroup("Allay");
+        setGroup(AllayTaskGroups.SETUP);
         setDescription("Scaffold subproject dirs (fabric/, neoforge/, forge/) for a multi-loader mod build.");
     }
 

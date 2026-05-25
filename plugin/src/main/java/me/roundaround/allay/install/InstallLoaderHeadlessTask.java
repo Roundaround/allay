@@ -92,7 +92,6 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
     public static final String INSTALL_MARKER = ".allay-install-complete";
 
     public InstallLoaderHeadlessTask() {
-        setGroup("Allay");
         setDescription(
                 "Invoke a loader's official installer headlessly to populate a "
                         + "Mojang-launcher-shaped install tree under "

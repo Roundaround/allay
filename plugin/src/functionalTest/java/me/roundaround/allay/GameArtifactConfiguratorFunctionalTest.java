@@ -28,7 +28,7 @@ class GameArtifactConfiguratorFunctionalTest {
     @Test
     void allPhase5TasksAreRegisteredUnderAllayGroup() throws IOException {
         writeBuild();
-        BuildResult result = run("tasks", "--group", "Allay", "--all");
+        BuildResult result = run("tasks", "--all");
         String out = result.getOutput();
 
         for (String taskName : new String[]{

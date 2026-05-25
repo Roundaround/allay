@@ -1,5 +1,6 @@
 package me.roundaround.allay.config;
 
+import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.Constants;
 import org.gradle.api.Project;
 import org.gradle.api.tasks.Delete;
@@ -41,7 +42,7 @@ public final class CleanupConfigurator implements Configurator {
         // caches Allay introduces.
         File projectCache = new File(project.getProjectDir(), ".gradle/allay");
         project.getTasks().register("cleanAllayCache", Delete.class, task -> {
-            task.setGroup("Allay");
+            task.setGroup(AllayTaskGroups.CLEANUP);
             task.setDescription("Deletes Allay's per-project cache directory ({projectDir}/.gradle/allay/).");
             task.delete(projectCache);
         });
@@ -53,7 +54,7 @@ public final class CleanupConfigurator implements Configurator {
         Path modulesCache = project.getGradle().getGradleUserHomeDir().toPath()
                 .resolve("caches/modules-2/files-2.1");
         project.getTasks().register("deleteCachedPlugin", Delete.class, task -> {
-            task.setGroup("Allay");
+            task.setGroup(AllayTaskGroups.CLEANUP);
             task.setDescription("Deletes Allay's own artifacts (and the active library's group dir, "
                     + "if any) from Gradle's global module cache.");
             task.delete(project.provider(() -> deletionTargets(project, modulesCache)));

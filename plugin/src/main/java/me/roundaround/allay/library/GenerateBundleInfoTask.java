@@ -47,7 +47,6 @@ import java.util.Collection;
 public abstract class GenerateBundleInfoTask extends DefaultTask {
 
     public GenerateBundleInfoTask() {
-        setGroup("Allay");
         setDescription("Generates one BundleInfo per bundled library, injecting consumer mod identity.");
     }
 

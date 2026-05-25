@@ -33,7 +33,6 @@ public abstract class FetchVersionManifestTask extends DefaultTask {
             "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 
     public FetchVersionManifestTask() {
-        setGroup("Allay");
         setDescription("Downloads Mojang's version_manifest_v2.json (ETag-cached).");
         getManifestUrl().convention(MANIFEST_URL);
     }

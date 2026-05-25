@@ -77,7 +77,6 @@ import java.util.stream.Stream;
 public abstract class GenPatchedGameSourcesTask extends DefaultTask {
 
     public GenPatchedGameSourcesTask() {
-        setGroup("Allay");
         setDescription(
                 "Patch AL-011's raw MC sources with this project's @InjectedInterface "
                         + "declarations and Class Tweaker directives; write the result to the "

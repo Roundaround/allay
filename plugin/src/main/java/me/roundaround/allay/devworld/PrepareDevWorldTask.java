@@ -1,5 +1,7 @@
 package me.roundaround.allay.devworld;
 
+import me.roundaround.allay.AllayTaskGroups;
+
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.provider.Property;
@@ -31,7 +33,7 @@ import java.util.List;
 public abstract class PrepareDevWorldTask extends DefaultTask {
 
     public PrepareDevWorldTask() {
-        setGroup("Allay");
+        setGroup(AllayTaskGroups.SETUP);
         setDescription("Initialize the dev working directory (options.txt + eula.txt).");
     }
 

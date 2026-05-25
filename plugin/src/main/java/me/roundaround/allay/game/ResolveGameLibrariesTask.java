@@ -38,7 +38,6 @@ import java.util.List;
 public abstract class ResolveGameLibrariesTask extends DefaultTask {
 
     public ResolveGameLibrariesTask() {
-        setGroup("Allay");
         setDescription("Downloads platform-allowed Mojang library JARs (SHA-1 verified).");
     }
 

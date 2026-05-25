@@ -49,7 +49,6 @@ import java.util.jar.JarFile;
 public abstract class ExtractLoaderAccessTransformersTask extends DefaultTask {
 
     public ExtractLoaderAccessTransformersTask() {
-        setGroup("Allay");
         setDescription(
                 "Extract the ats/*.cfg access-transformer files from a resolved NeoForge or Forge "
                         + "userdev JAR into <gradleUserHome>/caches/allay/loader/{loader}/{loaderVer}/ats/. "

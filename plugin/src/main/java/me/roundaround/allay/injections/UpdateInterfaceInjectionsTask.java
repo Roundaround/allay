@@ -1,5 +1,7 @@
 package me.roundaround.allay.injections;
 
+import me.roundaround.allay.AllayTaskGroups;
+
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
@@ -47,7 +49,7 @@ import java.util.stream.Stream;
 public abstract class UpdateInterfaceInjectionsTask extends DefaultTask {
 
     public UpdateInterfaceInjectionsTask() {
-        setGroup("Allay");
+        setGroup(AllayTaskGroups.SETUP);
         setDescription(
                 "Scan source files for @InjectedInterface and @Mixin annotations and "
                         + "update the source mod manifest with the resolved "

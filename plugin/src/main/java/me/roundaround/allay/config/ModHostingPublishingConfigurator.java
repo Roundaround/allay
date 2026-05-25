@@ -2,6 +2,7 @@ package me.roundaround.allay.config;
 
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar;
 import me.roundaround.allay.AllayProperties;
+import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.CurseForgeExtension;
 import me.roundaround.allay.dsl.ModrinthExtension;
@@ -123,7 +124,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         // and workflow 3. Workflow 2 deliberately excluded (targets prior versions).
         TaskProvider<Task> publishMod =
                 project.getTasks().register("publishMod", task -> {
-                    task.setGroup("Allay");
+                    task.setGroup(AllayTaskGroups.PUBLISHING);
                     task.setDescription("Runs workflows 1+3 for every configured platform "
                             + "(initial upload + description refresh). Depends on assemble.");
                     task.dependsOn("assemble");

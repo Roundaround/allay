@@ -172,8 +172,17 @@ rest of this spec:
 - **Group:** `me.roundaround`
 - **Artifact ID:** `allay`
 - **DSL extension name:** `allay`
-- **Task group:** `Allay` (every custom user-facing task lives here; there are no
-  upstream-toolchain task groups since there is no upstream toolchain).
+- **Task groups:** user-facing tasks land under one of five sub-groups, all
+  prefixed `allay ` so they cluster in IDE Gradle views: `allay run` (game
+  launchers), `allay auth` (Microsoft account), `allay publishing` (Maven +
+  mod hosting), `allay setup` (scaffolding / one-shot regeneration), and
+  `allay cleanup` (cache wipes). Background tasks that run only via the
+  dependency chain (`fetchGameJars`, `genGameSources`, `populateModResources`,
+  etc.) intentionally have no group set, so they fall into the IDE's "other
+  tasks" bucket and stay out of the way. Canonical names live in
+  `AllayTaskGroups`; new tasks pick the matching constant rather than a fresh
+  literal. There are no upstream-toolchain task groups since there is no
+  upstream toolchain.
 
 ### 2.1. Application
 
@@ -2456,40 +2465,42 @@ no-op.
 > (§5.18) — but its job is sources-for-IDE only; it never participates in
 > compilation, mapping, or publishing.
 
+A `—` in the Group column means the task has no group set, so it falls into the IDE's "other tasks" bucket and is omitted from the default `gradle tasks` listing — see §2 for the rationale.
+
 | Name | Group | Type | Description |
 |---|---|---|---|
-| `generateConstants` | Allay | DefaultTask | Writes the generated `Constants.java` into `{buildDir}/generated/sources/java/`. Wired into `compileJava` via `srcDir(taskProvider)`. Skipped when constants generation is disabled. |
-| `generateBundleInfo` | Allay | DefaultTask | Writes one `{libPackagePrefix}.gen.BundleInfo` per bundled library (derived from `libBundle`'s resolved artifacts at execution time) into `{buildDir}/generated/sources/java/bundle-info/`. Always registered; emits nothing when `libBundle` is empty. |
-| `fetchVersionManifest` | Allay | DefaultTask | Downloads Mojang's `version_manifest_v2.json` to `{cache}/game/`. ETag-cached. |
-| `fetchVersionMetadata` | Allay | DefaultTask | Downloads the per-version metadata JSON for `minecraft_version`. SHA-1 verified. |
-| `fetchGameJars` | Allay | DefaultTask | Downloads client and server JARs from Mojang's CDN. SHA-1 verified. Populates the `minecraft` configuration. |
-| `resolveGameLibraries` | Allay | DefaultTask | Adds Mojang-declared library dependencies to the `runtimeOnly` configuration, filtered for the running platform. |
-| `fetchAssetIndex` | Allay | DefaultTask | Downloads the asset index JSON. |
-| `fetchAssets` | Allay | DefaultTask | Downloads asset objects in parallel via the worker API; verifies hashes; lays them out in Mojang-conventional structure. |
-| `extractNatives` | Allay | DefaultTask | Extracts platform-specific native libraries into `{cache}/game/natives/{version}/{platform}/`. |
-| `generateRunConfigs` | Allay | DefaultTask | Writes IDE run configurations (IntelliJ XML, Eclipse `.launch`, VS Code `launch.json` entries) and ensures the `runClient`/`runServer` `JavaExec` tasks are configured. |
-| `runClient` | Allay | JavaExec | Launches the loader's client entry point with the configured classpath, JVM args, and program args. |
-| `runServer` | Allay | JavaExec | Launches the loader's server entry point. |
-| `runClientNoMod` | Allay | JavaExec | Same as `runClient` but with the consumer's source-set output (containing the FMJ / `@Mod` class) omitted from the classpath. Useful for A/B "is this the mod's fault?" repros and for verifying config-screen / KeyMapping registration behavior survives without the consumer mod. Skips the `assemble` dependency since no consumer JAR is needed. |
-| `runServerNoMod` | Allay | JavaExec | Server-side sibling of `runClientNoMod`. |
-| `processAnnotations` | Allay | DefaultTask | Scans compiled classes (project + targeted game classes + bundled library JARs) for plugin and loader annotations, writes structured findings to `build/allay/annotations/out.txt`. Depends on `compileJava`. Skipped if all annotation features disabled. |
-| `updateInterfaceInjections` | Allay | DefaultTask | Scans source files for `@InjectedInterface`/`@Mixin` and writes `loom:injected_interfaces` into the source `fabric.mod.json`. Invalidates the patched-game-JAR cache afterwards. Skipped if injected-interface feature disabled. |
-| `genGameSources` | Allay | DefaultTask | Decompiles the Mojang client JAR via Vineflower to `{gameCache}/sources/{version}/client.jar` (AL-011). Hoisted onto the root project; output is shared across every Allay-using project on the machine. Depends on `fetchGameJars` + `resolveGameLibraries`. |
-| `genPatchedGameSources` | Allay | DefaultTask | Takes the raw sources from `genGameSources` and rewrites the entries that match this project's `@InjectedInterface` declarations and `.classtweaker` directives, producing `{projectDir}/.gradle/allay/game/versions/{version}/client-sources.jar` (AL-012). Filename mirrors Loom's `<jarbase>-sources.jar` convention; co-locates with `patchGameJarForInjection`'s `client.jar` as a single-directory sibling pair. Per-project — the patch plan derives from this project's own source tree. |
-| `patchGameJarForInjection` | Allay | DefaultTask | Applies the consumer's `@InjectedInterface` declarations + `.classtweaker` directives to the raw Mojang client JAR's bytecode via ASM (signature-level edits: interface injection, visibility widening, final stripping). Output is `{projectDir}/.gradle/allay/game/versions/{version}/client.jar` (AL-015). Wired onto `compileOnly` so consumer code compiles against the modified contracts; `runtimeOnly` keeps the raw JAR and the loader applies its own class-load-time transforms there. |
-| `populateModResources` | Allay | DefaultTask | Reads `processAnnotations` output, merges lang files, regenerates the mod manifest and per-package mixin configs, writes everything under `build/allay/resources/`. Disabled in library mode. Depends on `processAnnotations` when annotations are enabled. |
-| `prepareDevWorld` | Allay | DefaultTask | Initializes `options.txt` and `eula.txt` in the dev working directory. |
-| `cleanGameArtifacts` | Allay | Delete | Deletes Allay's per-Gradle-user-home game cache (manifests, version metadata, game JARs, libraries, asset objects, natives). |
-| `cleanAllayCache` | Allay | Delete | Deletes Allay's per-project cache directory. |
-| `deleteCachedPlugin` | Allay | Delete | Deletes Allay's own artifacts from Gradle's global module cache (`{gradle-home}/caches/modules-2/files-2.1/me.roundaround/allay` and the library group). |
-| `publishRelease` | Allay | DefaultTask | Convenience alias for `publishMavenPublicationTo{selfHostedMavenName}Repository`. Registered only when `selfHostedMavenUrl` is set. |
-| `publishLocal` | Allay | DefaultTask | Convenience alias for `publishMavenPublicationToMavenLocal`. |
-| `openMavenLocalRepo` | Allay | OpenLocalMavenRepoTask | Opens the consumer's Maven Local directory in the OS's file explorer. |
-| `publishToModrinth` | Allay | DefaultTask | Uploads the current build's primary JAR (and the optional sources jar) to Modrinth as a new version (§5.14, workflow 1). Depends on `assemble`. Skipped when `modrinth.projectId` is unset; fails with a clear message when set but `modrinth_token` is missing. |
-| `publishToCurseForge` | Allay | DefaultTask | Same as `publishToModrinth` but for CurseForge. Skipped/fails per the same rules. |
-| `publishMod` | Allay | DefaultTask | Convenience: runs `publishToModrinth`, `publishToCurseForge`, and `updateDescription` for every configured platform. Depends on `assemble`. |
-| `updateCompatibility` | Allay | DefaultTask | Updates an already-published version's game-version compatibility list on each in-scope platform (§5.14, workflow 2). Accepts `--add-version`, `--remove-version`, `--replace`, `--version`, and `--platform` command-line options. Does not depend on `assemble`. |
-| `updateDescription` | Allay | DefaultTask | Refreshes each configured platform's project page body from `release.descriptionFile` (§5.14, workflow 3). Does not depend on `assemble`. |
+| `generateConstants` | — | DefaultTask | Writes the generated `Constants.java` into `{buildDir}/generated/sources/java/`. Wired into `compileJava` via `srcDir(taskProvider)`. Skipped when constants generation is disabled. |
+| `generateBundleInfo` | — | DefaultTask | Writes one `{libPackagePrefix}.gen.BundleInfo` per bundled library (derived from `libBundle`'s resolved artifacts at execution time) into `{buildDir}/generated/sources/java/bundle-info/`. Always registered; emits nothing when `libBundle` is empty. |
+| `fetchVersionManifest` | — | DefaultTask | Downloads Mojang's `version_manifest_v2.json` to `{cache}/game/`. ETag-cached. |
+| `fetchVersionMetadata` | — | DefaultTask | Downloads the per-version metadata JSON for `minecraft_version`. SHA-1 verified. |
+| `fetchGameJars` | — | DefaultTask | Downloads client and server JARs from Mojang's CDN. SHA-1 verified. Populates the `minecraft` configuration. |
+| `resolveGameLibraries` | — | DefaultTask | Adds Mojang-declared library dependencies to the `runtimeOnly` configuration, filtered for the running platform. |
+| `fetchAssetIndex` | — | DefaultTask | Downloads the asset index JSON. |
+| `fetchAssets` | — | DefaultTask | Downloads asset objects in parallel via the worker API; verifies hashes; lays them out in Mojang-conventional structure. |
+| `extractNatives` | — | DefaultTask | Extracts platform-specific native libraries into `{cache}/game/natives/{version}/{platform}/`. |
+| `generateRunConfigs` | `allay setup` | DefaultTask | Writes IDE run configurations (IntelliJ XML, Eclipse `.launch`, VS Code `launch.json` entries) and ensures the `runClient`/`runServer` `JavaExec` tasks are configured. |
+| `runClient` | `allay run` | JavaExec | Launches the loader's client entry point with the configured classpath, JVM args, and program args. |
+| `runServer` | `allay run` | JavaExec | Launches the loader's server entry point. |
+| `runClientNoMod` | `allay run` | JavaExec | Same as `runClient` but with the consumer's source-set output (containing the FMJ / `@Mod` class) omitted from the classpath. Useful for A/B "is this the mod's fault?" repros and for verifying config-screen / KeyMapping registration behavior survives without the consumer mod. Skips the `assemble` dependency since no consumer JAR is needed. |
+| `runServerNoMod` | `allay run` | JavaExec | Server-side sibling of `runClientNoMod`. |
+| `processAnnotations` | — | DefaultTask | Scans compiled classes (project + targeted game classes + bundled library JARs) for plugin and loader annotations, writes structured findings to `build/allay/annotations/out.txt`. Depends on `compileJava`. Skipped if all annotation features disabled. |
+| `updateInterfaceInjections` | `allay setup` | DefaultTask | Scans source files for `@InjectedInterface`/`@Mixin` and writes `loom:injected_interfaces` into the source `fabric.mod.json`. Invalidates the patched-game-JAR cache afterwards. Skipped if injected-interface feature disabled. |
+| `genGameSources` | — | DefaultTask | Decompiles the Mojang client JAR via Vineflower to `{gameCache}/sources/{version}/client.jar` (AL-011). Hoisted onto the root project; output is shared across every Allay-using project on the machine. Depends on `fetchGameJars` + `resolveGameLibraries`. |
+| `genPatchedGameSources` | — | DefaultTask | Takes the raw sources from `genGameSources` and rewrites the entries that match this project's `@InjectedInterface` declarations and `.classtweaker` directives, producing `{projectDir}/.gradle/allay/game/versions/{version}/client-sources.jar` (AL-012). Filename mirrors Loom's `<jarbase>-sources.jar` convention; co-locates with `patchGameJarForInjection`'s `client.jar` as a single-directory sibling pair. Per-project — the patch plan derives from this project's own source tree. |
+| `patchGameJarForInjection` | — | DefaultTask | Applies the consumer's `@InjectedInterface` declarations + `.classtweaker` directives to the raw Mojang client JAR's bytecode via ASM (signature-level edits: interface injection, visibility widening, final stripping). Output is `{projectDir}/.gradle/allay/game/versions/{version}/client.jar` (AL-015). Wired onto `compileOnly` so consumer code compiles against the modified contracts; `runtimeOnly` keeps the raw JAR and the loader applies its own class-load-time transforms there. |
+| `populateModResources` | — | DefaultTask | Reads `processAnnotations` output, merges lang files, regenerates the mod manifest and per-package mixin configs, writes everything under `build/allay/resources/`. Disabled in library mode. Depends on `processAnnotations` when annotations are enabled. |
+| `prepareDevWorld` | `allay setup` | DefaultTask | Initializes `options.txt` and `eula.txt` in the dev working directory. |
+| `cleanGameArtifacts` | `allay cleanup` | Delete | Deletes Allay's per-Gradle-user-home game cache (manifests, version metadata, game JARs, libraries, asset objects, natives). |
+| `cleanAllayCache` | `allay cleanup` | Delete | Deletes Allay's per-project cache directory. |
+| `deleteCachedPlugin` | `allay cleanup` | Delete | Deletes Allay's own artifacts from Gradle's global module cache (`{gradle-home}/caches/modules-2/files-2.1/me.roundaround/allay` and the library group). |
+| `publishRelease` | `allay publishing` | DefaultTask | Convenience alias for `publishMavenPublicationTo{selfHostedMavenName}Repository`. Registered only when `selfHostedMavenUrl` is set. |
+| `publishLocal` | `allay publishing` | DefaultTask | Convenience alias for `publishMavenPublicationToMavenLocal`. |
+| `openMavenLocalRepo` | `allay publishing` | OpenLocalMavenRepoTask | Opens the consumer's Maven Local directory in the OS's file explorer. |
+| `publishToModrinth` | `allay publishing` | DefaultTask | Uploads the current build's primary JAR (and the optional sources jar) to Modrinth as a new version (§5.14, workflow 1). Depends on `assemble`. Skipped when `modrinth.projectId` is unset; fails with a clear message when set but `modrinth_token` is missing. |
+| `publishToCurseForge` | `allay publishing` | DefaultTask | Same as `publishToModrinth` but for CurseForge. Skipped/fails per the same rules. |
+| `publishMod` | `allay publishing` | DefaultTask | Convenience: runs `publishToModrinth`, `publishToCurseForge`, and `updateDescription` for every configured platform. Depends on `assemble`. |
+| `updateCompatibility` | `allay publishing` | DefaultTask | Updates an already-published version's game-version compatibility list on each in-scope platform (§5.14, workflow 2). Accepts `--add-version`, `--remove-version`, `--replace`, `--version`, and `--platform` command-line options. Does not depend on `assemble`. |
+| `updateDescription` | `allay publishing` | DefaultTask | Refreshes each configured platform's project page body from `release.descriptionFile` (§5.14, workflow 3). Does not depend on `assemble`. |
 
 The plugin also **reconfigures** these standard tasks:
 

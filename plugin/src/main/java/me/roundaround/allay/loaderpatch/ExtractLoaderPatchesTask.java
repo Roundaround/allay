@@ -58,7 +58,6 @@ import java.util.jar.JarFile;
 public abstract class ExtractLoaderPatchesTask extends DefaultTask {
 
     public ExtractLoaderPatchesTask() {
-        setGroup("Allay");
         setDescription(
                 "Extract the patches/**/*.java.patch tree from the resolved NeoForge or Forge "
                         + "userdev JAR into <gradleUserHome>/caches/allay/loader/{loader}/{loaderVer}/patches/. "

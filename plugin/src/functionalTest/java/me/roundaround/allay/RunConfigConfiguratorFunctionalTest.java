@@ -28,7 +28,7 @@ class RunConfigConfiguratorFunctionalTest {
     @Test
     void runClientAndRunServerTasksRegistered() throws IOException {
         writeBuild("");
-        BuildResult result = run("tasks", "--group", "Allay", "--all");
+        BuildResult result = run("tasks", "--all");
         String out = result.getOutput();
         assertTrue(out.contains("runClient"), "runClient task registered: " + out);
         assertTrue(out.contains("runServer"), "runServer task registered: " + out);

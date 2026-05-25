@@ -62,7 +62,6 @@ public abstract class MergeMinecraftJarsTask extends DefaultTask {
     private static final String INSTALLERTOOLS_MAIN = "net.neoforged.installertools.ConsoleTool";
 
     public MergeMinecraftJarsTask() {
-        setGroup("Allay");
         setDescription(
                 "Merge Mojang's client + server JARs into a single joined JAR via "
                         + "installertools' PROCESS_MINECRAFT_JAR step. The joined JAR carries "

@@ -1,5 +1,7 @@
 package me.roundaround.allay.publish;
 
+import me.roundaround.allay.AllayTaskGroups;
+
 import me.roundaround.allay.publish.description.DescriptionRenderer;
 import me.roundaround.allay.publish.modrinth.ModrinthClient;
 import org.gradle.api.DefaultTask;
@@ -44,7 +46,7 @@ import java.util.Map;
 public abstract class UpdateDescriptionTask extends DefaultTask {
 
     public UpdateDescriptionTask() {
-        setGroup("Allay");
+        setGroup(AllayTaskGroups.PUBLISHING);
         setDescription("Refreshes each configured platform's project body from the markdown source (SPEC §5.14, workflow 3).");
     }
 

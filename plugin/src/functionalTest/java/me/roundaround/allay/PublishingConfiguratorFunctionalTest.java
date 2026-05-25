@@ -34,7 +34,7 @@ class PublishingConfiguratorFunctionalTest {
         writeBuild("");
         writeGradleProperties("");
 
-        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        String out = run("tasks", "--all").getOutput();
         assertTrue(out.contains("openMavenLocalRepo"),
                 "openMavenLocalRepo task registered without creds (developer convenience): " + out);
     }
@@ -44,7 +44,7 @@ class PublishingConfiguratorFunctionalTest {
         writeBuild("");
         writeGradleProperties("");
 
-        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        String out = run("tasks", "--all").getOutput();
         assertFalse(out.contains("publishLocal "),
                 "publishLocal NOT registered without creds (no publication exists): " + out);
         assertFalse(out.contains("publishRelease "),
@@ -59,7 +59,7 @@ class PublishingConfiguratorFunctionalTest {
                 selfHostedMavenPass=testpass
                 """);
 
-        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        String out = run("tasks", "--all").getOutput();
         assertTrue(out.contains("publishLocal"),
                 "publishLocal registered when creds are set (mavenLocal is always available): " + out);
         assertFalse(out.contains("publishRelease "),
@@ -78,7 +78,7 @@ class PublishingConfiguratorFunctionalTest {
                 selfHostedMavenUrl=https://example.invalid/releases/
                 """);
 
-        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        String out = run("tasks", "--all").getOutput();
         assertTrue(out.contains("publishLocal"),
                 "publishLocal registered: " + out);
         assertTrue(out.contains("publishRelease"),

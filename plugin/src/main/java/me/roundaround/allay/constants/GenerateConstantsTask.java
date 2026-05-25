@@ -44,7 +44,6 @@ import java.util.Map;
 public abstract class GenerateConstantsTask extends DefaultTask {
 
     public GenerateConstantsTask() {
-        setGroup("Allay");
         setDescription("Generates Constants.java.");
     }
 

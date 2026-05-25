@@ -33,7 +33,6 @@ import java.nio.file.Path;
 public abstract class FetchVersionMetadataTask extends DefaultTask {
 
     public FetchVersionMetadataTask() {
-        setGroup("Allay");
         setDescription("Downloads the per-version metadata JSON for minecraft_version (SHA-1 verified).");
     }
 

@@ -1,6 +1,7 @@
 package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
+import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.auth.AllayLoginTask;
 import me.roundaround.allay.auth.AllayLogoutTask;
 import me.roundaround.allay.auth.AllayWhoamiTask;
@@ -228,7 +229,7 @@ public final class RunConfigConfigurator implements Configurator {
                 task.getAuthDir().set(authDir.toString()));
 
         project.getTasks().register("generateRunConfigs", GenerateRunConfigsTask.class, task -> {
-            task.setGroup("Allay");
+            task.setGroup(AllayTaskGroups.SETUP);
             task.setDescription(
                     "Writes IDE run configurations (IntelliJ XML, Eclipse .launch, "
                             + "VS Code launch.json) for every Allay-registered run config.");
@@ -543,7 +544,7 @@ public final class RunConfigConfigurator implements Configurator {
             boolean authenticated,
             Path credentialsFile,
             boolean noMod) {
-        task.setGroup("Allay");
+        task.setGroup(AllayTaskGroups.RUN);
         String descriptionSuffix = authenticated
                 ? " using the cached Microsoft account (run :allayLogin once)"
                 : (noMod ? " WITHOUT the consumer's mod loaded — useful for A/B repros" : "");

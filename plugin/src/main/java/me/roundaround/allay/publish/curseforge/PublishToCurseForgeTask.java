@@ -1,5 +1,7 @@
 package me.roundaround.allay.publish.curseforge;
 
+import me.roundaround.allay.AllayTaskGroups;
+
 import me.roundaround.allay.publish.PublishedVersionsCache;
 import me.roundaround.allay.publish.ReleaseMetadata;
 import org.gradle.api.DefaultTask;
@@ -56,7 +58,7 @@ import java.util.Set;
 public abstract class PublishToCurseForgeTask extends DefaultTask {
 
     public PublishToCurseForgeTask() {
-        setGroup("Allay");
+        setGroup(AllayTaskGroups.PUBLISHING);
         setDescription("Uploads the current build's JAR(s) to CurseForge as a new file (SPEC §5.14, workflow 1).");
     }
 

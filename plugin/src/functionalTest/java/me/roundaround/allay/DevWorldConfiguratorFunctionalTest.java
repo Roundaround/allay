@@ -14,7 +14,7 @@ import java.nio.file.Files;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies SPEC §5.11: prepareDevWorld registers under the Allay group,
+ * Verifies SPEC §5.11: prepareDevWorld is registered by Allay,
  * has the conventional defaults wired, and end-to-end produces options.txt
  * + eula.txt at {@code {projectDir}/run/} with the right contents.
  */
@@ -25,9 +25,9 @@ class DevWorldConfiguratorFunctionalTest {
     @Test
     void prepareDevWorldRegisteredUnderAllayGroup() throws IOException {
         writeBuild("");
-        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        String out = run("tasks", "--all").getOutput();
         assertTrue(out.contains("prepareDevWorld"),
-                "prepareDevWorld registered in the Allay task group: " + out);
+                "prepareDevWorld registered by Allay: " + out);
     }
 
     @Test

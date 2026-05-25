@@ -30,13 +30,13 @@ class SourcesConfiguratorFunctionalTest {
     @Test
     void singleProjectRegistersBothTasksUnderAllayGroup() throws IOException {
         writeBuild();
-        BuildResult result = run("tasks", "--group", "Allay", "--all");
+        BuildResult result = run("tasks", "--all");
         String out = result.getOutput();
 
         assertTrue(out.contains("genGameSources"),
-                "genGameSources surfaced under Allay group: " + out);
+                "genGameSources registered by Allay: " + out);
         assertTrue(out.contains("genPatchedGameSources"),
-                "genPatchedGameSources surfaced under Allay group: " + out);
+                "genPatchedGameSources registered by Allay: " + out);
     }
 
     @Test

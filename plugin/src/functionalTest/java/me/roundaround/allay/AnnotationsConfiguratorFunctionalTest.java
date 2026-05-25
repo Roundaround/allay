@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies the {@code processAnnotations} task is registered under the
- * Allay group and respects the {@code AnnotationsExtension} feature
+ * Allay and respects the {@code AnnotationsExtension} feature
  * gating. Doesn't actually execute the task — that would require
  * the network-dependent game artifacts to satisfy the
  * {@code compileJava} dependency edge. The bytecode-scanning behavior
@@ -28,7 +28,7 @@ class AnnotationsConfiguratorFunctionalTest {
     @Test
     void processAnnotationsRegisteredUnderAllayGroup() throws IOException {
         writeBuild("");
-        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        String out = run("tasks", "--all").getOutput();
         assertTrue(out.contains("processAnnotations"),
                 "processAnnotations task registered: " + out);
     }

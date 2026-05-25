@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * SPEC §6 cleanup tasks. Verifies:
- *  - both new tasks register under the Allay group;
+ *  - both new tasks are registered by Allay;
  *  - cleanAllayCache wipes {projectDir}/.gradle/allay/;
  *  - deleteCachedPlugin's delete-target list always includes Allay's own
  *    artifact dir, and additionally the active library's group dir when
@@ -29,7 +29,7 @@ class CleanupConfiguratorFunctionalTest {
     @Test
     void bothCleanupTasksRegisteredUnderAllayGroup() throws IOException {
         writeBuild("");
-        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        String out = run("tasks", "--all").getOutput();
         assertTrue(out.contains("cleanAllayCache"),
                 "cleanAllayCache registered: " + out);
         assertTrue(out.contains("deleteCachedPlugin"),

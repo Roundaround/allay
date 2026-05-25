@@ -1,6 +1,7 @@
 package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
+import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.versions.ResolveVersionsTask;
 import org.gradle.api.Project;
 
@@ -44,7 +45,7 @@ public final class VersionsConfigurator implements Configurator {
     @Override
     public void apply(Project project) {
         project.getTasks().register("allayResolveVersions", ResolveVersionsTask.class, task -> {
-            task.setGroup("allay");
+            task.setGroup(AllayTaskGroups.SETUP);
             task.setDescription(
                     "Fetch latest stable versions from the canonical mavens"
                             + " and write to the per-user Allay version cache (AL-010).");

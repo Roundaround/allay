@@ -1,5 +1,7 @@
 package me.roundaround.allay.publishing;
 
+import me.roundaround.allay.AllayTaskGroups;
+
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.provider.Property;
@@ -29,7 +31,7 @@ import java.nio.file.Paths;
 public abstract class OpenLocalMavenRepoTask extends DefaultTask {
 
     public OpenLocalMavenRepoTask() {
-        setGroup("Allay");
+        setGroup(AllayTaskGroups.PUBLISHING);
         setDescription("Opens the consumer's Maven Local artifact directory in the OS file explorer.");
     }
 

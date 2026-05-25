@@ -27,9 +27,9 @@ class InterfaceInjectionsConfiguratorFunctionalTest {
     @Test
     void updateInterfaceInjectionsRegisteredUnderAllayGroup() throws IOException {
         writeBuild("");
-        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        String out = run("tasks", "--all").getOutput();
         assertTrue(out.contains("updateInterfaceInjections"),
-                "updateInterfaceInjections registered in the Allay task group: " + out);
+                "updateInterfaceInjections registered by Allay: " + out);
     }
 
     @Test

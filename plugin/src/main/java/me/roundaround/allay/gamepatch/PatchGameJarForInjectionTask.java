@@ -70,7 +70,6 @@ import java.util.stream.Stream;
 public abstract class PatchGameJarForInjectionTask extends DefaultTask {
 
     public PatchGameJarForInjectionTask() {
-        setGroup("Allay");
         setDescription(
                 "Patch the Mojang client JAR with this project's @InjectedInterface declarations "
                         + "and .classtweaker directives (AL-015). Output is the compile-time view "

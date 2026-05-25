@@ -1,5 +1,7 @@
 package me.roundaround.allay.publish;
 
+import me.roundaround.allay.AllayTaskGroups;
+
 import me.roundaround.allay.publish.curseforge.CurseForgeClient;
 import me.roundaround.allay.publish.modrinth.ModrinthClient;
 import org.gradle.api.DefaultTask;
@@ -59,7 +61,7 @@ import java.util.Set;
 public abstract class UpdateCompatibilityTask extends DefaultTask {
 
     public UpdateCompatibilityTask() {
-        setGroup("Allay");
+        setGroup(AllayTaskGroups.PUBLISHING);
         setDescription("Updates an already-published version's game-version compatibility (SPEC §5.14, workflow 2).");
     }
 

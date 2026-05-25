@@ -38,7 +38,7 @@ class AllayDisabledFunctionalTest {
                 """);
         write(new File(projectDir, "gradle.properties"), "allay_disabled=true\n");
 
-        BuildResult result = run("tasks", "--group", "Allay", "--all");
+        BuildResult result = run("tasks", "--all");
 
         String out = result.getOutput();
         assertTrue(out.contains("BUILD SUCCESSFUL"),

@@ -31,7 +31,6 @@ import java.util.zip.ZipInputStream;
 public abstract class ExtractNativesTask extends DefaultTask {
 
     public ExtractNativesTask() {
-        setGroup("Allay");
         setDescription("Extracts native libraries from native JARs into the per-version natives directory.");
     }
 

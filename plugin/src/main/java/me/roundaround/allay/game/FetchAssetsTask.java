@@ -38,7 +38,6 @@ public abstract class FetchAssetsTask extends DefaultTask {
     public static final String DEFAULT_BASE_URL = "https://resources.download.minecraft.net";
 
     public FetchAssetsTask() {
-        setGroup("Allay");
         setDescription("Downloads asset objects in parallel via the Worker API (SHA-1 verified).");
         getBaseUrl().convention(DEFAULT_BASE_URL);
     }

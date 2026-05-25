@@ -32,7 +32,6 @@ import java.nio.file.Path;
 public abstract class FetchAssetIndexTask extends DefaultTask {
 
     public FetchAssetIndexTask() {
-        setGroup("Allay");
         setDescription("Downloads the Mojang asset index JSON for the configured version (SHA-1 verified).");
     }
 

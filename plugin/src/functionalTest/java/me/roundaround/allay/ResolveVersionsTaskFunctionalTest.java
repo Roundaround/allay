@@ -43,10 +43,10 @@ class ResolveVersionsTaskFunctionalTest {
     void allayResolveVersionsAppearsInTaskList() throws IOException {
         writeMinimalProject();
 
-        String out = run("tasks", "--group", "allay").getOutput();
+        String out = run("tasks", "--group", "allay setup").getOutput();
 
         assertTrue(out.contains("allayResolveVersions"),
-                ":allayResolveVersions registered under the 'allay' group: " + out);
+                ":allayResolveVersions registered under the 'allay setup' group: " + out);
         assertTrue(out.contains("AL-010"),
                 "Task description references AL-010: " + out);
     }

@@ -31,7 +31,7 @@ class ResourcesConfiguratorFunctionalTest {
     @Test
     void populateModResourcesRegisteredUnderAllayGroup() throws IOException {
         writeBuild("");
-        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        String out = run("tasks", "--all").getOutput();
         assertTrue(out.contains("populateModResources"),
                 "populateModResources task registered: " + out);
     }

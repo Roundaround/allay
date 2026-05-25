@@ -71,7 +71,6 @@ public abstract class ApplyLoaderAccessTransformersTask extends DefaultTask {
     private static final String JST_MAIN = "net.neoforged.jst.cli.Main";
 
     public ApplyLoaderAccessTransformersTask() {
-        setGroup("Allay");
         setDescription(
                 "Apply a loader's source-level access transformers to a decompiled MC source tree "
                         + "via JST. Runs between applyNeoFormPatches and applyLoaderPatches so the "

@@ -62,7 +62,6 @@ import java.util.Set;
 public abstract class ProcessAnnotationsTask extends DefaultTask {
 
     public ProcessAnnotationsTask() {
-        setGroup("Allay");
         setDescription("Scans compiled classes for Allay's auto-registration annotations.");
     }
 

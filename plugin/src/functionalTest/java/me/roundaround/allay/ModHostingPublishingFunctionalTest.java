@@ -26,7 +26,7 @@ class ModHostingPublishingFunctionalTest {
     @Test
     void allFiveTasksRegisteredUnderAllayGroup() throws IOException {
         writeBuild("");
-        String out = run("tasks", "--group", "Allay", "--all").getOutput();
+        String out = run("tasks", "--all").getOutput();
         assertTrue(out.contains("publishToModrinth"),
                 "publishToModrinth: " + out);
         assertTrue(out.contains("publishToCurseForge"),

@@ -48,7 +48,6 @@ import java.util.stream.Stream;
 public abstract class PopulateModResourcesTask extends DefaultTask {
 
     public PopulateModResourcesTask() {
-        setGroup("Allay");
         setDescription("Merges lang files, generates mixin configs, and patches the mod manifest.");
     }
 

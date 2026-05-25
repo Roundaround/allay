@@ -1,0 +1,52 @@
+package me.roundaround.allay;
+
+/**
+ * Canonical Gradle task-group names for Allay-registered tasks.
+ *
+ * <p>Tasks a user may invoke directly land under one of the named groups
+ * below; background tasks (auto-run via the dependency chain) leave their
+ * group unset so they fall into the IDE's "other tasks" bucket — out of
+ * the way of the run / publish / setup workflows.
+ *
+ * <p>Group naming intentionally shares an {@code allay} prefix so the five
+ * sub-groups cluster together in IntelliJ's alphabetically-sorted Gradle
+ * tool window.
+ */
+public final class AllayTaskGroups {
+    /**
+     * Game-launching tasks ({@code runClient}, {@code runServer},
+     * {@code runClient*}/{@code runServer*} variants).
+     */
+    public static final String RUN = "allay run";
+
+    /**
+     * Microsoft auth tasks for {@code runClientAuthenticated}
+     * ({@code allayLogin}, {@code allayLogout}, {@code allayWhoami}).
+     */
+    public static final String AUTH = "allay auth";
+
+    /**
+     * Maven + mod-hosting publishing tasks ({@code publishLocal},
+     * {@code publishRelease}, {@code publishMod}, {@code publishToModrinth},
+     * {@code publishToCurseForge}, {@code updateCompatibility},
+     * {@code updateDescription}, {@code openMavenLocalRepo}).
+     */
+    public static final String PUBLISHING = "allay publishing";
+
+    /**
+     * Scaffolding / one-shot regeneration tasks
+     * ({@code bootstrapLoaderSubprojects}, {@code prepareDevWorld},
+     * {@code updateInterfaceInjections}, {@code generateRunConfigs},
+     * {@code allayResolveVersions}).
+     */
+    public static final String SETUP = "allay setup";
+
+    /**
+     * Cache-wipe tasks ({@code cleanAllayCache}, {@code cleanGameArtifacts},
+     * {@code deleteCachedPlugin}).
+     */
+    public static final String CLEANUP = "allay cleanup";
+
+    private AllayTaskGroups() {
+    }
+}
