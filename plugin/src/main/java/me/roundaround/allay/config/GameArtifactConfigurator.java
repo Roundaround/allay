@@ -249,17 +249,16 @@ public final class GameArtifactConfigurator implements Configurator {
                     p.files(resolveLibraries.map(t ->
                             t.getLibrariesDirectory().get().getAsFileTree()
                                     .matching(s -> s.include("**/*.jar")))));
+            // The production install's launch profile provides the
+            // runtime classpath: loader-patched MC, loader libs, Mojang
+            // libs. Added to runtimeOnly only — compile-time MC classes
+            // come from GameSourceAttachConfigurator's patched-client
+            // Maven dep (which carries source attachment for IDE nav),
+            // and compile-time libs come from the `minecraft` config above.
             boolean usesInstall = (activeLoader == LoaderProfile.NEOFORGE
                     || activeLoader == LoaderProfile.FORGE
                     || activeLoader == LoaderProfile.FABRIC);
             if (usesInstall) {
-                // parseLaunchProfile reads the production install's
-                // launch profile JSON + inheritsFrom chain into a flat
-                // classpath list. All entries (patched MC + loader libs
-                // + Mojang libs + vanilla MC fallback) go on both
-                // compileOnly and runtimeOnly. PatchGameJarConfigurator
-                // adds the consumer's interface-injection-baked patched
-                // MC on top of the compile side only.
                 TaskProvider<ParseLaunchProfileTask> parseLaunchProfile =
                         p.getTasks().named(
                                 LoaderInstallConfigurator.PARSE_LAUNCH_PROFILE_TASK,
@@ -277,13 +276,10 @@ public final class GameArtifactConfigurator implements Configurator {
                                                 + rf.getAsFile(), e);
                             }
                         });
-                p.getDependencies().add("compileOnly", p.files(launchClasspath));
                 p.getDependencies().add("runtimeOnly", p.files(launchClasspath));
             }
-            // Fabric installers don't ship the Mojang MC jar (Fabric
-            // doesn't patch MC). Use the joined client+server JAR on
-            // runtimeOnly so test runs and IDE navigation see the full
-            // class surface (server-only classes included).
+            // Fabric: add joined JAR on runtimeOnly as a fallback for
+            // test runs (Fabric's launch profile doesn't include MC).
             if (activeLoader == LoaderProfile.FABRIC) {
                 p.getDependencies().add("runtimeOnly",
                         p.files(mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar)));
