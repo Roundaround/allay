@@ -128,11 +128,12 @@ public class AllayPlugin implements Plugin<Project> {
             // CompilationConfigurator skip themselves via the
             // activeLoader != null guards added for TR-003), Mojang library
             // JAR resolution (GameArtifactConfigurator — explicitly loader-
-            // agnostic per its plugin-apply comment), patched game JAR onto
-            // compileOnly (PatchGameJarConfigurator — loader-agnostic; for
-            // loader-neutral libraries with no @InjectedInterface sources the
-            // patch step is a no-op byte-copy), annotation processing
-            // (AnnotationsConfigurator), Maven publication wiring
+            // agnostic per its plugin-apply comment), patched game JAR
+            // (PatchGameJarConfigurator — loader-agnostic; for loader-neutral
+            // libraries with no @InjectedInterface sources the patch step is
+            // a no-op byte-copy), IDE source attachment + compileOnly wiring
+            // of the patched JAR (GameSourceAttachConfigurator), annotation
+            // processing (AnnotationsConfigurator), Maven publication wiring
             // (PublishingConfigurator), jar manifest / test fixups
             // (StandardTasksConfigurator).
             //
@@ -153,6 +154,7 @@ public class AllayPlugin implements Plugin<Project> {
                     new GameArtifactConfigurator(properties),
                     new AnnotationsConfigurator(properties),
                     new PatchGameJarConfigurator(properties),
+                    new GameSourceAttachConfigurator(properties),
                     new PublishingConfigurator(properties),
                     new StandardTasksConfigurator(properties));
             for (Configurator configurator : neutralConfigurators) {

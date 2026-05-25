@@ -61,9 +61,13 @@ public final class GameSourceAttachConfigurator implements Configurator {
         patchTask.configure(task -> task.getPatchedJar().fileValue(bytecodeJar));
 
         // Wire the patched sources task output into the repo layout.
-        TaskProvider<GenPatchedGameSourcesTask> sourcesTask = project.getTasks()
-                .named("genPatchedGameSources", GenPatchedGameSourcesTask.class);
-        sourcesTask.configure(task -> task.getPatchedSourcesJar().fileValue(sourcesJar));
+        // In loader-neutral library mode, SourcesConfigurator is not applied
+        // so genPatchedGameSources does not exist — skip source attachment.
+        if (project.getTasks().getNames().contains("genPatchedGameSources")) {
+            TaskProvider<GenPatchedGameSourcesTask> sourcesTask = project.getTasks()
+                    .named("genPatchedGameSources", GenPatchedGameSourcesTask.class);
+            sourcesTask.configure(task -> task.getPatchedSourcesJar().fileValue(sourcesJar));
+        }
 
         // Write the POM eagerly — it's a static file that only contains
         // the GAV with no dependencies. Writing at config time means
