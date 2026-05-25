@@ -296,6 +296,25 @@ public final class LibraryBundleConfigurator implements Configurator {
 
         task.getManifest().getAttributes().put("Allay-Plugin-Version", allayVersion);
 
+        // Forge discovers mixin configs exclusively from MANIFEST.MF's
+        // MixinConfigs attribute (not from mods.toml [[mixins]]). Stamp
+        // the attribute at execution time after populateModResources has
+        // generated the prefixed config files.
+        task.doFirst("stampMixinConfigsManifest", action -> {
+            File resourcesDir = project.getExtensions()
+                    .getByType(org.gradle.api.plugins.JavaPluginExtension.class)
+                    .getSourceSets()
+                    .getByName(org.gradle.api.tasks.SourceSet.MAIN_SOURCE_SET_NAME)
+                    .getOutput().getResourcesDir();
+            if (resourcesDir == null || !resourcesDir.isDirectory()) return;
+            String[] configs = resourcesDir.list((dir, name) -> name.endsWith(".mixins.json"));
+            if (configs != null && configs.length > 0) {
+                java.util.Arrays.sort(configs);
+                task.getManifest().getAttributes().put(
+                        "MixinConfigs", String.join(",", configs));
+            }
+        });
+
         // Pre-compute per-library identity strings at config time via a
         // Provider chain. ResolvedArtifactResult instances aren't
         // CC-serializable, but mapping them to our BundledLibraryArtifact
