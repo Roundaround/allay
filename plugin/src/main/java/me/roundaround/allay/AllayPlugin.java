@@ -52,12 +52,10 @@ public class AllayPlugin implements Plugin<Project> {
 
         AllayProperties properties = AllayProperties.read(project);
 
-        // AL-010 half 2: register :allayResolveVersions before the
-        // disabled / umbrella early-returns so the task is reachable
-        // even when the rest of the configurator chain skips. The
-        // version cache the task writes is the per-user override layer
-        // for VersionDefaults' static table; a maintainer needs to be
-        // able to refresh it without flipping allay_disabled off first.
+        // Register :allayResolveVersions before the disabled / umbrella
+        // early-returns so the task is reachable even when the rest of
+        // the configurator chain skips. A maintainer needs to be able to
+        // populate the version cache without flipping allay_disabled off.
         new VersionsConfigurator(properties).apply(project);
 
         if (properties.allayDisabled.get()) {
@@ -306,12 +304,6 @@ public class AllayPlugin implements Plugin<Project> {
 
         java.nio.file.Path cachePath = VersionDefaultsCache.resolve(properties.allayCacheRoot(), mc);
         if (java.nio.file.Files.isRegularFile(cachePath)) {
-            return;
-        }
-
-        // Check if the static table covers this MC version — if so, the
-        // sentinels will still resolve fine without a cache file.
-        if (VersionDefaults.get(mc) != null) {
             return;
         }
 

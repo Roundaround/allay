@@ -72,25 +72,25 @@ class AllayExtensionTest {
     }
 
     @Test
-    void configureForLibraryFlagsDefaultFalseFlipsOnCall() {
+    void libraryModeFlagsDefaultFalseFlipsOnCall() {
         AllayExtension ext = newExtension();
-        assertFalse(ext.isConfiguredForLibrary(),
+        assertFalse(ext.isLibraryMode(),
                 "library-mode flag defaults to false (consumer-mod path)");
-        assertFalse(ext.isConfiguredForLoaderNeutralLibrary(),
+        assertFalse(ext.isLoaderNeutralLibraryMode(),
                 "loader-neutral library-mode flag defaults to false (TR-003)");
 
-        ext.configureForLibrary();
-        assertTrue(ext.isConfiguredForLibrary(),
-                "configureForLibrary() sets the flag");
-        assertFalse(ext.isConfiguredForLoaderNeutralLibrary(),
-                "configureForLibrary() does NOT touch the loader-neutral flag — they're independent");
+        ext.libraryMode();
+        assertTrue(ext.isLibraryMode(),
+                "libraryMode() sets the flag");
+        assertFalse(ext.isLoaderNeutralLibraryMode(),
+                "libraryMode() does NOT touch the loader-neutral flag — they're independent");
 
         AllayExtension neutralExt = newExtension();
-        neutralExt.configureForLoaderNeutralLibrary();
-        assertTrue(neutralExt.isConfiguredForLoaderNeutralLibrary(),
-                "configureForLoaderNeutralLibrary() sets the loader-neutral flag (TR-003)");
-        assertFalse(neutralExt.isConfiguredForLibrary(),
-                "configureForLoaderNeutralLibrary() does NOT touch the per-loader library flag");
+        neutralExt.loaderNeutralLibraryMode();
+        assertTrue(neutralExt.isLoaderNeutralLibraryMode(),
+                "loaderNeutralLibraryMode() sets the loader-neutral flag (TR-003)");
+        assertFalse(neutralExt.isLibraryMode(),
+                "loaderNeutralLibraryMode() does NOT touch the per-loader library flag");
     }
 
     @Test

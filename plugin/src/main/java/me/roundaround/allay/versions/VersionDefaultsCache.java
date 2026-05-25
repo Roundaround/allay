@@ -46,9 +46,9 @@ import java.time.Instant;
  * }
  * }</pre>
  *
- * <p>Null-valued fields fall back to the hardcoded
- * {@link VersionDefaults#buildTable static table} on a per-field basis
- * when the resolver merges the cache row over the table.
+ * <p>Null-valued fields surface as resolution failures — the resolver
+ * throws an actionable {@link org.gradle.api.GradleException} directing
+ * the user to re-run {@code :allayResolveVersions}.
  *
  * <h2>Configuration-cache notes</h2>
  *
@@ -131,13 +131,9 @@ public final class VersionDefaultsCache {
                              VersionDefaults.VersionPairing pairing,
                              Instant fetchedAt) {
         // serializeNulls() is load-bearing: it forces null-valued fields
-        // to render as explicit JSON null rather than being omitted. The
-        // reader path relies on null being explicit so a refreshed cache
-        // with a null field is distinguishable from "this field wasn't
-        // part of an older cache schema" — both surface as null here,
-        // and the per-field merge with the static table handles them the
-        // same way, but explicit nulls keep the cache file human-
-        // inspectable.
+        // to render as explicit JSON null rather than being omitted. Keeps
+        // the cache file human-inspectable — a maintainer can see which
+        // fields the fetcher couldn't resolve.
         Gson gson = new GsonBuilder()
                 .setPrettyPrinting()
                 .disableHtmlEscaping()
@@ -162,32 +158,6 @@ public final class VersionDefaultsCache {
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to write version cache to " + path, e);
         }
-    }
-
-    /**
-     * Merge {@code cache} over {@code base} on a per-field basis: a
-     * non-null cache field wins; a null cache field falls through to
-     * the corresponding base field. Returns {@code base} unchanged when
-     * {@code cache} is null (used by the resolver: static-table row is
-     * the base, cache contribution is layered on top if present).
-     */
-    public static VersionDefaults.VersionPairing merge(
-            VersionDefaults.VersionPairing base,
-            VersionDefaults.VersionPairing cache) {
-        if (cache == null) {
-            return base;
-        }
-        if (base == null) {
-            return cache;
-        }
-        VersionDefaults.LoaderVersions loaders = new VersionDefaults.LoaderVersions(
-                pick(cache.loaders().fabric(), base.loaders().fabric()),
-                pick(cache.loaders().neoforge(), base.loaders().neoforge()),
-                pick(cache.loaders().forge(), base.loaders().forge()));
-        return new VersionDefaults.VersionPairing(
-                loaders,
-                pick(cache.fabricApi(), base.fabricApi()),
-                pick(cache.modMenu(), base.modMenu()));
     }
 
     private static VersionDefaults.VersionPairing parseJson(String json) {
@@ -216,10 +186,6 @@ public final class VersionDefaultsCache {
         if (obj.get(key).isJsonNull()) return null;
         if (!obj.get(key).isJsonPrimitive()) return null;
         return obj.get(key).getAsString();
-    }
-
-    private static String pick(String preferred, String fallback) {
-        return preferred != null ? preferred : fallback;
     }
 
     private static void addPropertyOrNull(JsonObject obj, String key, String value) {

@@ -2,25 +2,29 @@ package me.roundaround.allay.versions;
 
 import org.gradle.api.GradleException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.File;
+import java.nio.file.Path;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 
 /**
- * Standalone unit tests for the AL-010 curated version table. Each
- * resolver is exercised on a known-present row, a known-missing row,
- * an unknown MC version, and an unknown loader name to pin the
- * actionable-error contract — when the table can't satisfy a
- * {@code =latest} request, the consumer must get a message that names
- * the offending property + the next step (set explicitly / use a known
- * version).
+ * Unit tests for the version sentinel resolution system. Resolution is
+ * cache-only — when no cache file exists for the targeted MC version,
+ * the resolver must throw an actionable error directing the user to
+ * run {@code :allayResolveVersions}.
  */
 class VersionDefaultsTest {
+
+    @TempDir
+    File tempDir;
 
     @Test
     void isSentinelMatchesCaseInsensitivelyWithTrimming() {
@@ -29,87 +33,140 @@ class VersionDefaultsTest {
         assertTrue(VersionDefaults.isSentinel("LATEST"));
         assertTrue(VersionDefaults.isSentinel("  latest  "));
 
-        assertFalse(VersionDefaults.isSentinel(null),
-                "null is not a sentinel — caller should treat as 'property absent'");
+        assertFalse(VersionDefaults.isSentinel(null));
         assertFalse(VersionDefaults.isSentinel(""));
         assertFalse(VersionDefaults.isSentinel("0.18.5"));
-        assertFalse(VersionDefaults.isSentinel("latest-snapshot"),
-                "partial matches must not trigger sentinel resolution");
+        assertFalse(VersionDefaults.isSentinel("latest-snapshot"));
     }
 
     @Test
-    void knownMinecraftVersionsExposes26_1() {
-        assertTrue(VersionDefaults.knownMinecraftVersions().contains("26.1"),
-                "26.1 is Allay's first first-class target — must always be in the table");
+    void getReturnsNullWhenNoCacheExists() {
+        Path cacheRoot = tempDir.toPath();
+        assertNull(VersionDefaults.get("26.1", cacheRoot));
     }
 
     @Test
-    void getReturnsPairingForKnownMinecraftVersion() {
-        VersionDefaults.VersionPairing pairing = VersionDefaults.get("26.1");
-        assertNotNull(pairing);
-        assertEquals("0.18.5", pairing.loaders().fabric());
-        assertEquals("26.1.2.41-beta", pairing.loaders().neoforge());
-        assertEquals("62.0.9", pairing.loaders().forge());
-        assertEquals("0.148.0+26.1.2", pairing.fabricApi());
-        assertEquals("18.0.0-alpha.8", pairing.modMenu());
+    void getReturnsPairingFromCache() throws Exception {
+        Path cacheRoot = tempDir.toPath();
+        VersionDefaults.VersionPairing pairing = new VersionDefaults.VersionPairing(
+                new VersionDefaults.LoaderVersions("0.19.0", "26.1.2.50-beta", "63.0.0"),
+                "0.150.0+26.1", "19.0.0");
+        VersionDefaultsCache.write(
+                VersionDefaultsCache.resolve(cacheRoot, "26.1"),
+                "26.1", pairing, Instant.now());
+
+        VersionDefaults.VersionPairing result = VersionDefaults.get("26.1", cacheRoot);
+        assertEquals("0.19.0", result.loaders().fabric());
+        assertEquals("0.150.0+26.1", result.fabricApi());
     }
 
     @Test
-    void getReturnsNullForUnknownMinecraftVersion() {
-        assertNull(VersionDefaults.get("99.99"),
-                "unknown MC version returns null — the actionable error comes from the resolvers, not this accessor");
+    void resolveLoaderVersionReturnsCachedValues() throws Exception {
+        Path cacheRoot = tempDir.toPath();
+        VersionDefaults.VersionPairing pairing = new VersionDefaults.VersionPairing(
+                new VersionDefaults.LoaderVersions("0.19.0", "26.1.2.50-beta", "63.0.0"),
+                null, null);
+        VersionDefaultsCache.write(
+                VersionDefaultsCache.resolve(cacheRoot, "26.1"),
+                "26.1", pairing, Instant.now());
+
+        assertEquals("0.19.0", VersionDefaults.resolveLoaderVersion("26.1", "fabric", cacheRoot));
+        assertEquals("26.1.2.50-beta", VersionDefaults.resolveLoaderVersion("26.1", "neoforge", cacheRoot));
+        assertEquals("63.0.0", VersionDefaults.resolveLoaderVersion("26.1", "forge", cacheRoot));
     }
 
     @Test
-    void resolveLoaderVersionReturnsTableValuesForKnownLoaders() {
-        assertEquals("0.18.5", VersionDefaults.resolveLoaderVersion("26.1", "fabric"));
-        assertEquals("26.1.2.41-beta", VersionDefaults.resolveLoaderVersion("26.1", "neoforge"));
-        assertEquals("62.0.9", VersionDefaults.resolveLoaderVersion("26.1", "forge"));
-    }
-
-    @Test
-    void resolveLoaderVersionThrowsForUnknownMinecraftVersion() {
+    void resolveLoaderVersionThrowsWhenNoCacheExists() {
+        Path cacheRoot = tempDir.toPath();
         GradleException ex = assertThrows(GradleException.class,
-                () -> VersionDefaults.resolveLoaderVersion("99.99", "fabric"));
-        assertTrue(ex.getMessage().contains("loader_version=latest"),
-                "error should name the property: " + ex.getMessage());
-        assertTrue(ex.getMessage().contains("99.99"),
-                "error should echo the offending MC version: " + ex.getMessage());
-        assertTrue(ex.getMessage().contains("26.1"),
-                "error should hint at known versions: " + ex.getMessage());
+                () -> VersionDefaults.resolveLoaderVersion("26.1", "fabric", cacheRoot));
+        assertTrue(ex.getMessage().contains("loader_version=latest"));
+        assertTrue(ex.getMessage().contains("allayResolveVersions"));
+        assertTrue(ex.getMessage().contains("26.1"));
     }
 
     @Test
-    void resolveLoaderVersionThrowsForUnknownLoaderName() {
+    void resolveLoaderVersionThrowsForUnknownLoaderName() throws Exception {
+        Path cacheRoot = tempDir.toPath();
+        VersionDefaults.VersionPairing pairing = new VersionDefaults.VersionPairing(
+                new VersionDefaults.LoaderVersions("0.19.0", null, null),
+                null, null);
+        VersionDefaultsCache.write(
+                VersionDefaultsCache.resolve(cacheRoot, "26.1"),
+                "26.1", pairing, Instant.now());
+
         GradleException ex = assertThrows(GradleException.class,
-                () -> VersionDefaults.resolveLoaderVersion("26.1", "bogus"));
-        assertTrue(ex.getMessage().contains("loader=\"bogus\""),
-                "error should quote the unknown loader name: " + ex.getMessage());
-        assertTrue(ex.getMessage().contains("fabric, neoforge, forge"),
-                "error should list the supported loaders: " + ex.getMessage());
+                () -> VersionDefaults.resolveLoaderVersion("26.1", "bogus", cacheRoot));
+        assertTrue(ex.getMessage().contains("loader=\"bogus\""));
+        assertTrue(ex.getMessage().contains("fabric, neoforge, forge"));
     }
 
     @Test
-    void resolveFabricApiReturnsTableValue() {
-        assertEquals("0.148.0+26.1.2", VersionDefaults.resolveFabricApi("26.1"));
-    }
+    void resolveLoaderVersionThrowsWhenCachedFieldIsNull() throws Exception {
+        Path cacheRoot = tempDir.toPath();
+        VersionDefaults.VersionPairing pairing = new VersionDefaults.VersionPairing(
+                new VersionDefaults.LoaderVersions(null, null, null),
+                null, null);
+        VersionDefaultsCache.write(
+                VersionDefaultsCache.resolve(cacheRoot, "26.1"),
+                "26.1", pairing, Instant.now());
 
-    @Test
-    void resolveFabricApiThrowsForUnknownMinecraftVersion() {
         GradleException ex = assertThrows(GradleException.class,
-                () -> VersionDefaults.resolveFabricApi("99.99"));
+                () -> VersionDefaults.resolveLoaderVersion("26.1", "fabric", cacheRoot));
+        assertTrue(ex.getMessage().contains("allayResolveVersions"));
+    }
+
+    @Test
+    void resolveFabricApiReturnsCachedValue() throws Exception {
+        Path cacheRoot = tempDir.toPath();
+        VersionDefaults.VersionPairing pairing = new VersionDefaults.VersionPairing(
+                new VersionDefaults.LoaderVersions(null, null, null),
+                "0.150.0+26.1", null);
+        VersionDefaultsCache.write(
+                VersionDefaultsCache.resolve(cacheRoot, "26.1"),
+                "26.1", pairing, Instant.now());
+
+        assertEquals("0.150.0+26.1", VersionDefaults.resolveFabricApi("26.1", cacheRoot));
+    }
+
+    @Test
+    void resolveFabricApiThrowsWhenNoCacheExists() {
+        Path cacheRoot = tempDir.toPath();
+        GradleException ex = assertThrows(GradleException.class,
+                () -> VersionDefaults.resolveFabricApi("99.99", cacheRoot));
         assertTrue(ex.getMessage().contains("fabric_version=latest"));
+        assertTrue(ex.getMessage().contains("allayResolveVersions"));
     }
 
     @Test
-    void resolveModMenuReturnsTableValue() {
-        assertEquals("18.0.0-alpha.8", VersionDefaults.resolveModMenu("26.1"));
+    void resolveModMenuReturnsCachedValue() throws Exception {
+        Path cacheRoot = tempDir.toPath();
+        VersionDefaults.VersionPairing pairing = new VersionDefaults.VersionPairing(
+                new VersionDefaults.LoaderVersions(null, null, null),
+                null, "19.0.0");
+        VersionDefaultsCache.write(
+                VersionDefaultsCache.resolve(cacheRoot, "26.1"),
+                "26.1", pairing, Instant.now());
+
+        assertEquals("19.0.0", VersionDefaults.resolveModMenu("26.1", cacheRoot));
     }
 
     @Test
-    void resolveModMenuThrowsForUnknownMinecraftVersion() {
+    void resolveModMenuThrowsWhenNoCacheExists() {
+        Path cacheRoot = tempDir.toPath();
         GradleException ex = assertThrows(GradleException.class,
-                () -> VersionDefaults.resolveModMenu("99.99"));
+                () -> VersionDefaults.resolveModMenu("99.99", cacheRoot));
         assertTrue(ex.getMessage().contains("mod_menu_version=latest"));
+        assertTrue(ex.getMessage().contains("allayResolveVersions"));
+    }
+
+    @Test
+    void resolveThrowsWhenMinecraftVersionIsNull() {
+        assertThrows(GradleException.class,
+                () -> VersionDefaults.resolveLoaderVersion(null, "fabric", tempDir.toPath()));
+        assertThrows(GradleException.class,
+                () -> VersionDefaults.resolveFabricApi(null, tempDir.toPath()));
+        assertThrows(GradleException.class,
+                () -> VersionDefaults.resolveModMenu(null, tempDir.toPath()));
     }
 }

@@ -61,7 +61,7 @@ class AllayPropertiesTest {
     }
 
     @Test
-    void resolvedAccessorsExpandLatestSentinelAgainstCuratedTable() throws Exception {
+    void resolvedAccessorsThrowWhenNoCacheExists() throws Exception {
         writeProperties(
                 "minecraft_version=26.1",
                 "loader=fabric",
@@ -76,26 +76,11 @@ class AllayPropertiesTest {
         assertEquals("latest", props.fabricVersion.get());
         assertEquals("latest", props.modMenuVersion.get());
 
-        // Resolved accessors expand against the curated table — same
-        // values VersionDefaultsTest pins independently, exercised
-        // through the full Provider chain here so the .map() wiring is
-        // covered.
-        assertEquals("0.18.5", props.resolvedLoaderVersion().get());
-        assertEquals("0.148.0+26.1.2", props.resolvedFabricVersion().get());
-        assertEquals("18.0.0-alpha.8", props.resolvedModMenuVersion().get());
-    }
-
-    @Test
-    void resolvedLoaderVersionRespectsActiveLoader() throws Exception {
-        writeProperties(
-                "minecraft_version=26.1",
-                "loader=neoforge",
-                "loader_version=latest");
-        Project project = ProjectBuilder.builder().withProjectDir(projectDir).build();
-        AllayProperties props = AllayProperties.read(project);
-
-        assertEquals("26.1.2.41-beta", props.resolvedLoaderVersion().get(),
-                "loader_version=latest should pull the NeoForge value when loader=neoforge");
+        // Without a cache file, resolved accessors must throw an
+        // actionable error pointing at allayResolveVersions.
+        GradleException ex = assertThrows(GradleException.class,
+                () -> props.resolvedLoaderVersion().get());
+        assertTrue(ex.getMessage().contains("allayResolveVersions"));
     }
 
     @Test
@@ -129,8 +114,8 @@ class AllayPropertiesTest {
                 () -> props.resolvedLoaderVersion().get());
         assertTrue(ex.getMessage().contains("99.99"),
                 "error must echo the offending minecraft_version: " + ex.getMessage());
-        assertTrue(ex.getMessage().contains("Known versions"),
-                "error must list known versions so the user can pick one: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("allayResolveVersions"),
+                "error must point at the resolve task: " + ex.getMessage());
     }
 
     @Test
