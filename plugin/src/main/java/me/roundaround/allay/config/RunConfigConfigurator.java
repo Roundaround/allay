@@ -25,6 +25,7 @@ import org.gradle.api.Task;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.file.FileCollection;
+import org.gradle.api.file.FileSystemLocation;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.JavaExec;
@@ -364,14 +365,23 @@ public final class RunConfigConfigurator implements Configurator {
                     // which stays stable across the two cache layouts
                     // even when transitive resolution picks a different
                     // group spelling.
+                    // CC-safe dedup: capturing a Configuration in the .map
+                    // lambda below would fail config-cache serialization with
+                    // "cannot serialize a lambda that captures or accepts a
+                    // parameter of type org.gradle.api.artifacts.Configuration".
+                    // Route the runtimeClasspath contents through its
+                    // getElements() Provider so the zipped BiFunction only
+                    // sees CC-safe types (List<File>, Set<FileSystemLocation>).
                     Configuration runtimeClasspath =
                             project.getConfigurations().getByName("runtimeClasspath");
-                    Provider<List<File>> runtimeClasspathDedupedProvider = launchClasspath
-                            .map(installFiles -> {
+                    Provider<List<File>> runtimeClasspathDedupedProvider = launchClasspath.zip(
+                            runtimeClasspath.getElements(),
+                            (installFiles, runtimeElements) -> {
                                 java.util.Set<String> installNames = installFiles.stream()
                                         .map(File::getName)
                                         .collect(java.util.stream.Collectors.toSet());
-                                return runtimeClasspath.getFiles().stream()
+                                return runtimeElements.stream()
+                                        .map(FileSystemLocation::getAsFile)
                                         .filter(f -> !installNames.contains(f.getName()))
                                         .toList();
                             });
