@@ -226,7 +226,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
             modsEntry.set("displayName", "${modId}");
         }
         if (!modsEntry.contains("logoFile")) {
-            modsEntry.set("logoFile", "icon.png");
+            modsEntry.set("logoFile", "assets/${modId}/icon.png");
         }
     }
 
