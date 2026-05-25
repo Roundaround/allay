@@ -37,7 +37,7 @@ public abstract class DisableForgeEarlyWindowTask extends DefaultTask {
     private static final String CONFIG_KEY = "earlyWindowControl";
 
     public DisableForgeEarlyWindowTask() {
-        setGroup("Allay: setup");
+        setGroup(me.roundaround.allay.AllayTaskGroups.SETUP);
         setDescription(
                 "Write earlyWindowControl=false into <runDir>/config/fml.toml so Forge skips its "
                         + "fmlearlydisplay splash (Wayland GLFW workaround).");
