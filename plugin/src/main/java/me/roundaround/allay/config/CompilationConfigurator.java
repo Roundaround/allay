@@ -14,6 +14,7 @@ import org.gradle.api.artifacts.dsl.RepositoryHandler;
 import org.gradle.api.plugins.BasePluginExtension;
 import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.plugins.JavaPluginExtension;
+import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.compile.JavaCompile;
 
@@ -66,10 +67,22 @@ public final class CompilationConfigurator implements Configurator {
     private void configureProjectIdentity(Project project) {
         project.setGroup(properties.groupId.get());
         project.setVersion(properties.fullVersion().get());
+
+        AllayExtension extension = project.getExtensions().getByType(AllayExtension.class);
+        Property<String> archivesSuffix = extension.getArchivesSuffix();
+        if (activeLoader != null) {
+            archivesSuffix.convention(properties.loader);
+        }
+
+        Provider<String> derivedArchivesName = properties.modId.zip(
+                archivesSuffix,
+                (id, suffix) -> suffix.isEmpty() ? id : id + "-" + suffix
+        ).orElse(properties.modId);
+
         project.getExtensions()
                 .getByType(BasePluginExtension.class)
                 .getArchivesName()
-                .set(properties.modId.get());
+                .set(derivedArchivesName);
     }
 
     private void configureJava(Project project) {

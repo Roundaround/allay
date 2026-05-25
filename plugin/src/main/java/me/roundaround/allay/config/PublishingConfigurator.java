@@ -7,6 +7,8 @@ import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.publishing.OpenLocalMavenRepoTask;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.repositories.PasswordCredentials;
+import org.gradle.api.plugins.BasePluginExtension;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.publish.PublishingExtension;
 import org.gradle.api.publish.maven.MavenPublication;
 import org.gradle.api.tasks.TaskProvider;
@@ -52,6 +54,10 @@ public final class PublishingConfigurator implements Configurator {
 
     @Override
     public void apply(Project project) {
+        Provider<String> archivesName = project.getExtensions()
+                .getByType(BasePluginExtension.class)
+                .getArchivesName();
+
         // openMavenLocalRepo is always available — it's a developer convenience
         // task that doesn't depend on creds or any publication state.
         TaskProvider<OpenLocalMavenRepoTask> openLocal = project.getTasks().register(
@@ -59,7 +65,7 @@ public final class PublishingConfigurator implements Configurator {
                     task.getMavenLocalUrl().set(project.provider(() ->
                             project.getRepositories().mavenLocal().getUrl().toString()));
                     task.getGroupId().set(properties.groupId);
-                    task.getModId().set(properties.modId);
+                    task.getModId().set(archivesName);
                     task.getFullVersion().set(properties.fullVersion());
                 });
 
@@ -76,7 +82,7 @@ public final class PublishingConfigurator implements Configurator {
         publishing.getPublications().register(
                 PUBLICATION_NAME, MavenPublication.class, publication -> {
                     publication.setGroupId(properties.groupId.get());
-                    publication.setArtifactId(properties.modId.get());
+                    publication.setArtifactId(archivesName.get());
                     publication.setVersion(properties.fullVersion().get());
                 });
 

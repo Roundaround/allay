@@ -49,6 +49,7 @@ public abstract class AllayExtension {
     private final Property<String> description;
     private final ListProperty<String> authors;
     private final Property<String> repository;
+    private final Property<String> archivesSuffix;
 
     private boolean configuredForLibrary = false;
     private boolean configuredForLoaderNeutralLibrary = false;
@@ -64,6 +65,7 @@ public abstract class AllayExtension {
         this.description = objects.property(String.class);
         this.authors = objects.listProperty(String.class);
         this.repository = objects.property(String.class);
+        this.archivesSuffix = objects.property(String.class);
     }
 
     /**
@@ -166,6 +168,18 @@ public abstract class AllayExtension {
         return repository;
     }
 
+    /**
+     * Suffix appended to {@code mod_id} when deriving {@code archivesName}
+     * and the Maven {@code artifactId}. Convention is the {@code loader}
+     * property value for per-loader subprojects (set by
+     * {@link me.roundaround.allay.config.CompilationConfigurator}); absent
+     * for loader-neutral and umbrella projects. Override to use a custom
+     * suffix or {@code .set("")} to suppress the suffix entirely.
+     */
+    public Property<String> getArchivesSuffix() {
+        return archivesSuffix;
+    }
+
     public void constants(Action<? super ConstantsExtension> action) {
         action.execute(constants);
     }
@@ -228,5 +242,6 @@ public abstract class AllayExtension {
         description.convention(parent.getDescription());
         authors.convention(parent.getAuthors());
         repository.convention(parent.getRepository());
+        archivesSuffix.convention(parent.getArchivesSuffix());
     }
 }
