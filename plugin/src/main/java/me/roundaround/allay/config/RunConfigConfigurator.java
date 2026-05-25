@@ -749,6 +749,14 @@ public final class RunConfigConfigurator implements Configurator {
         if (kind == RunConfigSpec.Kind.SERVER) {
             task.args("--nogui");
         }
+
+        // GLFW 3.4+ auto-selects Wayland when WAYLAND_DISPLAY is set,
+        // but Minecraft treats the "window position unavailable" callback
+        // as fatal. Force XWayland for client launches on Wayland sessions.
+        if (kind == RunConfigSpec.Kind.CLIENT
+                && System.getenv("WAYLAND_DISPLAY") != null) {
+            task.environment("GLFW_PLATFORM", "x11");
+        }
     }
 
     private static String readMainClass(Path manifestFile) {
@@ -798,6 +806,10 @@ public final class RunConfigConfigurator implements Configurator {
         Map<String, String> systemProperties = new LinkedHashMap<>(userdev.systemProperties());
 
         Map<String, String> envTemplates = new LinkedHashMap<>(userdev.environment());
+        if (kind == RunConfigSpec.Kind.CLIENT
+                && System.getenv("WAYLAND_DISPLAY") != null) {
+            envTemplates.putIfAbsent("GLFW_PLATFORM", "x11");
+        }
 
         List<String> programArgTemplates = new ArrayList<>();
         if (userdev.isPresent()) {
