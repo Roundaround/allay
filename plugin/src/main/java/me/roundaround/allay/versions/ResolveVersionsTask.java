@@ -90,6 +90,10 @@ public abstract class ResolveVersionsTask extends DefaultTask {
 
         getLogger().lifecycle("Allay: cache written to {}", target);
         logSummary(pairing);
+        getLogger().lifecycle("");
+        getLogger().lifecycle("After a minecraft_version change, also run:");
+        getLogger().lifecycle("  ./gradlew prepareDevWorld    — re-initialize dev world for the new MC version");
+        getLogger().lifecycle("  ./gradlew clean build        — game JARs + libraries re-fetch automatically");
     }
 
     private void logSummary(VersionDefaults.VersionPairing pairing) {

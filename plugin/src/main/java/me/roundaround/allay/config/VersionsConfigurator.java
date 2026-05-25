@@ -48,7 +48,9 @@ public final class VersionsConfigurator implements Configurator {
             task.setGroup(AllayTaskGroups.SETUP);
             task.setDescription(
                     "Fetch latest stable versions from the canonical mavens"
-                            + " and write to the per-user Allay version cache (AL-010).");
+                            + " and write to the per-user Allay version cache."
+                            + " Must be run after every minecraft_version change"
+                            + " when using 'latest' sentinels in gradle.properties.");
 
             // Convention wires the project's minecraft_version property
             // into the task; --mc CLI override (declared via @Option on

@@ -155,10 +155,12 @@ public final class VersionDefaults {
             throw new GradleException(
                     "Allay: loader_version=" + SENTINEL + " requested for loader=" + loaderName
                             + " at minecraft_version=" + minecraftVersion
-                            + " but neither the curated table nor the per-user cache has"
-                            + " a value validated for this combination."
-                            + " Set loader_version explicitly in gradle.properties,"
-                            + " or run :allayResolveVersions to refresh the cache.");
+                            + " but no value is available for this combination.\n\n"
+                            + "Fix: run `./gradlew allayResolveVersions` to refresh the\n"
+                            + "per-user cache. This task must be run after every\n"
+                            + "minecraft_version change.\n\n"
+                            + "Alternatively, set loader_version to an explicit version"
+                            + " in gradle.properties.");
         }
         return resolved;
     }
@@ -263,25 +265,35 @@ public final class VersionDefaults {
                 : VersionDefaultsCache.readOrNull(VersionDefaultsCache.resolve(cacheRoot, minecraftVersion));
         VersionPairing merged = VersionDefaultsCache.merge(base, cached);
         if (merged == null) {
+            String cachePath = cacheRoot == null
+                    ? "<gradleUserHome>/caches/allay/versions/" + minecraftVersion + ".json"
+                    : VersionDefaultsCache.resolve(cacheRoot, minecraftVersion).toString();
             throw new GradleException(
                     "Allay: " + propertyName + "=" + SENTINEL + " requested for"
                             + " minecraft_version=" + minecraftVersion
-                            + " but neither the curated table nor the per-user version"
-                            + " cache has a row for this version."
-                            + " Known versions (static table): " + knownMinecraftVersions() + "."
-                            + " Either set " + propertyName + " explicitly, pick a known"
-                            + " minecraft_version, or run :allayResolveVersions to populate"
-                            + " the cache for this MC version.");
+                            + " but no version data is available.\n\n"
+                            + "The curated table does not cover MC " + minecraftVersion
+                            + " (known: " + knownMinecraftVersions() + "),\n"
+                            + "and no per-user cache exists at: " + cachePath + "\n\n"
+                            + "Fix: run `./gradlew allayResolveVersions` to fetch the latest\n"
+                            + "versions from the canonical mavens for MC " + minecraftVersion + ".\n"
+                            + "This task must be run after every minecraft_version change.\n\n"
+                            + "Alternatively, set " + propertyName + " to an explicit version"
+                            + " in gradle.properties.");
         }
         return merged;
     }
 
     private static GradleException missing(String minecraftVersion, String propertyName) {
         return new GradleException(
-                "Allay: " + propertyName + "=" + SENTINEL + " requested at"
+                "Allay: " + propertyName + "=" + SENTINEL + " requested for"
                         + " minecraft_version=" + minecraftVersion
-                        + " but no value is validated for this combination."
-                        + " Set " + propertyName + " explicitly in gradle.properties.");
+                        + " but the resolved version data has no value for this field.\n\n"
+                        + "Fix: run `./gradlew allayResolveVersions` to refresh the\n"
+                        + "per-user cache. This task must be run after every\n"
+                        + "minecraft_version change.\n\n"
+                        + "Alternatively, set " + propertyName + " to an explicit version"
+                        + " in gradle.properties.");
     }
 
     private VersionDefaults() {

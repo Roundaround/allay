@@ -1,5 +1,7 @@
 package me.roundaround.allay;
 
+import me.roundaround.allay.versions.VersionDefaults;
+import me.roundaround.allay.versions.VersionDefaultsCache;
 import me.roundaround.allay.config.AnnotationsConfigurator;
 import me.roundaround.allay.config.BootstrapConfigurator;
 import me.roundaround.allay.config.CleanupConfigurator;
@@ -104,6 +106,7 @@ public class AllayPlugin implements Plugin<Project> {
         }
 
         properties.validateRequired();
+        warnIfSentinelCacheMissing(project, properties);
 
         if (properties.loaderNeutral.get()) {
             // Trove TR-003 loader-neutral library mode: this subproject
@@ -278,5 +281,51 @@ public class AllayPlugin implements Plugin<Project> {
      */
     private static boolean isUmbrellaProject(Project project, AllayProperties properties) {
         return !properties.loaderVersion.isPresent() && !project.getSubprojects().isEmpty();
+    }
+
+    /**
+     * Early warning when {@code =latest} sentinels are in use but the
+     * version cache doesn't exist for the current MC version. Logs a
+     * lifecycle message pointing the user to {@code :allayResolveVersions}
+     * before the build fails deeper in the configurator chain with a less
+     * obvious error. Only checks file existence — doesn't resolve the
+     * Provider chain (that stays lazy for CC correctness).
+     */
+    private static void warnIfSentinelCacheMissing(Project project, AllayProperties properties) {
+        boolean hasSentinel = hasSentinelValue(properties.loaderVersion)
+                || hasSentinelValue(properties.fabricVersion)
+                || hasSentinelValue(properties.modMenuVersion);
+        if (!hasSentinel) {
+            return;
+        }
+
+        String mc = properties.minecraftVersion.getOrNull();
+        if (mc == null) {
+            return;
+        }
+
+        java.nio.file.Path cachePath = VersionDefaultsCache.resolve(properties.allayCacheRoot(), mc);
+        if (java.nio.file.Files.isRegularFile(cachePath)) {
+            return;
+        }
+
+        // Check if the static table covers this MC version — if so, the
+        // sentinels will still resolve fine without a cache file.
+        if (VersionDefaults.get(mc) != null) {
+            return;
+        }
+
+        project.getLogger().warn(
+                "Allay: one or more version properties use '{}' but no version data"
+                        + " exists for MC {}.\n"
+                        + "  Run `./gradlew allayResolveVersions` to fetch versions from"
+                        + " the canonical mavens.\n"
+                        + "  This task must be run after every minecraft_version change.",
+                VersionDefaults.SENTINEL, mc);
+    }
+
+    private static boolean hasSentinelValue(org.gradle.api.provider.Provider<String> provider) {
+        String val = provider.getOrNull();
+        return val != null && VersionDefaults.isSentinel(val);
     }
 }
