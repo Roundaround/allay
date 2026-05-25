@@ -300,12 +300,12 @@ public final class LibraryBundleConfigurator implements Configurator {
         // MixinConfigs attribute (not from mods.toml [[mixins]]). Stamp
         // the attribute at execution time after populateModResources has
         // generated the prefixed config files.
+        File resourcesDir = project.getExtensions()
+                .getByType(org.gradle.api.plugins.JavaPluginExtension.class)
+                .getSourceSets()
+                .getByName(org.gradle.api.tasks.SourceSet.MAIN_SOURCE_SET_NAME)
+                .getOutput().getResourcesDir();
         task.doFirst("stampMixinConfigsManifest", action -> {
-            File resourcesDir = project.getExtensions()
-                    .getByType(org.gradle.api.plugins.JavaPluginExtension.class)
-                    .getSourceSets()
-                    .getByName(org.gradle.api.tasks.SourceSet.MAIN_SOURCE_SET_NAME)
-                    .getOutput().getResourcesDir();
             if (resourcesDir == null || !resourcesDir.isDirectory()) return;
             String[] configs = resourcesDir.list((dir, name) -> name.endsWith(".mixins.json"));
             if (configs != null && configs.length > 0) {
