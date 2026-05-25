@@ -20,12 +20,9 @@ class ConstantsExtensionTest {
     }
 
     @Test
-    void disabledByDefaultUntilValueAdded() {
+    void enabledByDefault() {
         ConstantsExtension ext = newExtension();
-        assertFalse(ext.isEnabled(), "no values, no explicit setting → disabled");
-
-        ext.put("FOO", 42);
-        assertTrue(ext.isEnabled(), "adding a value implicitly enables");
+        assertTrue(ext.isEnabled(), "enabled by default");
     }
 
     @Test
@@ -87,7 +84,7 @@ class ConstantsExtensionTest {
         ext.put("BAR", 2);
         ext.clear();
         assertEquals(Map.of(), ext.getValues());
-        assertFalse(ext.isEnabled(), "after clear with no explicit setting → disabled again");
+        assertTrue(ext.isEnabled(), "enabled by default regardless of user values");
     }
 
     @Test

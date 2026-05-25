@@ -3,8 +3,7 @@ package me.roundaround.allay.dsl;
 /**
  * The Maven {@code group:id} prefix of the bundled library, plus every
  * derived name the bundling pipeline emits — Shadow relocation source,
- * generated {@code BundleInfo} FQN, asset namespace, per-module artifact
- * id (SPEC §4.0, §5.4, §5.7, §5.9).
+ * asset namespace, per-module artifact id (SPEC §4.0, §5.4, §5.9).
  *
  * <p>This is a single source of truth so changing {@code library_id}
  * propagates everywhere it should without searching for hardcoded strings.
@@ -57,11 +56,6 @@ public record LibraryIdentity(String group, String id) {
     /** Public package prefix the library publishes its types under. */
     public String packagePrefix() {
         return group + "." + id;
-    }
-
-    /** Fully-qualified class name of the generated consumer-info contract. */
-    public String bundleInfoClass() {
-        return packagePrefix() + ".gen.BundleInfo";
     }
 
     /** Asset namespace under which the library publishes resources. */

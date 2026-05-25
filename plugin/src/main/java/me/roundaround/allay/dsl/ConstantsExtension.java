@@ -14,9 +14,8 @@ import java.util.Map;
  *
  * <p>Enable semantics:
  * <ul>
- *   <li>Default: enabled implicitly when at least one user value is added.</li>
- *   <li>{@code setEnabled(true)}: forcibly enabled even with no values.</li>
- *   <li>{@code setEnabled(false)}: forcibly disabled even with values.</li>
+ *   <li>Default: enabled (generates GROUP_ID, MOD_ID, VERSION, etc.).</li>
+ *   <li>{@code setEnabled(false)}: forcibly disabled.</li>
  * </ul>
  *
  * <p>Only String and the eight primitive wrapper types (Integer, Long,
@@ -47,7 +46,7 @@ public abstract class ConstantsExtension {
         if (explicitEnabled != null) {
             return explicitEnabled;
         }
-        return !values.isEmpty();
+        return true;
     }
 
     /**

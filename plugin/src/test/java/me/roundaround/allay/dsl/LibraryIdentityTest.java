@@ -34,7 +34,6 @@ class LibraryIdentityTest {
     void derivedAccessorsMatchSpec() {
         LibraryIdentity id = LibraryIdentity.parse("me.roundaround:trove");
         assertEquals("me.roundaround.trove", id.packagePrefix());
-        assertEquals("me.roundaround.trove.gen.BundleInfo", id.bundleInfoClass());
         assertEquals("trove", id.assetNamespace());
     }
 

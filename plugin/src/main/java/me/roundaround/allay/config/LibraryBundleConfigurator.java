@@ -6,7 +6,6 @@ import me.roundaround.allay.AllayVersion;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.BundledLibraryArtifact;
 import me.roundaround.allay.dsl.LibraryIdentity;
-import me.roundaround.allay.library.GenerateBundleInfoTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
@@ -73,47 +72,14 @@ public final class LibraryBundleConfigurator implements Configurator {
         // an empty file list and the Shadow task degrades to a plain JAR copy.
         registerBundleConfigurations(project);
 
-        // generateBundleInfo always registered too — at execution time it
-        // walks libBundle's resolved artifacts and emits one BundleInfo.java
-        // per bundled library. Empty input = empty output (no-op).
-        TaskProvider<GenerateBundleInfoTask> generateBundleInfo = project.getTasks().register(
-                "generateBundleInfo", GenerateBundleInfoTask.class, task -> {
-                    task.getGroupId().set(properties.groupId);
-                    task.getModId().set(properties.modId);
-                    task.getModVersion().set(properties.modVersion);
-                    task.getMinecraftVersion().set(properties.minecraftVersion);
-                    task.getFullVersion().set(properties.fullVersion());
-                    task.getOutputDirectory().set(
-                            project.getLayout().getBuildDirectory().dir("generated/sources/java/bundle-info"));
-                    // Wire libBundle's resolved artifacts via a CC-friendly
-                    // mapping — ResolvedArtifactResult is not directly
-                    // serializable by the configuration cache, so we map each
-                    // one to a vanilla BundledLibraryArtifact record (group,
-                    // id, file) at task-input materialization time. Empty
-                    // bundle → empty input → task emits nothing.
-                    Configuration bundle = project.getConfigurations()
-                            .getByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME);
-                    task.getLibraryArtifacts().set(
-                            bundle.getIncoming().getArtifacts().getResolvedArtifacts()
-                                    .map(LibraryBundleConfigurator::toBundledArtifacts));
-                    task.getLibraryBundleJars().from(bundle);
-                });
-
-        // Wire BundleInfo source dir into the main source set (always — when
-        // no libraries are bundled, the dir is empty and harmless).
-        wireBundleInfoIntoSourceSet(project, generateBundleInfo);
-
         // Register the shadowJar configuration action HERE (in apply, not
         // afterEvaluate) so consumer customizations via
         // tasks.named<ShadowJar>("shadowJar") { ... } run AFTER ours and win
         // on conflict.
         registerShadowJarConfigurationAction(project, extension);
 
-        // Disable generateBundleInfo + shadowJar when this project IS the
-        // library (libraryMode) — the library doesn't bundle itself.
         project.afterEvaluate(p -> {
             if (extension.isLibraryMode()) {
-                generateBundleInfo.configure(t -> t.setEnabled(false));
                 return;
             }
             // Hook shadowJar into assemble whenever bundling MIGHT be active
@@ -240,13 +206,6 @@ public final class LibraryBundleConfigurator implements Configurator {
         configurations.named("runtimeClasspath", c -> c.extendsFrom(configurations.getByName(bundleName)));
         configurations.named("testCompileClasspath", c -> c.extendsFrom(configurations.getByName(bundleName)));
         configurations.named("testRuntimeClasspath", c -> c.extendsFrom(configurations.getByName(bundleName)));
-    }
-
-    private static void wireBundleInfoIntoSourceSet(
-            Project project, TaskProvider<GenerateBundleInfoTask> generateBundleInfo) {
-        JavaPluginExtension java = project.getExtensions().getByType(JavaPluginExtension.class);
-        SourceSet main = java.getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME);
-        main.getJava().srcDir(generateBundleInfo);
     }
 
     /**
