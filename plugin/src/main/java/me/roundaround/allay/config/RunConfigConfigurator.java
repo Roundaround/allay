@@ -157,20 +157,23 @@ public final class RunConfigConfigurator implements Configurator {
                     "server", server, runDir, version));
             specs.add(buildAuthenticatedSpec(project, "runClientAuthenticated",
                     "client (authenticated)"));
-            // AL-013: no-mod siblings. Same launch shape as their canonical
-            // counterparts; the JavaExec side omits the consumer source-set
-            // output from the classpath (see registerJavaExecTask noMod=true).
-            // Spec-level (and therefore IDE-config-level) representation is
-            // identical to the with-mod counterpart for now — the IDE rebuilds
-            // classpath from the Gradle project's runtimeClasspath +
-            // mainSourceSet output, which would still pull the mod in. The
-            // valuable surface is the gradle invocation: `./gradlew runClientNoMod`
-            // launches a fresh client without the consumer's mod loaded, which
-            // is what A/B "is this the mod's fault?" reproductions need.
-            specs.add(buildSpec(project, RunConfigSpec.Kind.CLIENT, "runClientNoMod",
-                    "client (no mod)", client, runDir, version));
-            specs.add(buildSpec(project, RunConfigSpec.Kind.SERVER, "runServerNoMod",
-                    "server (no mod)", server, runDir, version));
+            // AL-013: no-mod siblings. The JavaExec side omits the consumer
+            // source-set output + libBundle from the classpath
+            // (registerJavaExecTask's noMod=true branch), but if the IDE
+            // emission stayed Application-style the IDE would rebuild
+            // classpath from the module's mainSourceSet at launch time and
+            // pull the mod back in. Emit as GRADLE_TASK so IntelliJ /
+            // Eclipse-Buildship invoke `./gradlew :runClient[Server]NoMod`,
+            // which already produces the correct exclusion. Same trade as
+            // `runClientAuthenticated` above: slightly slower IDE launch
+            // (Gradle init) and no in-IDE debugger attach (use
+            // `--debug-jvm`), but a guaranteed-correct classpath. VS Code
+            // skips GRADLE_TASK specs entirely (see VsCodeRunConfigWriter)
+            // — the consumer can invoke via the vscode-gradle task picker.
+            specs.add(buildNoModSpec(project, RunConfigSpec.Kind.CLIENT,
+                    "runClientNoMod", "client (no mod)"));
+            specs.add(buildNoModSpec(project, RunConfigSpec.Kind.SERVER,
+                    "runServerNoMod", "server (no mod)"));
             return specs;
         });
 
@@ -863,7 +866,9 @@ public final class RunConfigConfigurator implements Configurator {
                 programArgTemplates,
                 "runtimeClasspath",
                 ideaModuleName(project),
-                project.getName());
+                project.getName(),
+                RunConfigSpec.LaunchStyle.APPLICATION,
+                project.getPath());
     }
 
     /**
@@ -894,7 +899,47 @@ public final class RunConfigConfigurator implements Configurator {
                 "runtimeClasspath",
                 ideaModuleName(project),
                 project.getName(),
-                RunConfigSpec.LaunchStyle.GRADLE_TASK);
+                RunConfigSpec.LaunchStyle.GRADLE_TASK,
+                project.getPath());
+    }
+
+    /**
+     * Build the spec for one of the {@code run{Client,Server}NoMod}
+     * siblings (AL-013), marked
+     * {@link RunConfigSpec.LaunchStyle#GRADLE_TASK} so the IDE writers
+     * emit a Gradle-task wrapper. The Gradle task's {@code noMod=true}
+     * branch in {@link #registerJavaExecTask} already omits the
+     * consumer source-set output + libBundle from the launch classpath;
+     * delegating IDE launches to that task is the cleanest way to keep
+     * the IDE-side classpath in sync. (An Application-style IDE config
+     * would have the IDE rebuild classpath from the module's
+     * mainSourceSet at launch time and re-introduce the mod.)
+     */
+    private RunConfigSpec buildNoModSpec(
+            Project project, RunConfigSpec.Kind kind, String taskName, String displayName) {
+        String mainClass = kind == RunConfigSpec.Kind.CLIENT
+                ? activeLoader.clientMainClass()
+                : activeLoader.serverMainClass();
+        return new RunConfigSpec(
+                taskName,
+                displayName,
+                "Launches the Minecraft "
+                        + (kind == RunConfigSpec.Kind.CLIENT ? "client" : "server")
+                        + " (" + activeLoader.id()
+                        + " loader) WITHOUT the consumer's mod loaded — useful for A/B repros.",
+                kind,
+                mainClass,
+                new File(project.getProjectDir(), "run"),
+                List.of(),
+                List.of(),
+                Map.of(),
+                Map.of(),
+                List.of(),
+                "runtimeClasspath",
+                ideaModuleName(project),
+                project.getName(),
+                RunConfigSpec.LaunchStyle.GRADLE_TASK,
+                project.getPath());
     }
 
     private static String ideaModuleName(Project project) {

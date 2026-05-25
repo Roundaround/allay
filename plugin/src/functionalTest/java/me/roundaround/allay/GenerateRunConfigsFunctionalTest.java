@@ -180,6 +180,75 @@ class GenerateRunConfigsFunctionalTest {
     }
 
     @Test
+    void emitsNoModSpecsAsGradleRunConfigurationsInIdeaAndEclipse() throws IOException {
+        // AL-013: runClient[Server]NoMod must launch with the consumer's
+        // mod NOT on the classpath. The JavaExec side already omits the
+        // source-set output, but an Application-style IDE config would
+        // have the IDE rebuild classpath from the module's mainSourceSet
+        // at IDE-launch time and pull the mod back in. The fix: emit
+        // them as GRADLE_TASK so the IDE invokes the Gradle task
+        // (already correct) rather than building its own JVM launch.
+        new File(projectDir, ".idea").mkdirs();
+        new File(projectDir, ".project").createNewFile();
+        primeStubs("0.16.0", "fabric");
+
+        run("generateRunConfigs");
+
+        // IntelliJ: sanitized "client (no mod)" → "client__no_mod_.xml"
+        File ideaNoModClient = new File(projectDir,
+                ".idea/runConfigurations/client__no_mod_.xml");
+        File ideaNoModServer = new File(projectDir,
+                ".idea/runConfigurations/server__no_mod_.xml");
+        assertTrue(ideaNoModClient.exists(),
+                "no-mod client config emitted under .idea/runConfigurations/: "
+                        + ideaNoModClient);
+        assertTrue(ideaNoModServer.exists(),
+                "no-mod server config emitted under .idea/runConfigurations/: "
+                        + ideaNoModServer);
+        String ideaClient = Files.readString(ideaNoModClient.toPath(), StandardCharsets.UTF_8);
+        assertTrue(ideaClient.contains("type=\"GradleRunConfiguration\""),
+                "no-mod IDEA config is a GradleRunConfiguration, not Application: "
+                        + ideaClient);
+        assertTrue(ideaClient.contains(":runClientNoMod"),
+                "wraps the :runClientNoMod Gradle task: " + ideaClient);
+
+        // Eclipse: sanitized "client (no mod)" → "client__no_mod_.launch"
+        File eclipseNoModClient = new File(projectDir,
+                ".eclipse/launches/client__no_mod_.launch");
+        assertTrue(eclipseNoModClient.exists(),
+                "no-mod client emitted as .eclipse/launches/*.launch: "
+                        + eclipseNoModClient);
+        String eclipseClient = Files.readString(eclipseNoModClient.toPath(),
+                StandardCharsets.UTF_8);
+        assertTrue(eclipseClient.contains(
+                        "org.eclipse.buildship.core.launch.runconfiguration"),
+                "no-mod Eclipse config is a Buildship launch: " + eclipseClient);
+        assertTrue(eclipseClient.contains("value=\":runClientNoMod\""),
+                "wraps the :runClientNoMod Gradle task: " + eclipseClient);
+    }
+
+    @Test
+    void vscodeLaunchJsonSkipsNoModSpecs() throws IOException {
+        // Same VS Code policy as runClientAuthenticated: GRADLE_TASK
+        // specs are skipped in launch.json because vscode-gradle owns
+        // Gradle-task invocation through its task picker, and
+        // launch.json has no first-class "invoke this Gradle task" form.
+        new File(projectDir, ".vscode").mkdirs();
+        primeStubs("0.16.0", "fabric");
+
+        run("generateRunConfigs");
+
+        File launchJson = new File(projectDir, ".vscode/launch.json");
+        assertTrue(launchJson.exists());
+        String contents = Files.readString(launchJson.toPath(), StandardCharsets.UTF_8);
+        assertFalse(contents.contains("no mod"),
+                "no-mod entries skipped in VS Code launch.json (vscode-gradle handles invocation): "
+                        + contents);
+        assertFalse(contents.contains("runClientNoMod"),
+                "no-mod entries skipped in VS Code launch.json: " + contents);
+    }
+
+    @Test
     void rerunRefreshesMarkedConfigsAndPreservesUnmarkedOnes() throws IOException {
         new File(projectDir, ".idea").mkdirs();
         primeStubs("0.16.0", "fabric");
