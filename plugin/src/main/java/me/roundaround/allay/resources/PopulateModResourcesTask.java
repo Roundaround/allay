@@ -566,8 +566,8 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
                     entry.getKey().assetNamespace()));
         }
 
-        Path source = resourcesDir == null ? null : resourcesDir.resolve(sourcePath);
-        boolean consumerExists = source != null && Files.isRegularFile(source);
+        Path source = resolveClassTweakerSource(resourcesDir, sourcePath);
+        boolean consumerExists = source != null;
 
         if (!consumerExists && librarySources.isEmpty()) {
             return;
@@ -614,6 +614,24 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
             Files.writeString(target,
                     me.roundaround.allay.classtweaker.AccessTransformerWriter.write(merged));
         }
+    }
+
+    private Path resolveClassTweakerSource(Path primaryDir, String sourcePath) {
+        if (primaryDir != null) {
+            Path candidate = primaryDir.resolve(sourcePath);
+            if (Files.isRegularFile(candidate)) {
+                return candidate;
+            }
+        }
+        for (File extra : getAdditionalResourcesDirs().getFiles()) {
+            if (extra.isDirectory()) {
+                Path candidate = extra.toPath().resolve(sourcePath);
+                if (Files.isRegularFile(candidate)) {
+                    return candidate;
+                }
+            }
+        }
+        return null;
     }
 
     private static String readSourceManifest(Path resourcesDir, String relativePath) throws IOException {
