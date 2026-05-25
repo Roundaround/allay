@@ -50,6 +50,7 @@ public abstract class AllayExtension {
     private final ListProperty<String> authors;
     private final Property<String> repository;
     private final Property<String> archivesSuffix;
+    private final Property<String> commonSourcesDir;
 
     private boolean configuredForLibrary = false;
     private boolean configuredForLoaderNeutralLibrary = false;
@@ -66,6 +67,8 @@ public abstract class AllayExtension {
         this.authors = objects.listProperty(String.class);
         this.repository = objects.property(String.class);
         this.archivesSuffix = objects.property(String.class);
+        this.commonSourcesDir = objects.property(String.class);
+        this.commonSourcesDir.convention("common");
     }
 
     /**
@@ -180,6 +183,22 @@ public abstract class AllayExtension {
         return archivesSuffix;
     }
 
+    /**
+     * Name of the shared source directory whose {@code src/main/java} and
+     * {@code src/main/resources} subtrees are attached to every per-loader
+     * subproject under an umbrella. Resolved relative to the umbrella's
+     * project directory. Convention is {@code "common"}; set to {@code ""}
+     * to disable auto-detection.
+     *
+     * <p>Declared on the umbrella's {@code allay { … }} block and inherited
+     * by loader subprojects via {@link #inheritFrom}. Each subproject can
+     * override if needed, but the typical usage is a single umbrella-level
+     * declaration.
+     */
+    public Property<String> getCommonSourcesDir() {
+        return commonSourcesDir;
+    }
+
     public void constants(Action<? super ConstantsExtension> action) {
         action.execute(constants);
     }
@@ -243,5 +262,6 @@ public abstract class AllayExtension {
         authors.convention(parent.getAuthors());
         repository.convention(parent.getRepository());
         archivesSuffix.convention(parent.getArchivesSuffix());
+        commonSourcesDir.convention(parent.getCommonSourcesDir());
     }
 }

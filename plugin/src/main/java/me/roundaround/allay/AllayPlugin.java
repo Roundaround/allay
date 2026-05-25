@@ -3,6 +3,7 @@ package me.roundaround.allay;
 import me.roundaround.allay.config.AnnotationsConfigurator;
 import me.roundaround.allay.config.BootstrapConfigurator;
 import me.roundaround.allay.config.CleanupConfigurator;
+import me.roundaround.allay.config.CommonSourcesConfigurator;
 import me.roundaround.allay.config.CompilationConfigurator;
 import me.roundaround.allay.config.Configurator;
 import me.roundaround.allay.config.ConstantsConfigurator;
@@ -167,6 +168,7 @@ public class AllayPlugin implements Plugin<Project> {
         List<Configurator> configurators = List.of(
                 new CorePluginsConfigurator(properties),
                 new CompilationConfigurator(properties, activeLoader),
+                new CommonSourcesConfigurator(),
                 new GameArtifactConfigurator(properties, activeLoader),
                 new RunConfigConfigurator(properties, activeLoader),
                 new ConstantsConfigurator(properties, activeLoader),
