@@ -215,6 +215,64 @@ class LibraryBundleConfiguratorFunctionalTest {
     }
 
     @Test
+    void shadowJarConfigurationsClearedWhenDisabled() throws IOException {
+        // AL-049 regression guard. Shadow's default `configurations` list is
+        // `runtimeClasspath`, which transitively pulls in
+        // GameArtifactConfigurator's `p.files(launchClasspath)` — a
+        // FileCollection whose Provider reads parseLaunchProfile's output
+        // manifest at resolution time. When `publishToMavenLocal` triggers
+        // task-graph construction in library mode, Gradle walks shadowJar's
+        // inputs and tries to resolve runtimeClasspath, which fails with
+        // "Querying the mapped value of … before task 'parseLaunchProfile'
+        // has completed". The fix in registerShadowJarConfigurationAction
+        // clears shadowJar's configurations list whenever the task is going
+        // to be disabled, so the launch-profile-reading FileCollection
+        // doesn't get walked.
+        writeBuild("""
+                allay {
+                    configureForLibrary()
+                }
+                tasks.register("printShadowConfigs") {
+                    val shadow = tasks.named("shadowJar",
+                        com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar::class.java)
+                    doLast {
+                        val configs = shadow.get().configurations.get()
+                        println("SHADOW_CONFIGS_SIZE: " + configs.size)
+                    }
+                }
+                """);
+        writeGradleProperties("");
+
+        String out = run("printShadowConfigs").getOutput();
+        assertTrue(out.contains("SHADOW_CONFIGS_SIZE: 0"),
+                "library mode clears shadowJar's configurations so runtimeClasspath isn't walked: " + out);
+    }
+
+    @Test
+    void shadowJarConfigurationsClearedWhenNoLibBundleDeps() throws IOException {
+        // Sibling to shadowJarConfigurationsClearedWhenDisabled — same AL-049
+        // fix applies on the "no libBundle deps declared" branch (also
+        // disables shadowJar). This is the common case for consumer mods
+        // that pull a libBundle dep conditionally; without deps they hit
+        // the same task-graph-construction path as library mode.
+        writeBuild("""
+                tasks.register("printShadowConfigs") {
+                    val shadow = tasks.named("shadowJar",
+                        com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar::class.java)
+                    doLast {
+                        val configs = shadow.get().configurations.get()
+                        println("SHADOW_CONFIGS_SIZE: " + configs.size)
+                    }
+                }
+                """);
+        writeGradleProperties("");
+
+        String out = run("printShadowConfigs").getOutput();
+        assertTrue(out.contains("SHADOW_CONFIGS_SIZE: 0"),
+                "no-libBundle-deps clears shadowJar's configurations too: " + out);
+    }
+
+    @Test
     void multiLibraryBundleFromMultipleGroupsResolvesPerLibraryIdentities() throws IOException {
         // Stand up a fixture maven repo with two unrelated tiny JARs from
         // different groups, both on libBundle. The shadowJar's doFirst

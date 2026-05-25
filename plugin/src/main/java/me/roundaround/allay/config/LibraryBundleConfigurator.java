@@ -156,6 +156,20 @@ public final class LibraryBundleConfigurator implements Configurator {
         project.getTasks().named("shadowJar", ShadowJar.class, task -> {
             if (extension.isConfiguredForLibrary() || !hasLibraryDeps(project)) {
                 task.setEnabled(false);
+                // AL-049: clear the configurations Shadow shades from. Disabled
+                // tasks STILL get their inputs walked when Gradle builds the
+                // task graph — and Shadow's default input is
+                // `configurations.runtimeClasspath`, which transitively pulls
+                // in GameArtifactConfigurator's `p.files(launchClasspath)`
+                // FileCollection. That FileCollection's Provider resolves by
+                // reading `parseLaunchProfile`'s output manifest at config
+                // time, which Gradle rejects with "Querying the mapped value
+                // of … before task 'parseLaunchProfile' has completed".
+                // Clearing the configurations leaves shadowJar with just the
+                // (loader-agnostic) main source set output as its input,
+                // which doesn't trip the launch-profile read. The task is
+                // still in the graph but is a no-op skip at execution time.
+                task.getConfigurations().set(List.of());
                 return;
             }
             applyShadowJarConfiguration(project, task);
