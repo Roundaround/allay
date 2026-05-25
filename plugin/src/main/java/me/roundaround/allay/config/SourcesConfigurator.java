@@ -2,7 +2,6 @@ package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.game.GameCachePaths;
-import me.roundaround.allay.game.HoistedTaskNames;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.sources.GenGameSourcesTask;
@@ -186,15 +185,14 @@ public final class SourcesConfigurator implements Configurator {
     }
 
     /**
-     * Idempotent registration of {@code genGameSources_v{ver}} on the
-     * root project. Wired to {@code mergeMinecraftJars_v{ver}}'s joined
-     * JAR output +
-     * {@code resolveGameLibraries_v{ver}}'s downloaded library JARs.
+     * Idempotent registration of {@code genGameSources} on the root
+     * project. Wired to {@code mergeMinecraftJars}'s joined JAR output
+     * + {@code resolveGameLibraries}'s downloaded library JARs.
      */
     private static TaskProvider<GenGameSourcesTask> ensureGenGameSourcesRegistered(
             Project root, GameCachePaths paths, String version) {
         TaskContainer tasks = root.getTasks();
-        String genName = HoistedTaskNames.forVersion("genGameSources", version);
+        String genName = "genGameSources";
         if (tasks.getNames().contains(genName)) {
             return tasks.named(genName, GenGameSourcesTask.class);
         }
@@ -207,10 +205,10 @@ public final class SourcesConfigurator implements Configurator {
         // `clientJar` for now to avoid a property rename ripple; the
         // JAR being passed is semantically the merged artifact.
         TaskProvider<MergeMinecraftJarsTask> mergeJars =
-                tasks.named(HoistedTaskNames.forVersion("mergeMinecraftJars", version),
+                tasks.named("mergeMinecraftJars",
                         MergeMinecraftJarsTask.class);
         TaskProvider<ResolveGameLibrariesTask> resolveLibraries =
-                tasks.named(HoistedTaskNames.forVersion("resolveGameLibraries", version),
+                tasks.named("resolveGameLibraries",
                         ResolveGameLibrariesTask.class);
         Configuration vineflower = root.getConfigurations().getByName(VINEFLOWER_CONFIGURATION);
 

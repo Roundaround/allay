@@ -10,7 +10,6 @@ import me.roundaround.allay.game.FetchGameJarsTask;
 import me.roundaround.allay.game.FetchVersionManifestTask;
 import me.roundaround.allay.game.FetchVersionMetadataTask;
 import me.roundaround.allay.game.GameCachePaths;
-import me.roundaround.allay.game.HoistedTaskNames;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.game.RuleEvaluator;
@@ -65,19 +64,10 @@ import java.nio.file.Path;
  * task-graph wiring through {@code flatMap}/{@code .files(provider)}
  * propagates the dependency across the project boundary cleanly.
  *
- * <p>per-MC-version task naming. Loader subprojects
- * can now pin different {@code minecraft_version} values (NeoForge
- * 26.1.2.41-beta needs MC 26.1.2 bytecode while Forge 26.1-62.0.9
- * uses the MC 26.1 coord prefix); to make that work, the
- * MC-version-dependent root-hoisted tasks ({@code fetchVersionMetadata},
- * {@code fetchGameJars}, {@code mergeMinecraftJars},
- * {@code fetchAssetIndex}, {@code fetchAssets},
- * {@code resolveGameLibraries}, {@code extractNatives}) get a
- * {@code _v{ver}} suffix via {@link HoistedTaskNames#forVersion}. One
- * suffixed task per unique MC version coexists on root; each loader
- * subproject looks up the one for its own pin. Version-independent
- * tasks ({@code fetchVersionManifest}, {@code cleanGameArtifacts})
- * keep their plain names.
+ * <p>All hoisted tasks use plain names ({@code fetchGameJars},
+ * {@code resolveGameLibraries}, etc.) — every subproject in the build
+ * shares the same {@code minecraft_version} from the root
+ * {@code gradle.properties}.
  */
 public final class GameArtifactConfigurator implements Configurator {
 
@@ -146,14 +136,8 @@ public final class GameArtifactConfigurator implements Configurator {
                     task.getEtagFile().fileValue(paths.versionManifestEtag().toFile());
                 });
 
-        // every MC-version-dependent hoisted task
-        // gets a `_v{ver}` suffix in its registered name so multi-loader
-        // builds where loaders pin different `minecraft_version` values
-        // get one task chain per MC version without name collisions.
-        // Version-INDEPENDENT tasks (fetchVersionManifest above,
-        // cleanGameArtifacts below) keep their plain names.
         TaskProvider<FetchVersionMetadataTask> fetchMetadata = ensureRegistered(
-                root, HoistedTaskNames.forVersion("fetchVersionMetadata", version),
+                root, "fetchVersionMetadata",
                 FetchVersionMetadataTask.class, task -> {
                     task.getManifestFile().set(fetchManifest.flatMap(FetchVersionManifestTask::getOutputFile));
                     task.getMinecraftVersion().set(version);
@@ -161,7 +145,7 @@ public final class GameArtifactConfigurator implements Configurator {
                 });
 
         TaskProvider<FetchGameJarsTask> fetchGameJars = ensureRegistered(
-                root, HoistedTaskNames.forVersion("fetchGameJars", version),
+                root, "fetchGameJars",
                 FetchGameJarsTask.class, task -> {
                     task.getVersionMetadataFile().set(
                             fetchMetadata.flatMap(FetchVersionMetadataTask::getOutputFile));
@@ -178,7 +162,7 @@ public final class GameArtifactConfigurator implements Configurator {
         // @OnlyIn annotations the loader patches expect in context).
         ensureInstallertoolsConfiguration(root);
         ensureRegistered(
-                root, HoistedTaskNames.forVersion("mergeMinecraftJars", version),
+                root, "mergeMinecraftJars",
                 MergeMinecraftJarsTask.class, task -> {
                     task.getClientJar().set(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile));
                     task.getServerJar().set(fetchGameJars.flatMap(FetchGameJarsTask::getServerJarFile));
@@ -188,7 +172,7 @@ public final class GameArtifactConfigurator implements Configurator {
                 });
 
         TaskProvider<FetchAssetIndexTask> fetchAssetIndex = ensureRegistered(
-                root, HoistedTaskNames.forVersion("fetchAssetIndex", version),
+                root, "fetchAssetIndex",
                 FetchAssetIndexTask.class, task -> {
                     task.getVersionMetadataFile().set(
                             fetchMetadata.flatMap(FetchVersionMetadataTask::getOutputFile));
@@ -199,7 +183,7 @@ public final class GameArtifactConfigurator implements Configurator {
         // same as minecraft_version). We can't read the metadata at config time, so set the
         // input via a Provider chain that resolves at task input materialization.
         ensureRegistered(
-                root, HoistedTaskNames.forVersion("fetchAssets", version),
+                root, "fetchAssets",
                 FetchAssetsTask.class, task -> {
                     task.dependsOn(fetchAssetIndex);
                     task.getAssetIndexFile().set(root.getLayout().file(
@@ -217,7 +201,7 @@ public final class GameArtifactConfigurator implements Configurator {
                 });
 
         TaskProvider<ResolveGameLibrariesTask> resolveLibraries = ensureRegistered(
-                root, HoistedTaskNames.forVersion("resolveGameLibraries", version),
+                root, "resolveGameLibraries",
                 ResolveGameLibrariesTask.class, task -> {
                     task.getVersionMetadataFile().set(
                             fetchMetadata.flatMap(FetchVersionMetadataTask::getOutputFile));
@@ -229,7 +213,7 @@ public final class GameArtifactConfigurator implements Configurator {
         // configuration cache invalidates when system properties change.
         String currentOs = RuleEvaluator.OsInfo.current().name();
         ensureRegistered(
-                root, HoistedTaskNames.forVersion("extractNatives", version),
+                root, "extractNatives",
                 ExtractNativesTask.class, task -> {
                     task.getNativeJarsListFile().set(
                             resolveLibraries.flatMap(ResolveGameLibrariesTask::getNativeJarsListFile));

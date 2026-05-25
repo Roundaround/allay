@@ -10,7 +10,6 @@ import me.roundaround.allay.auth.CredentialsStore;
 import me.roundaround.allay.auth.MicrosoftAuthClient;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.game.GameCachePaths;
-import me.roundaround.allay.game.HoistedTaskNames;
 import me.roundaround.allay.game.RuleEvaluator;
 import me.roundaround.allay.install.InstallLoaderHeadlessTask;
 import me.roundaround.allay.install.ParseLaunchProfileTask;
@@ -114,11 +113,11 @@ public final class RunConfigConfigurator implements Configurator {
         // single-project build rootProject == project so the lookup still
         // works either way.
         TaskProvider<Task> fetchAssetsTask = project.getRootProject().getTasks()
-                .named(HoistedTaskNames.forVersion("fetchAssets", version));
+                .named("fetchAssets");
         TaskProvider<Task> extractNativesTask = project.getRootProject().getTasks()
-                .named(HoistedTaskNames.forVersion("extractNatives", version));
+                .named("extractNatives");
         TaskProvider<Task> fetchVersionMetadataTask = project.getRootProject().getTasks()
-                .named(HoistedTaskNames.forVersion("fetchVersionMetadata", version));
+                .named("fetchVersionMetadata");
 
         SourceSet mainSourceSet = project.getExtensions()
                 .getByType(JavaPluginExtension.class)
@@ -327,7 +326,7 @@ public final class RunConfigConfigurator implements Configurator {
                 // them and dropped them under the per-user game cache.
                 TaskProvider<me.roundaround.allay.game.ResolveGameLibrariesTask> resolveLibsTask =
                         project.getRootProject().getTasks().named(
-                                HoistedTaskNames.forVersion("resolveGameLibraries", minecraftVersion),
+                                "resolveGameLibraries",
                                 me.roundaround.allay.game.ResolveGameLibrariesTask.class);
                 task.classpath(project.files(resolveLibsTask.map(t ->
                         t.getLibrariesDirectory().get().getAsFileTree()
@@ -340,7 +339,7 @@ public final class RunConfigConfigurator implements Configurator {
                 if (activeLoader == LoaderProfile.FABRIC) {
                     TaskProvider<me.roundaround.allay.game.FetchGameJarsTask> fetchGameJars =
                             project.getRootProject().getTasks().named(
-                                    HoistedTaskNames.forVersion("fetchGameJars", minecraftVersion),
+                                    "fetchGameJars",
                                     me.roundaround.allay.game.FetchGameJarsTask.class);
                     task.classpath(project.files(fetchGameJars.flatMap(
                             me.roundaround.allay.game.FetchGameJarsTask::getClientJarFile)));

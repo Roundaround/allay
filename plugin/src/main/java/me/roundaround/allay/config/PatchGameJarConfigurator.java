@@ -2,7 +2,6 @@ package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.game.FetchGameJarsTask;
-import me.roundaround.allay.game.HoistedTaskNames;
 import me.roundaround.allay.gamepatch.PatchGameJarForInjectionTask;
 import me.roundaround.allay.install.InstallLoaderHeadlessTask;
 import me.roundaround.allay.runs.LoaderProfile;
@@ -65,7 +64,7 @@ public final class PatchGameJarConfigurator implements Configurator {
         SourceSet main = javaExt.getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME);
 
         TaskProvider<FetchGameJarsTask> fetchGameJars = project.getRootProject().getTasks()
-                .named(HoistedTaskNames.forVersion("fetchGameJars", version), FetchGameJarsTask.class);
+                .named("fetchGameJars", FetchGameJarsTask.class);
 
         // NeoForge / Forge: installProductionLoaderClient produces a
         // binpatched MC jar — layer consumer interface injections on

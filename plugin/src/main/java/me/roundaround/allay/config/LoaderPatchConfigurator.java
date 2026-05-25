@@ -2,7 +2,6 @@ package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.game.GameCachePaths;
-import me.roundaround.allay.game.HoistedTaskNames;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.loaderpatch.ApplyLoaderAccessTransformersTask;
 import me.roundaround.allay.loaderpatch.ApplyLoaderPatchesTask;
@@ -184,7 +183,7 @@ public final class LoaderPatchConfigurator implements Configurator {
         // GameCachePaths helper but the TaskProvider is the canonical
         // source for the source-jar location.
         TaskProvider<GenGameSourcesTask> genGameSources = project.getRootProject().getTasks()
-                .named(HoistedTaskNames.forVersion("genGameSources", mcVersion),
+                .named("genGameSources",
                         GenGameSourcesTask.class);
 
         // read the `mcp` coord from userdev's config.json,
@@ -277,7 +276,7 @@ public final class LoaderPatchConfigurator implements Configurator {
                 });
 
         TaskProvider<ResolveGameLibrariesTask> resolveLibraries = project.getRootProject().getTasks()
-                .named(HoistedTaskNames.forVersion("resolveGameLibraries", mcVersion),
+                .named("resolveGameLibraries",
                         ResolveGameLibrariesTask.class);
         Configuration jstConfig = project.getConfigurations().getByName(JST_CONFIGURATION);
 
