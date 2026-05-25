@@ -81,6 +81,8 @@ import java.util.concurrent.Callable;
  */
 public final class RunConfigConfigurator implements Configurator {
 
+    static final String DISABLE_FORGE_EARLY_WINDOW_TASK = "disableForgeEarlyWindow";
+
     private final AllayProperties properties;
     private final LoaderProfile activeLoader;
 
@@ -176,6 +178,20 @@ public final class RunConfigConfigurator implements Configurator {
                     "runServerNoMod", "server (no mod)"));
             return specs;
         });
+
+        // AL-045: Forge's fmlearlydisplay inits GLFW before MC's
+        // GLX._initGlfw can hint GLFW_PLATFORM_X11, crashing on
+        // Wayland. Disable the splash via fml.toml on Linux when the
+        // opt-out property is true (default).
+        if (activeLoader == LoaderProfile.FORGE
+                && properties.forgeDisableEarlyWindow.get()
+                && "linux".equalsIgnoreCase(currentOs)) {
+            File fmlToml = new File(new File(runDir, "config"), "fml.toml");
+            project.getTasks().register(
+                    DISABLE_FORGE_EARLY_WINDOW_TASK,
+                    me.roundaround.allay.gamepatch.DisableForgeEarlyWindowTask.class,
+                    task -> task.getFmlTomlFile().fileValue(fmlToml));
+        }
 
         registerJavaExecTask(project, "runClient", RunConfigSpec.Kind.CLIENT,
                 runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
@@ -289,6 +305,12 @@ public final class RunConfigConfigurator implements Configurator {
                 task.dependsOn(fetchAssetsTask, extractNativesTask);
             } else {
                 task.dependsOn(assembleTask, fetchAssetsTask, extractNativesTask);
+            }
+            if (kind == RunConfigSpec.Kind.CLIENT) {
+                try {
+                    task.dependsOn(project.getTasks().named(DISABLE_FORGE_EARLY_WINDOW_TASK));
+                } catch (org.gradle.api.UnknownTaskException ignored) {
+                }
             }
             if (activeLoader == LoaderProfile.NEOFORGE
                     || activeLoader == LoaderProfile.FORGE
@@ -749,14 +771,6 @@ public final class RunConfigConfigurator implements Configurator {
         if (kind == RunConfigSpec.Kind.SERVER) {
             task.args("--nogui");
         }
-
-        // GLFW 3.4+ auto-selects Wayland when WAYLAND_DISPLAY is set,
-        // but Minecraft treats the "window position unavailable" callback
-        // as fatal. Force XWayland for client launches on Wayland sessions.
-        if (kind == RunConfigSpec.Kind.CLIENT
-                && System.getenv("WAYLAND_DISPLAY") != null) {
-            task.environment("GLFW_PLATFORM", "x11");
-        }
     }
 
     private static String readMainClass(Path manifestFile) {
@@ -806,10 +820,6 @@ public final class RunConfigConfigurator implements Configurator {
         Map<String, String> systemProperties = new LinkedHashMap<>(userdev.systemProperties());
 
         Map<String, String> envTemplates = new LinkedHashMap<>(userdev.environment());
-        if (kind == RunConfigSpec.Kind.CLIENT
-                && System.getenv("WAYLAND_DISPLAY") != null) {
-            envTemplates.putIfAbsent("GLFW_PLATFORM", "x11");
-        }
 
         List<String> programArgTemplates = new ArrayList<>();
         if (userdev.isPresent()) {

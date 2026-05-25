@@ -87,6 +87,7 @@ public final class AllayProperties {
     public final Provider<String> selfHostedMavenPass;
     public final Provider<String> modrinthToken;
     public final Provider<String> curseforgeToken;
+    public final Provider<Boolean> forgeDisableEarlyWindow;
 
     private final ProviderFactory providers;
     private final java.io.File subprojectPropertiesFile;
@@ -129,6 +130,8 @@ public final class AllayProperties {
         this.selfHostedMavenPass = property("selfHostedMavenPass");
         this.modrinthToken = property("modrinth_token");
         this.curseforgeToken = property("curseforge_token");
+        this.forgeDisableEarlyWindow = property("allay_forge_disable_early_window")
+                .map(Boolean::parseBoolean).orElse(true);
     }
 
     /**
