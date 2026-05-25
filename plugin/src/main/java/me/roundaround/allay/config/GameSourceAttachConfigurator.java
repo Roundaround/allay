@@ -86,11 +86,15 @@ public final class GameSourceAttachConfigurator implements Configurator {
             spec.filter(filter -> filter.includeModule(REPO_GROUP, REPO_ARTIFACT));
         });
 
-        // Declare the dependency. compileOnly because the runtime gets the
-        // raw/loader-patched MC from the install pipeline. The sources
-        // classifier is resolved automatically by IntelliJ during sync.
+        // Declare on `implementation` (not `compileOnly`) so IntelliJ
+        // maps it to COMPILE scope — `compileOnly` maps to PROVIDED
+        // which some IntelliJ+Gradle combinations don't resolve into
+        // the editor classpath. The runtime duplicate is harmless: the
+        // loader's own install pipeline loads MC classes at runtime via
+        // its class-layer mechanism, so this JAR on runtimeClasspath is
+        // ignored.
         project.afterEvaluate(p ->
-                p.getDependencies().add("compileOnly", REPO_GROUP + ":" + REPO_ARTIFACT + ":" + version));
+                p.getDependencies().add("implementation", REPO_GROUP + ":" + REPO_ARTIFACT + ":" + version));
 
         // The bytecode JAR must exist before compileClasspath resolves.
         // Wire an explicit dependsOn so Gradle runs the patching task
