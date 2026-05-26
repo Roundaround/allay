@@ -81,11 +81,15 @@ public abstract class FabricInstallerLibrariesValueSource
                 JsonObject libs = root.getAsJsonObject("libraries");
                 List<String> coords = new ArrayList<>();
                 // Common section is required for compile; client adds
-                // client-side deps. Server-side libraries are intentionally
-                // omitted — they're not on a typical mod's compileClasspath
-                // and pulling them complicates resolution for client mods.
+                // client-side deps; development adds dev-time-only deps
+                // like MixinExtras (bundled as a JiJ at runtime but not
+                // on the compile classpath without this).  Server-side
+                // libraries are intentionally omitted — they're not on a
+                // typical mod's compileClasspath and pulling them
+                // complicates resolution for client mods.
                 appendNamesFromArray(libs, "common", coords);
                 appendNamesFromArray(libs, "client", coords);
+                appendNamesFromArray(libs, "development", coords);
                 return coords;
             }
         } catch (IOException e) {

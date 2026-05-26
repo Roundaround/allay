@@ -459,14 +459,15 @@ public final class CompilationConfigurator implements Configurator {
      * the resolved JAR file as a build input, so a loader-version bump
      * invalidates the cache cleanly.
      *
-     * <p>Currently surfaces only the {@code libraries} entries.
-     * Forge's {@code config.json} has an
-     * {@code extraDependencies.compileOnly} block (e.g.
-     * {@code mixinextras-common}) that is intentionally ignored — the
-     * loader-specific {@code mixinextras-forge} / {@code mixinextras-neoforge}
-     * already appears in {@code libraries}, so the common module is only
-     * needed by code that explicitly targets common-only APIs. NeoForge's
-     * {@code testLibraries} are likewise out of scope; the
+     * <p>Surfaces both {@code libraries} and
+     * {@code extraDependencies.compileOnly} entries. Forge's
+     * {@code config.json} declares compile-only deps like
+     * {@code mixinextras-common} separately because the loader-specific
+     * {@code mixinextras-forge} in {@code libraries} is a thin JiJ
+     * wrapper with no compile-time classes. NeoForge bundles the full
+     * classes in its loader-specific artifact and has no
+     * {@code extraDependencies} section. NeoForge's
+     * {@code testLibraries} are out of scope; the
      * {@code init_loader_testing} property already wires
      * {@code net.neoforged:testframework}.
      */

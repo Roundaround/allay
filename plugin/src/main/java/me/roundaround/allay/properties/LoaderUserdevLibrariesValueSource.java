@@ -111,6 +111,27 @@ public abstract class LoaderUserdevLibrariesValueSource
                         coords.add(coord);
                     }
                 }
+
+                // Forge's config.json declares compile-only deps
+                // (e.g. mixinextras-common) separately from the
+                // main libraries list because the loader-specific
+                // wrapper (mixinextras-forge) is a thin JiJ with
+                // no compile-time classes. NeoForge doesn't use
+                // this section — it bundles the full classes in its
+                // loader-specific artifact.
+                if (root.has("extraDependencies") && root.get("extraDependencies").isJsonObject()) {
+                    JsonObject extra = root.getAsJsonObject("extraDependencies");
+                    if (extra.has("compileOnly") && extra.get("compileOnly").isJsonArray()) {
+                        for (JsonElement el : extra.getAsJsonArray("compileOnly")) {
+                            if (!el.isJsonPrimitive()) continue;
+                            String coord = el.getAsString();
+                            if (coord != null && !coord.isBlank()) {
+                                coords.add(coord);
+                            }
+                        }
+                    }
+                }
+
                 return coords;
             }
         } catch (IOException e) {
