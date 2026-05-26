@@ -239,22 +239,18 @@ public final class VersionFetcher {
         String url = endpoints.neoforgeMavenBase()
                 + "/net/neoforged/neoforge/maven-metadata.xml";
         List<String> versions = readMavenMetadataVersions(httpGet(url));
-        String prefix = minecraftVersion + ".";
-        // Count the dot-separated segments in the MC version (e.g., "26.1" → 2,
-        // "26.1.2" → 3). A NeoForge version matching MC 26.1 has exactly one
-        // more segment (the build number): "26.1.66-beta" (3 segments). A version
-        // for MC 26.1.2 has "26.1.2.66-beta" (4 segments). Filtering by segment
-        // count after the prefix prevents "26.1." from matching "26.1.2.X".
-        int mcSegments = minecraftVersion.split("\\.").length;
-        int expectedSegments = mcSegments + 1;
+        // NeoForge versions are {mc_major}.{mc_minor}.{mc_patch}.{build}
+        // where mc_patch is always present. MC "26.1" → NeoForge "26.1.0.X",
+        // MC "26.1.2" → NeoForge "26.1.2.X". Normalize to 3-segment prefix.
+        String normalized = minecraftVersion;
+        if (minecraftVersion.split("\\.").length == 2) {
+            normalized = minecraftVersion + ".0";
+        }
+        String prefix = normalized + ".";
         List<String> matches = new ArrayList<>();
         for (String v : versions) {
             if (v.startsWith(prefix)) {
-                String stripped = v.contains("-") ? v.substring(0, v.indexOf('-')) : v;
-                int segments = stripped.split("\\.").length;
-                if (segments == expectedSegments) {
-                    matches.add(v);
-                }
+                matches.add(v);
             }
         }
         if (matches.isEmpty()) {

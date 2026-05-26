@@ -201,17 +201,18 @@ class VersionFetcherTest {
     void fetchNeoForgeLatestFiltersByMcPrefix() throws Exception {
         route("/net/neoforged/neoforge/maven-metadata.xml", """
                 <metadata><versioning><versions>
-                  <version>25.0.5.10-beta</version>
-                  <version>26.1.41-beta</version>
-                  <version>26.1.66-beta</version>
+                  <version>25.0.0.10-beta</version>
+                  <version>26.1.0.36-beta</version>
+                  <version>26.1.0.41-beta</version>
+                  <version>26.1.1.15-beta</version>
                   <version>26.1.2.36-beta</version>
                   <version>26.1.2.41-beta</version>
-                  <version>27.0.1.5-beta</version>
+                  <version>27.0.0.5-beta</version>
                 </versions></versioning></metadata>
                 """);
 
         VersionFetcher fetcher = new VersionFetcher(endpoints());
-        assertEquals("26.1.66-beta", fetcher.fetchNeoForgeLatest("26.1"));
+        assertEquals("26.1.0.41-beta", fetcher.fetchNeoForgeLatest("26.1"));
     }
 
     // ---- per-source: Forge ----
@@ -265,7 +266,7 @@ class VersionFetcherTest {
                 """);
         route("/net/neoforged/neoforge/maven-metadata.xml", """
                 <metadata><versioning><versions>
-                  <version>26.1.41-beta</version>
+                  <version>26.1.0.41-beta</version>
                 </versions></versioning></metadata>
                 """);
         route("/net/minecraftforge/forge/maven-metadata.xml", """
@@ -279,7 +280,7 @@ class VersionFetcherTest {
 
         assertNotNull(p);
         assertEquals("0.19.0", p.loaders().fabric());
-        assertEquals("26.1.41-beta", p.loaders().neoforge());
+        assertEquals("26.1.0.41-beta", p.loaders().neoforge());
         assertEquals("62.0.9", p.loaders().forge());
         assertEquals("0.148.0+26.1", p.fabricApi());
         assertEquals("18.0.0-alpha.8", p.modMenu());
