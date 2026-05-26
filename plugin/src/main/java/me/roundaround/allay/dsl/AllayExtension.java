@@ -49,6 +49,8 @@ public abstract class AllayExtension {
     private final Property<String> description;
     private final ListProperty<String> authors;
     private final Property<String> repository;
+    private final Property<String> homepage;
+    private final Property<String> issues;
     private final Property<String> archivesSuffix;
     private final Property<String> commonSourcesDir;
 
@@ -66,6 +68,8 @@ public abstract class AllayExtension {
         this.description = objects.property(String.class);
         this.authors = objects.listProperty(String.class);
         this.repository = objects.property(String.class);
+        this.homepage = objects.property(String.class);
+        this.issues = objects.property(String.class);
         this.archivesSuffix = objects.property(String.class);
         this.commonSourcesDir = objects.property(String.class);
         this.commonSourcesDir.convention("common");
@@ -172,6 +176,26 @@ public abstract class AllayExtension {
     }
 
     /**
+     * URL of the mod's user-facing project page. Written as
+     * {@code contact.homepage} on Fabric and as {@code [[mods]].displayURL}
+     * on NeoForge / Forge. Optional: when unset, the loader manifest's
+     * existing field is preserved verbatim.
+     */
+    public Property<String> getHomepage() {
+        return homepage;
+    }
+
+    /**
+     * URL of the mod's issue tracker. Written as {@code contact.issues}
+     * on Fabric and as {@code issueTrackerURL} (top-level) on
+     * NeoForge / Forge. Optional: when unset, the loader manifest's
+     * existing field is preserved verbatim.
+     */
+    public Property<String> getIssues() {
+        return issues;
+    }
+
+    /**
      * Suffix appended to {@code mod_id} when deriving {@code archivesName}
      * and the Maven {@code artifactId}. Convention is the {@code loader}
      * property value for per-loader subprojects (set by
@@ -261,6 +285,8 @@ public abstract class AllayExtension {
         description.convention(parent.getDescription());
         authors.convention(parent.getAuthors());
         repository.convention(parent.getRepository());
+        homepage.convention(parent.getHomepage());
+        issues.convention(parent.getIssues());
         archivesSuffix.convention(parent.getArchivesSuffix());
         commonSourcesDir.convention(parent.getCommonSourcesDir());
     }

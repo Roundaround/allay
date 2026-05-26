@@ -105,6 +105,8 @@ public final class ResourcesConfigurator implements Configurator {
                     task.getModDescription().set(extension.getDescription());
                     task.getModAuthors().set(extension.getAuthors());
                     task.getModRepository().set(extension.getRepository());
+                    task.getModHomepage().set(extension.getHomepage());
+                    task.getModIssues().set(extension.getIssues());
                     // SPEC §5.17: Class Tweaker is the universal source
                     // format. Source is always `{modId}.classtweaker`;
                     // output is the active loader's native path (same

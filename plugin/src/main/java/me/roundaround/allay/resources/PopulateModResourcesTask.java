@@ -193,6 +193,14 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     public abstract Property<String> getModRepository();
 
     @Input
+    @Optional
+    public abstract Property<String> getModHomepage();
+
+    @Input
+    @Optional
+    public abstract Property<String> getModIssues();
+
+    @Input
     public abstract Property<String> getModManifestPath();
 
     /**
@@ -418,6 +426,8 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
                 getModDescription().getOrNull(),
                 getModAuthors().getOrElse(List.of()),
                 getModRepository().getOrNull(),
+                getModHomepage().getOrNull(),
+                getModIssues().getOrNull(),
                 libraryEntrypointsList);
 
         ManifestPatcher.PatchResult patchResult = patcher.patch(sourceManifest, context);

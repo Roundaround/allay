@@ -83,7 +83,7 @@ public final class FabricManifestPatcher implements ManifestPatcher {
             ensureFabricApiDependency(manifest);
         }
         applyAuthors(manifest, context.authors());
-        applyRepositoryContact(manifest, context.repository());
+        applyContact(manifest, context.repository(), context.homepage(), context.issues());
         applyDescription(manifest, context.description(), context.allayVersion());
 
         String rendered = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(manifest);
@@ -359,24 +359,28 @@ public final class FabricManifestPatcher implements ManifestPatcher {
     }
 
     /**
-     * Set {@code contact.sources} to the DSL-supplied repository URL when
-     * the field isn't already present. Lives under the {@code contact}
-     * sub-object per the Fabric manifest schema; sibling fields like
-     * {@code contact.homepage} / {@code contact.issues} stay untouched
-     * for the consumer to author directly until a matching DSL property
-     * lands.
+     * Set {@code contact.sources}, {@code contact.homepage}, and
+     * {@code contact.issues} from DSL values when not already present.
      */
-    private static void applyRepositoryContact(JsonObject manifest, String repository) {
-        if (repository == null || repository.isBlank()) {
+    private static void applyContact(JsonObject manifest, String repository, String homepage, String issues) {
+        boolean hasAny = (repository != null && !repository.isBlank())
+                || (homepage != null && !homepage.isBlank())
+                || (issues != null && !issues.isBlank());
+        if (!hasAny) {
             return;
         }
         JsonObject contact = manifest.has("contact") && manifest.get("contact").isJsonObject()
                 ? manifest.getAsJsonObject("contact")
                 : new JsonObject();
-        if (contact.has("sources")) {
-            return;
+        if (repository != null && !repository.isBlank() && !contact.has("sources")) {
+            contact.addProperty("sources", repository);
         }
-        contact.addProperty("sources", repository);
+        if (homepage != null && !homepage.isBlank() && !contact.has("homepage")) {
+            contact.addProperty("homepage", homepage);
+        }
+        if (issues != null && !issues.isBlank() && !contact.has("issues")) {
+            contact.addProperty("issues", issues);
+        }
         manifest.add("contact", contact);
     }
 

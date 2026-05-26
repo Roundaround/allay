@@ -93,6 +93,8 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         applyModsEntryDefaults(modsEntry);
         applyAuthors(modsEntry, context.authors());
         applyRepository(modsEntry, context.repository());
+        applyHomepage(modsEntry, context.homepage());
+        applyIssueTracker(config, context.issues());
         applyDescription(modsEntry, context);
         addMixinConfigs(config, context);
         addAccessTransformers(config, context, loaderDependencyId);
@@ -303,6 +305,26 @@ public final class TomlManifestPatcher implements ManifestPatcher {
             return;
         }
         modsEntry.set("sourceURL", repository);
+    }
+
+    private static void applyHomepage(TomlTable modsEntry, String homepage) {
+        if (homepage == null || homepage.isBlank()) {
+            return;
+        }
+        if (modsEntry.contains("displayURL")) {
+            return;
+        }
+        modsEntry.set("displayURL", homepage);
+    }
+
+    private static void applyIssueTracker(TomlDocument config, String issues) {
+        if (issues == null || issues.isBlank()) {
+            return;
+        }
+        if (config.contains("issueTrackerURL")) {
+            return;
+        }
+        config.set("issueTrackerURL", issues);
     }
 
     private static void addMixinConfigs(TomlDocument config, PatchContext context) {

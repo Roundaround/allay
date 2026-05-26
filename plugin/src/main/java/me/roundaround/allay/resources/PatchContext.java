@@ -58,6 +58,12 @@ import java.util.Map;
  *                            {@code allay.repository}. Fabric writes it under
  *                            {@code contact.sources}; NeoForge / Forge write it
  *                            as {@code [[mods]].sourceURL}. Null when unset.
+ * @param homepage            DSL-supplied project homepage URL. Fabric writes
+ *                            it under {@code contact.homepage}; NeoForge / Forge
+ *                            write it as {@code [[mods]].displayURL}. Null when unset.
+ * @param issues              DSL-supplied issue tracker URL. Fabric writes it
+ *                            under {@code contact.issues}; NeoForge / Forge write
+ *                            it as top-level {@code issueTrackerURL}. Null when unset.
  * @param libraryEntrypoints  Entrypoint FQNs extracted from each libBundle
  *                            JAR's loader manifest, keyed by Fabric-style
  *                            entrypoint type ({@code main}, {@code client},
@@ -85,6 +91,8 @@ public record PatchContext(
         String description,
         List<String> authors,
         String repository,
+        String homepage,
+        String issues,
         Map<String, List<String>> libraryEntrypoints
 ) {
     /**
@@ -111,6 +119,6 @@ public record PatchContext(
     ) {
         this(groupId, modId, modVersion, fullVersion, minecraftVersion, loaderVersion,
                 allayVersion, fabricApiVersion, scanResult, mixinConfigFilenames,
-                accessTransformsPath, description, authors, repository, Map.of());
+                accessTransformsPath, description, authors, repository, null, null, Map.of());
     }
 }
