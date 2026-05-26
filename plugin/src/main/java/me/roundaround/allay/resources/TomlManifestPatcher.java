@@ -92,7 +92,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         TomlTable modsEntry = ensureModsEntry(config);
         String effectiveLogo = (context.logoFile() != null && !context.logoFile().isBlank())
                 ? context.logoFile() : context.icon();
-        applyModsEntryDefaults(modsEntry, effectiveLogo);
+        applyModsEntryDefaults(modsEntry, context.displayName(), effectiveLogo);
         applyAuthors(modsEntry, context.authors());
         applyRepository(modsEntry, context.repository());
         applyHomepage(modsEntry, context.homepage());
@@ -219,7 +219,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         return mods.get(0);
     }
 
-    private static void applyModsEntryDefaults(TomlTable modsEntry, String logoFile) {
+    private static void applyModsEntryDefaults(TomlTable modsEntry, String displayName, String logoFile) {
         if (!modsEntry.contains("modId")) {
             modsEntry.set("modId", "${modId}");
         }
@@ -227,7 +227,8 @@ public final class TomlManifestPatcher implements ManifestPatcher {
             modsEntry.set("version", "${version}");
         }
         if (!modsEntry.contains("displayName")) {
-            modsEntry.set("displayName", "${modId}");
+            String name = (displayName != null && !displayName.isBlank()) ? displayName : "${modId}";
+            modsEntry.set("displayName", name);
         }
         if (!modsEntry.contains("logoFile")) {
             String logo = (logoFile != null && !logoFile.isBlank()) ? logoFile : "assets/${modId}/icon.png";

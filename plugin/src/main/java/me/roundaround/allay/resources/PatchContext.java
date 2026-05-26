@@ -95,6 +95,7 @@ public record PatchContext(
         ScanResult scanResult,
         List<String> mixinConfigFilenames,
         String accessTransformsPath,
+        String displayName,
         String description,
         List<String> authors,
         String repository,
@@ -128,6 +129,6 @@ public record PatchContext(
     ) {
         this(groupId, modId, modVersion, fullVersion, minecraftVersion, loaderVersion,
                 allayVersion, fabricApiVersion, scanResult, mixinConfigFilenames,
-                accessTransformsPath, description, authors, repository, null, null, null, null, Map.of());
+                accessTransformsPath, null, description, authors, repository, null, null, null, null, Map.of());
     }
 }

@@ -202,6 +202,10 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
 
     @Input
     @Optional
+    public abstract Property<String> getModDisplayName();
+
+    @Input
+    @Optional
     public abstract Property<String> getModIcon();
 
     @Input
@@ -431,6 +435,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
                 scanResult,
                 mixinConfigFilenames,
                 accessTransformsPath,
+                getModDisplayName().getOrNull(),
                 getModDescription().getOrNull(),
                 getModAuthors().getOrElse(List.of()),
                 getModRepository().getOrNull(),
