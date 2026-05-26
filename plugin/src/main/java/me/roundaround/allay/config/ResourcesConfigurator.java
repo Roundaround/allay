@@ -102,6 +102,7 @@ public final class ResourcesConfigurator implements Configurator {
                     // Wired as Provider chains so the umbrella → loader-subproject
                     // convention path stays lazy; .set(Provider) on each side
                     // keeps the value resolution at task-execution time.
+                    task.getModLicense().set(extension.getLicense());
                     task.getModDisplayName().set(extension.getDisplayName());
                     task.getModDescription().set(extension.getDescription());
                     task.getModAuthors().set(extension.getAuthors());

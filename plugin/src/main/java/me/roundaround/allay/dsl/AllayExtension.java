@@ -46,6 +46,7 @@ public abstract class AllayExtension {
     private final CurseForgeExtension curseforge;
     private final ReleaseExtension release;
 
+    private final Property<String> license;
     private final Property<String> displayName;
     private final Property<String> description;
     private final ListProperty<String> authors;
@@ -68,6 +69,7 @@ public abstract class AllayExtension {
         this.curseforge = objects.newInstance(CurseForgeExtension.class);
         this.release = objects.newInstance(ReleaseExtension.class);
 
+        this.license = objects.property(String.class);
         this.displayName = objects.property(String.class);
         this.description = objects.property(String.class);
         this.authors = objects.listProperty(String.class);
@@ -153,6 +155,15 @@ public abstract class AllayExtension {
      * footer is appended regardless of which source the description came
      * from.
      */
+    /**
+     * SPDX license identifier for the mod. Written as {@code license}
+     * on Fabric and as top-level {@code license} on NeoForge / Forge.
+     * Defaults to {@code "All Rights Reserved"} when unset.
+     */
+    public Property<String> getLicense() {
+        return license;
+    }
+
     /**
      * Human-readable display name of the mod. Written as {@code name}
      * on Fabric and as {@code [[mods]].displayName} on NeoForge / Forge.
@@ -321,6 +332,7 @@ public abstract class AllayExtension {
         curseforge.inheritFrom(parent.getCurseforge());
         release.inheritFrom(parent.getRelease());
 
+        license.convention(parent.getLicense());
         displayName.convention(parent.getDisplayName());
         description.convention(parent.getDescription());
         authors.convention(parent.getAuthors());

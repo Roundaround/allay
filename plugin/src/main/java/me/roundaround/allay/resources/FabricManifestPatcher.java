@@ -61,7 +61,7 @@ public final class FabricManifestPatcher implements ManifestPatcher {
     public PatchResult patch(String sourceContent, PatchContext context) {
         JsonObject manifest = parseOrEmpty(sourceContent);
 
-        applyTopLevelDefaults(manifest, context.displayName(), context.icon());
+        applyTopLevelDefaults(manifest, context.license(), context.displayName(), context.icon());
         // Library entrypoints from libBundle JARs. Merged FIRST so library
         // bootstrap runs before the consumer's own entrypoints — Trove's
         // TroveFabricEntrypoint installs PathAccessor + Env, and the consumer's
@@ -107,7 +107,7 @@ public final class FabricManifestPatcher implements ManifestPatcher {
         return parsed.getAsJsonObject();
     }
 
-    private static void applyTopLevelDefaults(JsonObject manifest, String displayName, String logoFile) {
+    private static void applyTopLevelDefaults(JsonObject manifest, String license, String displayName, String logoFile) {
         // The order here is the order keys land in the JsonObject when missing — the
         // resulting manifest follows the conventional fabric.mod.json shape.
         if (!manifest.has("schemaVersion")) {
@@ -118,6 +118,10 @@ public final class FabricManifestPatcher implements ManifestPatcher {
         }
         if (!manifest.has("version")) {
             manifest.addProperty("version", "${version}");
+        }
+        if (!manifest.has("license")) {
+            String lic = (license != null && !license.isBlank()) ? license : "All Rights Reserved";
+            manifest.addProperty("license", lic);
         }
         if (!manifest.has("name")) {
             String name = (displayName != null && !displayName.isBlank()) ? displayName : "${modId}";

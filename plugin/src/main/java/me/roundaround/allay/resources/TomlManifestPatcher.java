@@ -197,6 +197,11 @@ public final class TomlManifestPatcher implements ManifestPatcher {
     }
 
     private void applyTopLevelDefaults(TomlDocument config, PatchContext context) {
+        if (!config.contains("license")) {
+            String license = (context.license() != null && !context.license().isBlank())
+                    ? context.license() : "All Rights Reserved";
+            config.set("license", license);
+        }
         if (!config.contains("modLoader")) {
             config.set("modLoader", "javafml");
         }
