@@ -64,6 +64,10 @@ import java.util.Map;
  * @param issues              DSL-supplied issue tracker URL. Fabric writes it
  *                            under {@code contact.issues}; NeoForge / Forge write
  *                            it as top-level {@code issueTrackerURL}. Null when unset.
+ * @param logoFile            DSL-supplied logo/icon path within the JAR. Fabric
+ *                            writes it as {@code icon}; NeoForge / Forge write it
+ *                            as {@code [[mods]].logoFile}. Null when unset (patchers
+ *                            fall back to {@code assets/${modId}/icon.png}).
  * @param libraryEntrypoints  Entrypoint FQNs extracted from each libBundle
  *                            JAR's loader manifest, keyed by Fabric-style
  *                            entrypoint type ({@code main}, {@code client},
@@ -93,6 +97,7 @@ public record PatchContext(
         String repository,
         String homepage,
         String issues,
+        String logoFile,
         Map<String, List<String>> libraryEntrypoints
 ) {
     /**
@@ -119,6 +124,6 @@ public record PatchContext(
     ) {
         this(groupId, modId, modVersion, fullVersion, minecraftVersion, loaderVersion,
                 allayVersion, fabricApiVersion, scanResult, mixinConfigFilenames,
-                accessTransformsPath, description, authors, repository, null, null, Map.of());
+                accessTransformsPath, description, authors, repository, null, null, null, Map.of());
     }
 }
