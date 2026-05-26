@@ -28,7 +28,7 @@ class TomlManifestPatcherTest {
         TomlDocument parsed = parseToml(out);
 
         assertEquals("javafml", parsed.get("modLoader"));
-        assertEquals("[0.16.0,)", parsed.get("loaderVersion"));
+        assertEquals("[1,)", parsed.get("loaderVersion"));
 
         List<TomlTable> mods = (List<TomlTable>) parsed.get("mods");
         assertNotNull(mods);
@@ -114,7 +114,7 @@ class TomlManifestPatcherTest {
         TomlTable first = deps.get(0);
         assertEquals("neoforge", first.get("modId"));
         assertEquals("required", first.get("type"));
-        assertEquals("[0.16.0,)", first.get("versionRange"));
+        assertEquals("[0.16,)", first.get("versionRange"));
         assertEquals("NONE", first.get("ordering"));
         assertEquals("BOTH", first.get("side"));
         TomlTable second = deps.get(1);

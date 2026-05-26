@@ -206,8 +206,31 @@ public final class TomlManifestPatcher implements ManifestPatcher {
             config.set("modLoader", "javafml");
         }
         if (!config.contains("loaderVersion")) {
-            config.set("loaderVersion", "[" + context.loaderVersion() + ",)");
+            config.set("loaderVersion", deriveTopLevelLoaderVersionRange(context.loaderVersion()));
         }
+    }
+
+    private String deriveTopLevelLoaderVersionRange(String version) {
+        if ("neoforge".equals(loaderDependencyId)) {
+            return "[1,)";
+        }
+        String major = version.contains(".") ? version.substring(0, version.indexOf('.')) : version;
+        return "[" + major + ",)";
+    }
+
+    private String deriveDependencyVersionRange(String version) {
+        if ("neoforge".equals(loaderDependencyId)) {
+            int lastDot = version.lastIndexOf('.');
+            if (lastDot > 0) {
+                return "[" + version.substring(0, lastDot) + ",)";
+            }
+        }
+        // Forge: 62.0.9 → [62.0.0,)
+        String[] parts = version.split("\\.");
+        if (parts.length >= 2) {
+            return "[" + parts[0] + ".0.0,)";
+        }
+        return "[" + version + ",)";
     }
 
     /**
@@ -413,7 +436,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         }
 
         if (!existingDepIds.contains(loaderDependencyId)) {
-            deps.add(buildDependency(loaderDependencyId, "[" + context.loaderVersion() + ",)"));
+            deps.add(buildDependency(loaderDependencyId, deriveDependencyVersionRange(context.loaderVersion())));
         }
         if (!existingDepIds.contains("minecraft")) {
             deps.add(buildDependency("minecraft", "[" + context.minecraftVersion() + ",)"));
