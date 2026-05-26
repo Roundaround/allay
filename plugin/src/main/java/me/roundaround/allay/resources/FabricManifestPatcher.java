@@ -61,7 +61,7 @@ public final class FabricManifestPatcher implements ManifestPatcher {
     public PatchResult patch(String sourceContent, PatchContext context) {
         JsonObject manifest = parseOrEmpty(sourceContent);
 
-        applyTopLevelDefaults(manifest, context.logoFile());
+        applyTopLevelDefaults(manifest, context.icon());
         // Library entrypoints from libBundle JARs. Merged FIRST so library
         // bootstrap runs before the consumer's own entrypoints — Trove's
         // TroveFabricEntrypoint installs PathAccessor + Env, and the consumer's

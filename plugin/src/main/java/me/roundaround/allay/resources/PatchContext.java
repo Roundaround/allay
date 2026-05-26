@@ -64,10 +64,13 @@ import java.util.Map;
  * @param issues              DSL-supplied issue tracker URL. Fabric writes it
  *                            under {@code contact.issues}; NeoForge / Forge write
  *                            it as top-level {@code issueTrackerURL}. Null when unset.
- * @param logoFile            DSL-supplied logo/icon path within the JAR. Fabric
- *                            writes it as {@code icon}; NeoForge / Forge write it
- *                            as {@code [[mods]].logoFile}. Null when unset (patchers
- *                            fall back to {@code assets/${modId}/icon.png}).
+ * @param icon                DSL-supplied icon path. Fabric writes it as
+ *                            {@code icon}. Also the fallback for {@code logoFile}
+ *                            on NeoForge / Forge. Null when unset (patchers default
+ *                            to {@code assets/${modId}/icon.png}).
+ * @param logoFile            DSL-supplied logo path for the NeoForge / Forge mod
+ *                            list ({@code [[mods]].logoFile}). Falls back to
+ *                            {@code icon} when null.
  * @param libraryEntrypoints  Entrypoint FQNs extracted from each libBundle
  *                            JAR's loader manifest, keyed by Fabric-style
  *                            entrypoint type ({@code main}, {@code client},
@@ -97,6 +100,7 @@ public record PatchContext(
         String repository,
         String homepage,
         String issues,
+        String icon,
         String logoFile,
         Map<String, List<String>> libraryEntrypoints
 ) {
@@ -124,6 +128,6 @@ public record PatchContext(
     ) {
         this(groupId, modId, modVersion, fullVersion, minecraftVersion, loaderVersion,
                 allayVersion, fabricApiVersion, scanResult, mixinConfigFilenames,
-                accessTransformsPath, description, authors, repository, null, null, null, Map.of());
+                accessTransformsPath, description, authors, repository, null, null, null, null, Map.of());
     }
 }

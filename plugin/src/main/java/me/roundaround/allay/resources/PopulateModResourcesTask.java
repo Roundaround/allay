@@ -202,6 +202,10 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
 
     @Input
     @Optional
+    public abstract Property<String> getModIcon();
+
+    @Input
+    @Optional
     public abstract Property<String> getModLogoFile();
 
     @Input
@@ -432,6 +436,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
                 getModRepository().getOrNull(),
                 getModHomepage().getOrNull(),
                 getModIssues().getOrNull(),
+                getModIcon().getOrNull(),
                 getModLogoFile().getOrNull(),
                 libraryEntrypointsList);
 

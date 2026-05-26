@@ -51,6 +51,7 @@ public abstract class AllayExtension {
     private final Property<String> repository;
     private final Property<String> homepage;
     private final Property<String> issues;
+    private final Property<String> icon;
     private final Property<String> logoFile;
     private final Property<String> archivesSuffix;
     private final Property<String> commonSourcesDir;
@@ -71,6 +72,7 @@ public abstract class AllayExtension {
         this.repository = objects.property(String.class);
         this.homepage = objects.property(String.class);
         this.issues = objects.property(String.class);
+        this.icon = objects.property(String.class);
         this.logoFile = objects.property(String.class);
         this.archivesSuffix = objects.property(String.class);
         this.commonSourcesDir = objects.property(String.class);
@@ -198,11 +200,23 @@ public abstract class AllayExtension {
     }
 
     /**
-     * Path to the mod's logo/icon image within the JAR. Written as
-     * {@code [[mods]].logoFile} on NeoForge / Forge and as {@code icon}
-     * on Fabric. Supports {@code ${modId}} token expansion. Defaults to
-     * {@code assets/${modId}/icon.png} when unset. Override to use a
-     * banner or alternative image (e.g. {@code "banner.png"}).
+     * Path to the mod's icon image within the JAR. Written as
+     * {@code icon} on Fabric and used as the fallback for
+     * {@code [[mods]].logoFile} on NeoForge / Forge when
+     * {@link #getLogoFile() logoFile} is unset. Supports
+     * {@code ${modId}} token expansion. Defaults to
+     * {@code assets/${modId}/icon.png} when unset.
+     */
+    public Property<String> getIcon() {
+        return icon;
+    }
+
+    /**
+     * Path to the mod's logo image in the Forge / NeoForge mod list.
+     * Written as {@code [[mods]].logoFile} on NeoForge / Forge only.
+     * When unset, falls back to {@link #getIcon() icon}. Use this to
+     * show a banner in the mod list while keeping a square icon for
+     * Fabric.
      */
     public Property<String> getLogoFile() {
         return logoFile;
@@ -300,6 +314,7 @@ public abstract class AllayExtension {
         repository.convention(parent.getRepository());
         homepage.convention(parent.getHomepage());
         issues.convention(parent.getIssues());
+        icon.convention(parent.getIcon());
         logoFile.convention(parent.getLogoFile());
         archivesSuffix.convention(parent.getArchivesSuffix());
         commonSourcesDir.convention(parent.getCommonSourcesDir());

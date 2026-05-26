@@ -90,7 +90,9 @@ public final class TomlManifestPatcher implements ManifestPatcher {
 
         applyTopLevelDefaults(config, context);
         TomlTable modsEntry = ensureModsEntry(config);
-        applyModsEntryDefaults(modsEntry, context.logoFile());
+        String effectiveLogo = (context.logoFile() != null && !context.logoFile().isBlank())
+                ? context.logoFile() : context.icon();
+        applyModsEntryDefaults(modsEntry, effectiveLogo);
         applyAuthors(modsEntry, context.authors());
         applyRepository(modsEntry, context.repository());
         applyHomepage(modsEntry, context.homepage());
