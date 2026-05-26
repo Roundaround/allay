@@ -131,9 +131,9 @@ class VersionFetcherTest {
 
     @Test
     void fetchFabricApiLatestFiltersByMcSuffixAndPicksHighestSemver() throws Exception {
-        // Mix of versions for different MC versions; only +26.1*
-        // entries should be candidates. 0.148.0 > 0.100.0 by leading-
-        // numeric comparison.
+        // Mix of versions for different MC versions; only exact +26.1
+        // entries should be candidates (not +26.1.2). 0.105.0 > 0.100.0
+        // by leading-numeric comparison.
         route("/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml", """
                 <metadata>
                   <groupId>net.fabricmc.fabric-api</groupId>
@@ -142,6 +142,7 @@ class VersionFetcherTest {
                     <versions>
                       <version>0.90.0+26.0</version>
                       <version>0.100.0+26.1</version>
+                      <version>0.105.0+26.1</version>
                       <version>0.148.0+26.1.2</version>
                       <version>0.149.0+27.0</version>
                     </versions>
@@ -150,7 +151,7 @@ class VersionFetcherTest {
                 """);
 
         VersionFetcher fetcher = new VersionFetcher(endpoints());
-        assertEquals("0.148.0+26.1.2", fetcher.fetchFabricApiLatest("26.1"));
+        assertEquals("0.105.0+26.1", fetcher.fetchFabricApiLatest("26.1"));
     }
 
     @Test
@@ -201,6 +202,8 @@ class VersionFetcherTest {
         route("/net/neoforged/neoforge/maven-metadata.xml", """
                 <metadata><versioning><versions>
                   <version>25.0.5.10-beta</version>
+                  <version>26.1.41-beta</version>
+                  <version>26.1.66-beta</version>
                   <version>26.1.2.36-beta</version>
                   <version>26.1.2.41-beta</version>
                   <version>27.0.1.5-beta</version>
@@ -208,7 +211,7 @@ class VersionFetcherTest {
                 """);
 
         VersionFetcher fetcher = new VersionFetcher(endpoints());
-        assertEquals("26.1.2.41-beta", fetcher.fetchNeoForgeLatest("26.1"));
+        assertEquals("26.1.66-beta", fetcher.fetchNeoForgeLatest("26.1"));
     }
 
     // ---- per-source: Forge ----
@@ -252,7 +255,7 @@ class VersionFetcherTest {
                 """);
         route("/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml", """
                 <metadata><versioning><versions>
-                  <version>0.148.0+26.1.2</version>
+                  <version>0.148.0+26.1</version>
                 </versions></versioning></metadata>
                 """);
         route("/com/terraformersmc/modmenu/maven-metadata.xml", """
@@ -262,7 +265,7 @@ class VersionFetcherTest {
                 """);
         route("/net/neoforged/neoforge/maven-metadata.xml", """
                 <metadata><versioning><versions>
-                  <version>26.1.2.41-beta</version>
+                  <version>26.1.41-beta</version>
                 </versions></versioning></metadata>
                 """);
         route("/net/minecraftforge/forge/maven-metadata.xml", """
@@ -276,9 +279,9 @@ class VersionFetcherTest {
 
         assertNotNull(p);
         assertEquals("0.19.0", p.loaders().fabric());
-        assertEquals("26.1.2.41-beta", p.loaders().neoforge());
+        assertEquals("26.1.41-beta", p.loaders().neoforge());
         assertEquals("62.0.9", p.loaders().forge());
-        assertEquals("0.148.0+26.1.2", p.fabricApi());
+        assertEquals("0.148.0+26.1", p.fabricApi());
         assertEquals("18.0.0-alpha.8", p.modMenu());
         assertTrue(warnings.isEmpty(), "No warnings on a clean fetch: " + warnings);
     }
