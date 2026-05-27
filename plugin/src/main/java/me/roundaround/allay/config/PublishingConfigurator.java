@@ -79,12 +79,17 @@ public final class PublishingConfigurator implements Configurator {
         PublishingExtension publishing =
                 project.getExtensions().getByType(PublishingExtension.class);
 
+        // Register the publication skeleton without setting coordinates.
+        // Gradle's maven-publish plugin eagerly realizes registered
+        // publications (the register action fires during plugin apply,
+        // before the build script's allay { } block runs). Calling
+        // archivesName.get() here would snapshot the pre-DSL value —
+        // e.g. trove-fabric-core-fabric instead of trove-fabric-core
+        // when the build script suppresses the suffix via
+        // archivesSuffix.set(""). Coordinates are set in wireArtifacts()
+        // (afterEvaluate) where DSL state is finalized.
         publishing.getPublications().register(
-                PUBLICATION_NAME, MavenPublication.class, publication -> {
-                    publication.setGroupId(properties.groupId.get());
-                    publication.setArtifactId(archivesName.get());
-                    publication.setVersion(properties.fullVersion().get());
-                });
+                PUBLICATION_NAME, MavenPublication.class);
 
         if (properties.hasSelfHostedMaven()) {
             String repoName = properties.selfHostedMavenName.get();
@@ -138,11 +143,18 @@ public final class PublishingConfigurator implements Configurator {
 
     private void wireArtifacts(Project project, PublishingExtension publishing) {
         AllayExtension extension = project.getExtensions().getByType(AllayExtension.class);
+        Provider<String> archivesName = project.getExtensions()
+                .getByType(BasePluginExtension.class)
+                .getArchivesName();
 
         boolean useShadow = !extension.isLibraryMode()
                 && LibraryBundleConfigurator.hasLibraryDeps(project);
 
         publishing.getPublications().named(PUBLICATION_NAME, MavenPublication.class, publication -> {
+            publication.setGroupId(properties.groupId.get());
+            publication.setArtifactId(archivesName.get());
+            publication.setVersion(properties.fullVersion().get());
+
             if (useShadow) {
                 // Bundling consumer: the shaded jar IS the primary artifact. We add
                 // it explicitly rather than going through publication.from(java),
