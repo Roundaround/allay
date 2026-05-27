@@ -196,14 +196,17 @@ public enum LoaderProfile {
 
     /**
      * Which Vineflower configuration this loader's decompile needs.
-     * NeoForge and Forge share the NEOFORM profile (vineflower-plugins
-     * on the classpath for unfinal-params + {@code @OnlyIn}); Fabric
-     * uses the VANILLA profile (plain Vineflower, no plugins).
+     * NeoForge uses the NEOFORM profile (vineflower-plugins on the
+     * classpath for unfinal-params + {@code @OnlyIn}, merged JAR as
+     * input). Fabric and Forge use the VANILLA profile (plain
+     * Vineflower, raw client JAR) — Forge's MCP config declares plain
+     * Vineflower with no plugin pack, and its patches carry
+     * {@code final} parameters in context lines.
      */
     public DecompileProfile decompileProfile() {
         return switch (this) {
-            case NEOFORGE, FORGE -> DecompileProfile.NEOFORM;
-            case FABRIC -> DecompileProfile.VANILLA;
+            case NEOFORGE -> DecompileProfile.NEOFORM;
+            case FABRIC, FORGE -> DecompileProfile.VANILLA;
         };
     }
 

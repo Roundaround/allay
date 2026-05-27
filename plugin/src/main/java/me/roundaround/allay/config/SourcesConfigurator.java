@@ -176,8 +176,10 @@ public final class SourcesConfigurator implements Configurator {
         JavaPluginExtension javaExt = project.getExtensions().getByType(JavaPluginExtension.class);
         SourceSet main = javaExt.getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME);
 
-        // Forge uses the NEOFORM decompile (which has @OnlyIn) but
-        // doesn't have net.neoforged.api.distmarker on its classpath.
+        // Only NEOFORM output has @OnlyIn; only NeoForge uses NEOFORM
+        // and it wants the annotations. Currently always false — kept
+        // as a guard in case a future loader shares NEOFORM without
+        // having distmarker on its classpath.
         boolean needsDistMarkerStrip =
                 profile == DecompileProfile.NEOFORM && activeLoader != LoaderProfile.NEOFORGE;
 
