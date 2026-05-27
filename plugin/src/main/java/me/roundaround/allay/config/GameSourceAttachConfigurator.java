@@ -2,10 +2,12 @@ package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.gamepatch.PatchGameJarForInjectionTask;
+import me.roundaround.allay.runs.LoaderProfile;
 import me.roundaround.allay.sources.GenPatchedGameSourcesTask;
 import org.gradle.api.Project;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.compile.JavaCompile;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
@@ -24,7 +26,14 @@ import java.nio.file.Path;
  * <p>The local repo lives at
  * {@code {projectDir}/.gradle/allay/game/repo/} with a standard
  * Maven layout. The dependency is declared on {@code compileOnly}
- * as a normal GAV coordinate with {@code exclusiveContent} scoping.
+ * as a normal GAV coordinate with a content filter.
+ *
+ * <p>In multi-loader builds, each per-loader subproject publishes to
+ * a loader-qualified artifact ID ({@code patched-client-fabric},
+ * {@code patched-client-neoforge}, {@code patched-client-forge}) so
+ * IntelliJ treats them as distinct libraries and attaches the correct
+ * per-loader sources to each module. Without the qualifier, IntelliJ
+ * deduplicates by GAV and picks one resolution for all modules.
  *
  * <p>Must run AFTER both {@link PatchGameJarConfigurator} (registers
  * {@code patchGameJarForInjection}) and the patched-sources task
@@ -34,26 +43,36 @@ import java.nio.file.Path;
 public final class GameSourceAttachConfigurator implements Configurator {
 
     private static final String REPO_GROUP = "allay.minecraft";
-    private static final String REPO_ARTIFACT = "patched-client";
+    private static final String REPO_ARTIFACT_BASE = "patched-client";
 
     private final AllayProperties properties;
+    private final @Nullable LoaderProfile activeLoader;
 
     public GameSourceAttachConfigurator(AllayProperties properties) {
+        this(properties, null);
+    }
+
+    public GameSourceAttachConfigurator(AllayProperties properties,
+                                        @Nullable LoaderProfile activeLoader) {
         this.properties = properties;
+        this.activeLoader = activeLoader;
     }
 
     @Override
     public void apply(Project project) {
         String version = properties.minecraftVersion.get();
+        String artifact = activeLoader != null
+                ? REPO_ARTIFACT_BASE + "-" + activeLoader.id()
+                : REPO_ARTIFACT_BASE;
         File repoRoot = new File(project.getProjectDir(), ".gradle/allay/game/repo");
         Path artifactDir = repoRoot.toPath()
                 .resolve(REPO_GROUP.replace('.', '/'))
-                .resolve(REPO_ARTIFACT)
+                .resolve(artifact)
                 .resolve(version);
 
-        File bytecodeJar = artifactDir.resolve(REPO_ARTIFACT + "-" + version + ".jar").toFile();
-        File sourcesJar = artifactDir.resolve(REPO_ARTIFACT + "-" + version + "-sources.jar").toFile();
-        File pomFile = artifactDir.resolve(REPO_ARTIFACT + "-" + version + ".pom").toFile();
+        File bytecodeJar = artifactDir.resolve(artifact + "-" + version + ".jar").toFile();
+        File sourcesJar = artifactDir.resolve(artifact + "-" + version + "-sources.jar").toFile();
+        File pomFile = artifactDir.resolve(artifact + "-" + version + ".pom").toFile();
 
         // Wire the patched bytecode task output into the repo layout.
         TaskProvider<PatchGameJarForInjectionTask> patchTask = project.getTasks()
@@ -74,7 +93,7 @@ public final class GameSourceAttachConfigurator implements Configurator {
         // IntelliJ can resolve the dependency during sync even before the
         // tasks have run (the JARs won't exist yet, but the POM lets
         // Gradle construct the dependency graph).
-        writePom(pomFile, version);
+        writePom(pomFile, artifact, version);
 
         // Register the local repo with a content filter so it only
         // serves our synthetic coordinate.
@@ -85,7 +104,7 @@ public final class GameSourceAttachConfigurator implements Configurator {
                 sources.mavenPom();
                 sources.artifact();
             });
-            repo.content(content -> content.includeModule(REPO_GROUP, REPO_ARTIFACT));
+            repo.content(content -> content.includeModule(REPO_GROUP, artifact));
         });
 
         // Declare on `compileOnly` so the synthetic coordinate does not
@@ -94,7 +113,7 @@ public final class GameSourceAttachConfigurator implements Configurator {
         // sync. Declared at apply time (not afterEvaluate) so Gradle
         // sync sees it during initial project evaluation.
         project.getDependencies().add("compileOnly",
-                REPO_GROUP + ":" + REPO_ARTIFACT + ":" + version);
+                REPO_GROUP + ":" + artifact + ":" + version);
 
         // The bytecode JAR must exist before compileClasspath resolves.
         // Wire an explicit dependsOn so Gradle runs the patching task
@@ -103,7 +122,7 @@ public final class GameSourceAttachConfigurator implements Configurator {
                 task.dependsOn(patchTask));
     }
 
-    private static void writePom(File pomFile, String version) {
+    private static void writePom(File pomFile, String artifact, String version) {
         String pom = """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd"
@@ -114,7 +133,7 @@ public final class GameSourceAttachConfigurator implements Configurator {
                   <artifactId>%s</artifactId>
                   <version>%s</version>
                 </project>
-                """.formatted(REPO_GROUP, REPO_ARTIFACT, version);
+                """.formatted(REPO_GROUP, artifact, version);
         try {
             Files.createDirectories(pomFile.toPath().getParent());
             Files.writeString(pomFile.toPath(), pom, StandardCharsets.UTF_8);

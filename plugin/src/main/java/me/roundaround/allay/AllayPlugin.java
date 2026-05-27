@@ -216,7 +216,7 @@ public class AllayPlugin implements Plugin<Project> {
                 // IntelliJ auto-discovers the -sources.jar during sync.
                 // Must run AFTER SourcesConfigurator (genPatchedGameSources)
                 // and PatchGameJarConfigurator (patchGameJarForInjection).
-                new GameSourceAttachConfigurator(properties),
+                new GameSourceAttachConfigurator(properties, activeLoader),
                 // Source-pipeline tasks for IDE source attach: extract +
                 // apply loader source patches, ATs as source comments via
                 // JST. NeoForge / Forge only; no-ops on Fabric.
