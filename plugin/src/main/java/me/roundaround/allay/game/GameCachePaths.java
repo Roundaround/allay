@@ -107,21 +107,12 @@ public final class GameCachePaths {
 
     /**
      * AL-011: the raw decompiled client sources JAR for the given MC
-     * version. One file per version, shared across every Allay-using
-     * project on this machine (and by external tooling that wants to
-     * inspect game internals).
+     * version and decompile profile. One file per (version, profile)
+     * pair, shared across every Allay-using project on this machine.
+     *
+     * @param decompileProfileId {@code "neoform"} or {@code "vanilla"}
      */
-    public Path gameSourcesJar(String version) {
-        return root.resolve("sources").resolve(version).resolve("client.jar");
-    }
-
-    /**
-     * Parent directory for {@link #gameSourcesJar}. Vineflower's
-     * {@code ConsoleDecompiler} writes to a destination DIRECTORY and
-     * names the output JAR after the input — the task points Vineflower
-     * at this dir and the resulting file lands at {@link #gameSourcesJar}.
-     */
-    public Path gameSourcesDir(String version) {
-        return root.resolve("sources").resolve(version);
+    public Path gameSourcesJar(String version, String decompileProfileId) {
+        return root.resolve("sources").resolve(version).resolve(decompileProfileId).resolve("client.jar");
     }
 }

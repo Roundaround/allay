@@ -195,6 +195,35 @@ public enum LoaderProfile {
     }
 
     /**
+     * Which Vineflower configuration this loader's decompile needs.
+     * NeoForge and Forge share the NEOFORM profile (vineflower-plugins
+     * on the classpath for unfinal-params + {@code @OnlyIn}); Fabric
+     * uses the VANILLA profile (plain Vineflower, no plugins).
+     */
+    public DecompileProfile decompileProfile() {
+        return switch (this) {
+            case NEOFORGE, FORGE -> DecompileProfile.NEOFORM;
+            case FABRIC -> DecompileProfile.VANILLA;
+        };
+    }
+
+    public enum DecompileProfile {
+        NEOFORM("neoform", "Neoform"),
+        VANILLA("vanilla", "Vanilla");
+
+        private final String id;
+        private final String pascalCase;
+
+        DecompileProfile(String id, String pascalCase) {
+            this.id = id;
+            this.pascalCase = pascalCase;
+        }
+
+        public String id() { return id; }
+        public String pascalCase() { return pascalCase; }
+    }
+
+    /**
      * Human-friendly PascalCase form of the loader name, used as a prefix
      * on the generated per-loader {@code Constants} class (AL-035 /
      * SPEC §4.2). Mapping: {@code fabric} → {@code "Fabric"},

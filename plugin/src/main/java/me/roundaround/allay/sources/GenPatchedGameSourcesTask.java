@@ -119,11 +119,10 @@ public abstract class GenPatchedGameSourcesTask extends DefaultTask {
     /**
      * When true, strip {@code @OnlyIn} annotations and their
      * {@code net.neoforged.api.distmarker} imports from the output.
-     * The shared {@code genGameSources} decompile inserts these via
-     * the NeoForged Vineflower plugin (needed for the loader-patch
-     * pipeline's context lines), but they reference NeoForge-specific
-     * classes that don't resolve on Fabric or Forge classpaths.
-     * Convention is true (strip); NeoForge subprojects can set false.
+     * Only relevant for the NEOFORM decompile profile (which has the
+     * annotations); the VANILLA profile produces clean sources with
+     * nothing to strip. Forge uses NEOFORM but doesn't have
+     * {@code distmarker} on its classpath, so it sets this to true.
      */
     @Input
     public abstract Property<Boolean> getStripDistMarkerAnnotations();

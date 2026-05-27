@@ -294,18 +294,32 @@ public final class GameArtifactConfigurator implements Configurator {
     }
 
     /**
+     * NeoForged Maven repository name. Shared with {@link SourcesConfigurator}
+     * which also needs it for the NeoForm Vineflower plugin pack. Registered
+     * here (idempotent) because {@code GameArtifactConfigurator} runs before
+     * {@code SourcesConfigurator} and the installertools dep needs it first.
+     */
+    static final String NEOFORGED_REPOSITORY_NAME = "AllayNeoForgedMaven";
+    private static final String NEOFORGED_REPOSITORY_URL = "https://maven.neoforged.net/releases/";
+
+    static void ensureNeoForgedRepo(Project root) {
+        if (root.getRepositories().findByName(NEOFORGED_REPOSITORY_NAME) != null) {
+            return;
+        }
+        root.getRepositories().maven(r -> {
+            r.setName(NEOFORGED_REPOSITORY_NAME);
+            r.setUrl(NEOFORGED_REPOSITORY_URL);
+            r.content(c -> c.includeGroupAndSubgroups("net.neoforged"));
+        });
+    }
+
+    /**
      * Idempotent registration of the root-project {@code installertools}
      * Configuration that {@link MergeMinecraftJarsTask} resolves its
-     * fatjar from. Repository registration for the
-     * {@code net.neoforged.installertools} group lives in
-     * {@link SourcesConfigurator#ensureVineflowerConfiguration(Project)}
-     * — that configurator's NeoForged Maven repo is keyed
-     * {@code includeGroupAndSubgroups("net.neoforged")} specifically so
-     * it serves both {@code net.neoforged:vineflower-plugins} and
-     * {@code net.neoforged.installertools:installertools} without a
-     * second repo registration.
+     * fatjar from.
      */
     private static void ensureInstallertoolsConfiguration(Project root) {
+        ensureNeoForgedRepo(root);
         if (root.getConfigurations().findByName(INSTALLERTOOLS_CONFIGURATION) != null) {
             return;
         }

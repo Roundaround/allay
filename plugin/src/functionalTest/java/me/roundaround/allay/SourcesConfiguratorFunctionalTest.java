@@ -71,6 +71,8 @@ class SourcesConfiguratorFunctionalTest {
                     val rootHits = prefixes.flatMap { prefix ->
                         rootProject.tasks.names.filter {
                             it == prefix || it.startsWith(prefix + "_v")
+                                    || it.startsWith(prefix + "Neoform")
+                                    || it.startsWith(prefix + "Vanilla")
                         }
                     }
                     val subHits = subprojects.flatMap { sub ->
@@ -90,11 +92,11 @@ class SourcesConfiguratorFunctionalTest {
         BuildResult result = run("countSourceTasks");
         String out = result.getOutput();
 
-        // genGameSources lives only on root (version-suffixed via
-        // HoistedTaskNames so multi-loader builds with different
-        // minecraft_version values get one chain per MC version).
-        assertTrue(out.contains("ROOT_TASK: genGameSources_v"),
-                "genGameSources hoisted onto root: " + out);
+        // genGameSources{Profile} lives only on root. A multi-loader
+        // build registers one task per decompile profile (Vanilla for
+        // Fabric, Neoform for NeoForge + Forge).
+        assertTrue(out.contains("ROOT_TASK: genGameSources"),
+                "genGameSources{Profile} hoisted onto root: " + out);
         // genPatchedGameSources lives on every applying project — three
         // loader subprojects and the root project itself (which also
         // applies the plugin to host the hoisted tasks).
@@ -105,12 +107,14 @@ class SourcesConfiguratorFunctionalTest {
 
     @Test
     void vineflowerConfigurationIsRegisteredOnRootProject() throws IOException {
+        // Single-project with loader=fabric defaults to the VANILLA
+        // decompile profile (plain Vineflower, no plugin pack).
         writeBuild("""
                 tasks.register("describeVineflowerConfig") {
                     val configs = configurations
                     val repos = repositories
                     doLast {
-                        val vf = configs.findByName("vineflower")
+                        val vf = configs.findByName("vineflowerVanilla")
                         println("VINEFLOWER_CONFIG: " + (vf?.name ?: "<absent>"))
                         println("DEP_COUNT: " + (vf?.dependencies?.size ?: 0))
                         val repoNames = repos.map { it.name }
@@ -121,11 +125,11 @@ class SourcesConfiguratorFunctionalTest {
 
         BuildResult result = run("describeVineflowerConfig");
         String out = result.getOutput();
-        assertTrue(out.contains("VINEFLOWER_CONFIG: vineflower"),
-                "vineflower configuration registered: " + out);
-        // Vineflower itself + vineflower-plugins (unfinal-params SPI).
-        assertTrue(out.contains("DEP_COUNT: 2"),
-                "Vineflower + vineflower-plugins deps declared: " + out);
+        assertTrue(out.contains("VINEFLOWER_CONFIG: vineflowerVanilla"),
+                "vineflowerVanilla configuration registered: " + out);
+        // VANILLA profile: Vineflower only, no plugin pack.
+        assertTrue(out.contains("DEP_COUNT: 1"),
+                "Vineflower dep declared (no plugin pack): " + out);
         assertTrue(out.contains("HAS_VF_REPO: true"),
                 "AllayVineflower repo registered: " + out);
     }

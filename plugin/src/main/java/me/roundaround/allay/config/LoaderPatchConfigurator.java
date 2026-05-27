@@ -177,14 +177,13 @@ public final class LoaderPatchConfigurator implements Configurator {
                     task.getOutputDirectory().fileValue(loaderPatchesDir);
                 });
 
-        // genGameSources lives on the root project (hoisted by
-        // SourcesConfigurator). Look it up by name rather than re-deriving
-        // — the per-Gradle-user-home output path lives inside the
-        // GameCachePaths helper but the TaskProvider is the canonical
-        // source for the source-jar location.
+        // genGameSources{Profile} lives on the root project (hoisted by
+        // SourcesConfigurator). NeoForge and Forge both use the NEOFORM
+        // profile whose output matches the NeoForm baseline the patches
+        // were generated against.
+        String genTaskName = "genGameSources" + activeLoader.decompileProfile().pascalCase();
         TaskProvider<GenGameSourcesTask> genGameSources = project.getRootProject().getTasks()
-                .named("genGameSources",
-                        GenGameSourcesTask.class);
+                .named(genTaskName, GenGameSourcesTask.class);
 
         // read the `mcp` coord from userdev's config.json,
         // resolve the zip, extract its patches/**, apply them.
