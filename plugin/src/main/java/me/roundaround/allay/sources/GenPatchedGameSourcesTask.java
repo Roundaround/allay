@@ -8,6 +8,8 @@ import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.Property;
+import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Optional;
@@ -33,6 +35,7 @@ import java.util.TreeSet;
 import java.util.jar.JarEntry;
 import java.util.jar.JarInputStream;
 import java.util.jar.JarOutputStream;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -81,6 +84,7 @@ public abstract class GenPatchedGameSourcesTask extends DefaultTask {
                 "Patch AL-011's raw MC sources with this project's @InjectedInterface "
                         + "declarations and Class Tweaker directives; write the result to the "
                         + "project-local sources cache. AL-012.");
+        getStripDistMarkerAnnotations().convention(true);
     }
 
     /**
@@ -112,6 +116,18 @@ public abstract class GenPatchedGameSourcesTask extends DefaultTask {
     @Optional
     public abstract RegularFileProperty getClassTweakerSource();
 
+    /**
+     * When true, strip {@code @OnlyIn} annotations and their
+     * {@code net.neoforged.api.distmarker} imports from the output.
+     * The shared {@code genGameSources} decompile inserts these via
+     * the NeoForged Vineflower plugin (needed for the loader-patch
+     * pipeline's context lines), but they reference NeoForge-specific
+     * classes that don't resolve on Fabric or Forge classpaths.
+     * Convention is true (strip); NeoForge subprojects can set false.
+     */
+    @Input
+    public abstract Property<Boolean> getStripDistMarkerAnnotations();
+
     @OutputFile
     public abstract RegularFileProperty getPatchedSourcesJar();
 
@@ -129,6 +145,7 @@ public abstract class GenPatchedGameSourcesTask extends DefaultTask {
         JavaSourcePatcher.PatchPlan plan = buildPlan();
         Path rawJar = getRawSourcesJar().get().getAsFile().toPath();
         Path outJar = getPatchedSourcesJar().get().getAsFile().toPath();
+        boolean stripDistMarker = getStripDistMarkerAnnotations().get();
         Files.createDirectories(outJar.getParent());
 
         int totalEntries = 0;
@@ -147,6 +164,9 @@ public abstract class GenPatchedGameSourcesTask extends DefaultTask {
                     String fqn = fqnOf(name);
                     String source = new String(original, StandardCharsets.UTF_8);
                     String patched = JavaSourcePatcher.patch(fqn, source, plan);
+                    if (stripDistMarker) {
+                        patched = stripDistMarkerAnnotations(patched);
+                    }
                     JarEntry copy = copyEntry(entry);
                     out.putNextEntry(copy);
                     byte[] bytes;
@@ -301,5 +321,16 @@ public abstract class GenPatchedGameSourcesTask extends DefaultTask {
                 jos.write(b, off, len);
             }
         };
+    }
+
+    private static final Pattern DIST_MARKER_IMPORT = Pattern.compile(
+            "^import net\\.neoforged\\.api\\.distmarker\\.[A-Za-z]+;\\n", Pattern.MULTILINE);
+    private static final Pattern ONLY_IN_ANNOTATION = Pattern.compile(
+            "^[ \\t]*@OnlyIn\\([^)]*\\)\\n", Pattern.MULTILINE);
+
+    private static String stripDistMarkerAnnotations(String source) {
+        source = DIST_MARKER_IMPORT.matcher(source).replaceAll("");
+        source = ONLY_IN_ANNOTATION.matcher(source).replaceAll("");
+        return source;
     }
 }

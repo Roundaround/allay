@@ -6,6 +6,7 @@ import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.sources.GenGameSourcesTask;
+import me.roundaround.allay.runs.LoaderProfile;
 import me.roundaround.allay.sources.GenPatchedGameSourcesTask;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
@@ -113,9 +114,16 @@ public final class SourcesConfigurator implements Configurator {
     private static final String NEOFORGED_REPOSITORY_URL = "https://maven.neoforged.net/releases/";
 
     private final AllayProperties properties;
+    private final @org.jetbrains.annotations.Nullable LoaderProfile activeLoader;
 
     public SourcesConfigurator(AllayProperties properties) {
+        this(properties, null);
+    }
+
+    public SourcesConfigurator(AllayProperties properties,
+                               @org.jetbrains.annotations.Nullable LoaderProfile activeLoader) {
         this.properties = properties;
+        this.activeLoader = activeLoader;
     }
 
     @Override
@@ -253,6 +261,8 @@ public final class SourcesConfigurator implements Configurator {
                     task.getSourceRoots().from(project.provider(main.getJava()::getSrcDirs));
                     task.getPatchedSourcesJar().fileValue(patchedJar);
                     task.getReportDir().set(new File(patchedDir, "report"));
+                    task.getStripDistMarkerAnnotations().convention(
+                            activeLoader != LoaderProfile.NEOFORGE);
                 });
 
         // SPEC §5.17.1 — consumer authors `.classtweaker` at

@@ -199,7 +199,7 @@ public class AllayPlugin implements Plugin<Project> {
                 // the only hard ordering it needs is "after
                 // GameArtifactConfigurator" (its fetchGameJars +
                 // resolveGameLibraries inputs).
-                new SourcesConfigurator(properties),
+                new SourcesConfigurator(properties, activeLoader),
                 // AL-015 compile-time JAR patching. Registers
                 // `patchGameJarForInjection` and wires its output onto
                 // compileOnly so consumer code compiles against the
