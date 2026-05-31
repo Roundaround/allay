@@ -322,6 +322,25 @@ public final class LibraryBundleConfigurator implements Configurator {
                     task.getArchiveFile().get().getAsFile(),
                     modManifestPath, groupId, modId, identities);
         });
+
+        // doLast — strip Allay's build-time-only API annotations from every
+        // shipped class (consumer's own + the relocated library's). Runs
+        // AFTER rewriteLibraryResources so it sees the final relocated
+        // bytecode. Without this, a mixin carrying @MixinEnv makes
+        // SpongePowered Mixin log a ClassNotFoundException for
+        // me.roundaround.allay.api.MixinEnv$Env at load time, since the API
+        // jar is compileOnly and never bundled. See ApiAnnotationStripper.
+        task.doLast("stripApiAnnotations", action -> {
+            try {
+                int n = me.roundaround.allay.annotations.ApiAnnotationStripper.stripFromJar(
+                        task.getArchiveFile().get().getAsFile().toPath());
+                if (n > 0) {
+                    task.getLogger().info("Stripped Allay build-time annotations from {} class(es)", n);
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException("Failed to strip Allay API annotations from shadow JAR", e);
+            }
+        });
     }
 
     /**

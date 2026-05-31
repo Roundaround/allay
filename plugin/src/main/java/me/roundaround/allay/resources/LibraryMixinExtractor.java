@@ -136,17 +136,79 @@ public final class LibraryMixinExtractor {
                     // path so dev + prod see consistent
                     // {@code populateModResources} output.
                     String originalContent = Files.readString(mixinConfigInJar);
+                    // Defense-in-depth: SpongePowered Mixin logs a load-time
+                    // error for any config missing both `minVersion` and
+                    // `requiredFeatures`. The bundled config ships under the
+                    // consumer's `{modId}.` prefix, so a library that omits the
+                    // key would surface that error in every consumer. Inject a
+                    // conservative floor when neither key is present; well-formed
+                    // configs are returned untouched (still a verbatim copy).
+                    String content = ensureMixinVersionFloor(originalContent);
                     String prefixedName = modId + "." + originalFilename;
                     Path target = outputDir.resolve(prefixedName);
                     if (target.getParent() != null) {
                         Files.createDirectories(target.getParent());
                     }
-                    Files.write(target, originalContent.getBytes(StandardCharsets.UTF_8));
+                    Files.write(target, content.getBytes(StandardCharsets.UTF_8));
                     newFilenames.add(prefixedName);
                 }
             }
         }
         return newFilenames;
+    }
+
+    /**
+     * Guarantee the bundled mixin config declares a SpongePowered Mixin
+     * version floor. Mixin's {@code MixinConfig} loader logs
+     * <pre>Mixin config &lt;name&gt; does not specify "minVersion" or
+     * "requiredFeatures" property</pre>
+     * at load time for any config carrying neither key — a per-consumer
+     * error line, since the config ships under the consumer's
+     * {@code {modId}.} prefix. A well-behaved library sets the key itself;
+     * this is defense-in-depth for libraries (or library versions) that
+     * forgot, so a single library omission doesn't surface as an error in
+     * every downstream consumer.
+     *
+     * <p>When either key is already present the input is returned verbatim
+     * (the extractor's copy stays byte-for-byte identical). Otherwise
+     * {@code minVersion} is spliced in right after {@code required} (or at
+     * the front when there's no {@code required}), matching the key order
+     * {@link MixinConfigGenerator#stubFor} emits, and the object is
+     * re-serialized with the same pretty-printing the rest of Allay's
+     * generated configs use. {@code 0.8} is the floor SpongePowered Mixin
+     * has shipped since the modern era and the same value
+     * {@code MixinConfigGenerator}'s stub uses, so dev and prod agree.
+     *
+     * <p>Non-object or unparseable content is passed through untouched —
+     * the extractor only handles real SpongePowered Mixin JSON, and a
+     * malformed file is the library's problem to surface, not ours to
+     * mangle.
+     */
+    static String ensureMixinVersionFloor(String mixinConfig) {
+        JsonElement parsed;
+        try {
+            parsed = JsonParser.parseString(mixinConfig);
+        } catch (RuntimeException ex) {
+            return mixinConfig;
+        }
+        if (!parsed.isJsonObject()) {
+            return mixinConfig;
+        }
+        JsonObject obj = parsed.getAsJsonObject();
+        if (obj.has("minVersion") || obj.has("requiredFeatures")) {
+            return mixinConfig;
+        }
+        JsonObject result = new JsonObject();
+        if (obj.has("required")) {
+            result.add("required", obj.get("required"));
+        }
+        result.addProperty("minVersion", "0.8");
+        for (String key : obj.keySet()) {
+            if (!"required".equals(key)) {
+                result.add(key, obj.get(key));
+            }
+        }
+        return new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(result);
     }
 
     /**

@@ -1216,6 +1216,23 @@ The scan output is serialized to a single text file (`build/allay/annotations/ou
 which `populateModResources` later reads. This indirection keeps the heavy task properly
 cacheable and lets the resource task avoid re-scanning.
 
+**Stripping the build-time annotations from the shipped artifact.** Allay's own API
+annotations — `@Entrypoint`, `@MixinEnv`, `@InjectedInterface` — are `RetentionPolicy.CLASS`
+by necessity: the scanner reads them straight from compiled bytecode, so `SOURCE` retention
+would make them invisible to it. The cost is that they survive into the consumer's compiled
+classes, and the `me.roundaround.allay.api.*` types they reference are `compileOnly` and never
+bundled. Left in the shipped JAR, a mixin class carrying `@MixinEnv` makes SpongePowered
+Mixin's annotation scanner log `ClassNotFoundException: me.roundaround.allay.api.MixinEnv$Env`
+at load time. Because every build-time consumer of these annotations (the scan, mixin-config
+generation, interface-injection manifest emission) has already run by JAR-assembly time, the
+artifact-producing task strips them from every `.class` entry as its final step — the plain
+`jar` for a non-bundling consumer, `shadowJar` for a bundling one (it also cleans the relocated
+library's classes). The loaders' own `@Mod` markers are runtime-load-bearing and are **not**
+stripped. Library / loader-neutral JARs are **not** stripped either: a downstream consumer
+scans the bundled library for `@InjectedInterface` (corpus #3 above), so a library must keep
+it; a library JAR is never loaded directly, and the consumer's `shadowJar` strip removes the
+markers from the relocated copy before it ships.
+
 ### 5.7. Constants Generation
 
 Two tasks own this responsibility, both with explicit `@Input` declarations and a
