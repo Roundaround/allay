@@ -42,7 +42,13 @@ import java.util.TreeMap;
  *   <li><strong>{@code accessible class/field/method}</strong> — strips
  *       {@link Opcodes#ACC_PRIVATE} / {@link Opcodes#ACC_PROTECTED}
  *       and sets {@link Opcodes#ACC_PUBLIC}. Already-public targets
- *       pass through.</li>
+ *       pass through. For a <em>nested</em> class target the widening is
+ *       applied to the {@code InnerClasses} attribute entry as well — on
+ *       the nested class's own self-entry <em>and</em> on the enclosing
+ *       class. That member-access flag, not the nested class's own header,
+ *       is what {@code javac} reads to decide whether the type is reachable,
+ *       so without it the compile-time view still reports
+ *       {@code protected access}.</li>
  *   <li><strong>{@code extendable class/method}</strong> — strips
  *       {@link Opcodes#ACC_FINAL}.</li>
  *   <li><strong>{@code mutable field}</strong> — strips
@@ -98,7 +104,11 @@ public final class GameJarPatcher {
         String className = reader.getClassName(); // slashed form
         Set<String> ifaces = plan.injectedInterfacesFor(className);
         List<ClassTweaker.Entry> tweakers = plan.tweakerEntriesFor(className);
-        if (ifaces.isEmpty() && tweakers.isEmpty()) {
+        // An enclosing class of a nested `accessible`/`extendable class` target has no
+        // direct edits of its own, but its InnerClasses attribute entry for that nested
+        // type still needs widening — so it has to be visited too.
+        boolean innerClassPass = plan.needsInnerClassPass(className);
+        if (ifaces.isEmpty() && tweakers.isEmpty() && !innerClassPass) {
             return classBytes;
         }
 
@@ -107,7 +117,8 @@ public final class GameJarPatcher {
         // ever being parsed, so the patcher only pays for what it actually
         // mutates (class header + access flags + interfaces).
         ClassWriter writer = new ClassWriter(reader, 0);
-        ClassVisitor visitor = new PatchingClassVisitor(writer, ifaces, tweakers);
+        ClassVisitor visitor = new PatchingClassVisitor(
+                writer, ifaces, tweakers, plan.innerClassMakePublic(), plan.innerClassStripFinal());
         reader.accept(visitor, 0);
         return writer.toByteArray();
     }
@@ -119,7 +130,26 @@ public final class GameJarPatcher {
      */
     public record PatchPlan(
             Map<String, Set<String>> injectedInterfacesByTarget,
-            Map<String, List<ClassTweaker.Entry>> tweakerEntriesByOwner) {
+            Map<String, List<ClassTweaker.Entry>> tweakerEntriesByOwner,
+            Set<String> innerClassMakePublic,
+            Set<String> innerClassStripFinal,
+            Set<String> innerClassEnclosingOwners) {
+
+        /**
+         * Backward-compatible constructor used by {@link #plan} and other
+         * call sites: derives the inner-class index — which nested
+         * ({@code $}-containing) {@code accessible} / {@code extendable class}
+         * targets need their {@code InnerClasses} attribute entries widened,
+         * and which enclosing classes therefore have to be visited even
+         * though they carry no direct edits — from the class-tweaker entries.
+         */
+        public PatchPlan(Map<String, Set<String>> injectedInterfacesByTarget,
+                         Map<String, List<ClassTweaker.Entry>> tweakerEntriesByOwner) {
+            this(injectedInterfacesByTarget, tweakerEntriesByOwner,
+                    nestedClassTargets(tweakerEntriesByOwner, ClassTweaker.Directive.ACCESSIBLE),
+                    nestedClassTargets(tweakerEntriesByOwner, ClassTweaker.Directive.EXTENDABLE),
+                    enclosingOwnersOfNestedClassTargets(tweakerEntriesByOwner));
+        }
 
         public boolean isEmpty() {
             return injectedInterfacesByTarget.isEmpty() && tweakerEntriesByOwner.isEmpty();
@@ -133,11 +163,60 @@ public final class GameJarPatcher {
             return tweakerEntriesByOwner.getOrDefault(classFqn, List.of());
         }
 
+        /**
+         * True when {@code classFqn} encloses a nested {@code accessible} /
+         * {@code extendable class} target. Such a class has no direct edits,
+         * but its {@code InnerClasses} attribute entry for the nested type
+         * carries the member-access flag {@code javac} reads, so it must be
+         * visited to widen that entry.
+         */
+        public boolean needsInnerClassPass(String classFqn) {
+            return innerClassEnclosingOwners.contains(classFqn);
+        }
+
         public Set<String> targetedClasses() {
             Set<String> all = new LinkedHashSet<>();
             all.addAll(injectedInterfacesByTarget.keySet());
             all.addAll(tweakerEntriesByOwner.keySet());
             return all;
+        }
+
+        private static Set<String> nestedClassTargets(
+                Map<String, List<ClassTweaker.Entry>> byOwner, ClassTweaker.Directive directive) {
+            Set<String> out = new LinkedHashSet<>();
+            for (Map.Entry<String, List<ClassTweaker.Entry>> e : byOwner.entrySet()) {
+                if (e.getKey().indexOf('$') < 0) {
+                    continue;
+                }
+                for (ClassTweaker.Entry entry : e.getValue()) {
+                    if (entry.directive() == directive
+                            && entry.target() instanceof ClassTweaker.ClassTarget) {
+                        out.add(e.getKey());
+                        break;
+                    }
+                }
+            }
+            return out;
+        }
+
+        private static Set<String> enclosingOwnersOfNestedClassTargets(
+                Map<String, List<ClassTweaker.Entry>> byOwner) {
+            Set<String> out = new LinkedHashSet<>();
+            for (Map.Entry<String, List<ClassTweaker.Entry>> e : byOwner.entrySet()) {
+                int idx = e.getKey().lastIndexOf('$');
+                if (idx < 0) {
+                    continue;
+                }
+                for (ClassTweaker.Entry entry : e.getValue()) {
+                    if (entry.target() instanceof ClassTweaker.ClassTarget
+                            && (entry.directive() == ClassTweaker.Directive.ACCESSIBLE
+                            || entry.directive() == ClassTweaker.Directive.EXTENDABLE)) {
+                        out.add(e.getKey().substring(0, idx));
+                        break;
+                    }
+                }
+            }
+            return out;
         }
     }
 
@@ -190,11 +269,19 @@ public final class GameJarPatcher {
         private final List<ClassTweaker.Entry> classEntries;
         private final Map<String, List<ClassTweaker.Entry>> fieldEntries;
         private final Map<String, List<ClassTweaker.Entry>> methodEntries;
+        // Slashed internal names of nested classes whose InnerClasses entry must be widened,
+        // global to the whole plan — an entry can appear on this class's own self-entry, on
+        // its enclosing class, or on any other class that references the nested type.
+        private final Set<String> innerClassMakePublic;
+        private final Set<String> innerClassStripFinal;
 
         PatchingClassVisitor(ClassVisitor downstream, Set<String> injectedInterfaces,
-                             List<ClassTweaker.Entry> tweakers) {
+                             List<ClassTweaker.Entry> tweakers,
+                             Set<String> innerClassMakePublic, Set<String> innerClassStripFinal) {
             super(Opcodes.ASM9, downstream);
             this.injectedInterfaces = injectedInterfaces;
+            this.innerClassMakePublic = innerClassMakePublic;
+            this.innerClassStripFinal = innerClassStripFinal;
             this.classEntries = new ArrayList<>();
             this.fieldEntries = new LinkedHashMap<>();
             this.methodEntries = new LinkedHashMap<>();
@@ -219,6 +306,26 @@ public final class GameJarPatcher {
             int newAccess = applyClassAccessFlagEdits(access);
             String[] newInterfaces = mergeInterfaces(interfaces);
             super.visit(version, newAccess, name, signature, superName, newInterfaces);
+        }
+
+        /**
+         * Widen the access flags on an {@code InnerClasses} attribute entry
+         * whose nested type is an {@code accessible}/{@code extendable class}
+         * target. {@code javac} reads these member-access flags (not the
+         * nested class's own header) to decide whether {@code Outer.Inner} is
+         * reachable, so the widening has to land here as well as on the class
+         * header in {@link #visit}.
+         */
+        @Override
+        public void visitInnerClass(String name, String outerName, String innerName, int access) {
+            int newAccess = access;
+            if (innerClassMakePublic.contains(name)) {
+                newAccess = widenToPublic(newAccess);
+            }
+            if (innerClassStripFinal.contains(name)) {
+                newAccess = stripFinal(newAccess);
+            }
+            super.visitInnerClass(name, outerName, innerName, newAccess);
         }
 
         @Override

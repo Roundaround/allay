@@ -299,6 +299,69 @@ class GameJarPatcherTest {
         assertArrayEquals(once, twice, "patching twice gives identical output");
     }
 
+    @Test
+    void accessibleNestedClassWidensInnerClassesEntries() {
+        // A protected nested type (e.g. CreativeModeTab.Output) is referenced by simple
+        // name in a mixin. javac reads the InnerClasses attribute's member-access flags —
+        // present on both the enclosing class and the nested class's own self-entry — to
+        // decide reachability, NOT the nested class header. Widening only the header (which
+        // is often already public for nested types) leaves javac reporting protected access,
+        // so the patcher has to widen the InnerClasses entries too.
+        byte[] outer = makeClassWithInnerEntry("a/b/Outer", "a/b/Outer$Inner", "a/b/Outer",
+                "Inner", Opcodes.ACC_PROTECTED | Opcodes.ACC_STATIC);
+        byte[] inner = makeClassWithInnerEntry("a/b/Outer$Inner", "a/b/Outer$Inner", "a/b/Outer",
+                "Inner", Opcodes.ACC_PROTECTED | Opcodes.ACC_STATIC);
+
+        ClassTweaker tweaker = ClassTweakerParser.parse("""
+                classTweaker v1 official
+                accessible class a/b/Outer$Inner
+                """);
+        GameJarPatcher.PatchPlan plan = GameJarPatcher.plan(Map.of(), tweaker);
+
+        int outerEntry = innerClassAccess(GameJarPatcher.patch(outer, plan), "a/b/Outer$Inner");
+        int innerEntry = innerClassAccess(GameJarPatcher.patch(inner, plan), "a/b/Outer$Inner");
+
+        assertTrue((outerEntry & Opcodes.ACC_PUBLIC) != 0, "enclosing InnerClasses entry widened");
+        assertEquals(0, outerEntry & Opcodes.ACC_PROTECTED, "enclosing entry no longer protected");
+        assertTrue((innerEntry & Opcodes.ACC_PUBLIC) != 0, "nested self InnerClasses entry widened");
+        assertEquals(0, innerEntry & Opcodes.ACC_PROTECTED, "nested self entry no longer protected");
+        // ACC_STATIC is orthogonal to visibility and must survive.
+        assertTrue((outerEntry & Opcodes.ACC_STATIC) != 0, "ACC_STATIC preserved");
+    }
+
+    @Test
+    void extendableNestedClassStripsFinalOnInnerClassesEntry() {
+        byte[] outer = makeClassWithInnerEntry("a/b/Outer", "a/b/Outer$Inner", "a/b/Outer",
+                "Inner", Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL);
+
+        ClassTweaker tweaker = ClassTweakerParser.parse("""
+                classTweaker v1 official
+                extendable class a/b/Outer$Inner
+                """);
+        GameJarPatcher.PatchPlan plan = GameJarPatcher.plan(Map.of(), tweaker);
+
+        int outerEntry = innerClassAccess(GameJarPatcher.patch(outer, plan), "a/b/Outer$Inner");
+        assertEquals(0, outerEntry & Opcodes.ACC_FINAL, "final stripped from InnerClasses entry");
+        assertTrue((outerEntry & Opcodes.ACC_PUBLIC) != 0, "visibility preserved");
+    }
+
+    @Test
+    void untargetedInnerClassesEntryPassesThrough() {
+        // A class that only happens to reference an unrelated nested type must not have its
+        // InnerClasses entry touched.
+        byte[] outer = makeClassWithInnerEntry("a/b/Outer", "a/b/Outer$Inner", "a/b/Outer",
+                "Inner", Opcodes.ACC_PROTECTED | Opcodes.ACC_STATIC);
+        ClassTweaker tweaker = ClassTweakerParser.parse("""
+                classTweaker v1 official
+                accessible class a/b/Something$Else
+                """);
+        GameJarPatcher.PatchPlan plan = GameJarPatcher.plan(Map.of(), tweaker);
+
+        byte[] out = GameJarPatcher.patch(outer, plan);
+        // a/b/Outer is neither a target nor an enclosing owner of the target — pass-through.
+        assertSame(outer, out);
+    }
+
     // ── Bit-level helpers (unit-testing the access flag math directly) ──
 
     @Test
@@ -362,6 +425,32 @@ class GameJarPatcherTest {
         }
         w.visitEnd();
         return w.toByteArray();
+    }
+
+    private static byte[] makeClassWithInnerEntry(String internalName, String innerName,
+                                                  String outerName, String simpleName,
+                                                  int innerAccess) {
+        ClassWriter w = new ClassWriter(0);
+        w.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
+        w.visitInnerClass(innerName, outerName, simpleName, innerAccess);
+        w.visitEnd();
+        return w.toByteArray();
+    }
+
+    private static int innerClassAccess(byte[] bytes, String innerInternalName) {
+        int[] found = {-1};
+        new ClassReader(bytes).accept(new org.objectweb.asm.ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public void visitInnerClass(String name, String outerName, String innerName, int access) {
+                if (name.equals(innerInternalName)) {
+                    found[0] = access;
+                }
+            }
+        }, ClassReader.SKIP_CODE);
+        if (found[0] == -1) {
+            throw new AssertionError("no InnerClasses entry for " + innerInternalName);
+        }
+        return found[0];
     }
 
     private record Member(boolean isField, int access, String name, String desc) {
