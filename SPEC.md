@@ -1460,10 +1460,11 @@ baked-in-at-config-time:
 - OS keychain integration (Windows Credential Manager / macOS Keychain /
   Linux libsecret) is intentionally out of scope for v1.
 - The OAuth `client_id` shipped in `MicrosoftAuthClient.DEFAULT_CLIENT_ID` is
-  a public Azure-registered app identifier — same approach Prism Launcher uses
-  — and is not a secret to protect. An empty default means the maintainer
-  hasn't registered the Azure app yet; `:allayLogin` fails loud with that
-  message until the constant is filled in.
+  a public Azure-registered app identifier — the Allay-owned app, which
+  Microsoft has allowlisted for Mojang's `login_with_xbox` endpoint — and is
+  not a secret to protect. An empty default would mean the Azure app GUID is
+  unset; `:allayLogin` fails loud with that message until the constant is
+  filled in. See `scripts/azure-app-setup.md`.
 
 #### Predecessor
 

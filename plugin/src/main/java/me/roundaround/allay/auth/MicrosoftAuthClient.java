@@ -68,27 +68,22 @@ import java.time.Instant;
  *
  * The {@code clientId} is a public OAuth client identifier — not a
  * secret. Mojang's {@code login_with_xbox} endpoint allowlists which
- * Azure apps may exchange XSTS tokens for Minecraft sessions, and
- * stopped accepting new third-party launcher registrations around
- * late 2024. See {@code scripts/azure-app-setup.md} for the policy
- * background and how to choose the right value for
- * {@link #DEFAULT_CLIENT_ID} in different contexts.
+ * Azure apps may exchange XSTS tokens for Minecraft sessions; Allay's
+ * own Azure app is on that allowlist, so {@link #DEFAULT_CLIENT_ID}
+ * ships the Allay-owned GUID. See {@code scripts/azure-app-setup.md}
+ * for how the app is registered and managed.
  */
 public final class MicrosoftAuthClient {
 
     /**
-     * The default OAuth {@code client_id} Allay ships. Ships with
-     * Prism Launcher's grandfathered allowlisted ID so a fresh
-     * Allay checkout authenticates end-to-end without each maintainer
-     * having to register + apply for a Mojang allowlist exception.
-     * See {@code scripts/azure-app-setup.md} for the rationale and
-     * for switching to a maintainer-owned ID.
-     *
-     * <p>Allay's own (currently un-allowlisted) registration:
-     * {@code 63b6b8ae-22cf-4daf-a0f8-86af239b6455}. Swap back when
-     * Microsoft processes an allowlist exception for the Allay app.
+     * The default OAuth {@code client_id} Allay ships: the Allay-owned
+     * Azure app registration, which Microsoft has allowlisted for
+     * Mojang's {@code login_with_xbox} endpoint. A fresh Allay checkout
+     * authenticates end-to-end with no per-maintainer setup. See
+     * {@code scripts/azure-app-setup.md} for how the app is registered
+     * and when this value should be rotated.
      */
-    public static final String DEFAULT_CLIENT_ID = "c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb";
+    public static final String DEFAULT_CLIENT_ID = "63b6b8ae-22cf-4daf-a0f8-86af239b6455";
 
     public static final String DEFAULT_DEVICE_CODE_URL =
             "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
