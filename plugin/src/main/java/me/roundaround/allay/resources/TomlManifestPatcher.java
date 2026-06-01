@@ -391,8 +391,20 @@ public final class TomlManifestPatcher implements ManifestPatcher {
 
     /**
      * SPEC §5.17 step 3: declare the access-transformer file path in the
-     * manifest. NeoForge uses {@code [[accessTransformers]]} (array of
-     * tables); Forge uses {@code [accessTransformers]} (single table).
+     * manifest. The two TOML loaders diverge here at MC 26.1+:
+     * <ul>
+     *   <li><b>NeoForge</b> reads {@code accessTransformers} as an array of
+     *       tables — {@code [[accessTransformers]]} with a {@code file = "…"}
+     *       key per entry.</li>
+     *   <li><b>Forge</b> (FML 62.x) reads it as a top-level array of path
+     *       <em>strings</em> — {@code accessTransformers = ["META-INF/…"]}.
+     *       {@code ModFile.identifyMods} casts the element to {@code List}
+     *       and each entry to {@code String}, then resolves it as a jar
+     *       resource. Emitting a {@code [accessTransformers]} single table
+     *       (parses to a map) or NeoForge's array-of-tables form both crash
+     *       Forge mod discovery with a {@code ClassCastException} (…cannot
+     *       be cast to {@code java.util.List} / {@code java.lang.String}).</li>
+     * </ul>
      */
     private static void addAccessTransformers(TomlDocument config, PatchContext context, String loaderId) {
         String path = context.accessTransformsPath();
@@ -400,16 +412,22 @@ public final class TomlManifestPatcher implements ManifestPatcher {
             return;
         }
         if ("forge".equals(loaderId)) {
+            // Top-level array of path strings. Preserve any existing string
+            // entries (consumer-authored), drop non-string entries (an invalid
+            // shape on Forge), and ensure our path is present exactly once.
+            List<String> paths = new ArrayList<>();
             Object existing = config.get("accessTransformers");
-            if (existing instanceof TomlTable t) {
-                Object filePath = t.get("file");
-                if (filePath instanceof String s && path.equals(s)) {
-                    return;
+            if (existing instanceof List<?> list) {
+                for (Object item : list) {
+                    if (item instanceof String s && !paths.contains(s)) {
+                        paths.add(s);
+                    }
                 }
             }
-            TomlTable entry = TomlDocument.newTable();
-            entry.set("file", path);
-            config.set("accessTransformers", entry);
+            if (!paths.contains(path)) {
+                paths.add(path);
+            }
+            config.set("accessTransformers", paths);
         } else {
             List<TomlTable> existing = config.getOrElse("accessTransformers", new ArrayList<TomlTable>());
             for (TomlTable entry : existing) {

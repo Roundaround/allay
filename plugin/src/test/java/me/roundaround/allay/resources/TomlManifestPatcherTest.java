@@ -329,17 +329,27 @@ class TomlManifestPatcherTest {
     }
 
     @Test
-    void forgePatcherEmitsAccessTransformersAsSingleTable() {
-        // Forge expects [accessTransformers] (single table), not
-        // [[accessTransformers]] (array of tables) — the latter makes
-        // Forge's ModFileParser throw "I wasn't expecting a multi-object
-        // list". NeoForge uses the array form; see the NeoForge test above.
+    void forgePatcherEmitsAccessTransformersAsStringArray() {
+        // Forge (FML 62.x / MC 26.1+) reads `accessTransformers` as a
+        // top-level array of path STRINGS — ModFile.identifyMods casts the
+        // value to java.util.List and each element to java.lang.String. A
+        // single [accessTransformers] table (a map) or NeoForge's
+        // [[accessTransformers]] array of {file=...} tables both crash Forge
+        // mod discovery with a ClassCastException. NeoForge uses the
+        // array-of-tables form; see the NeoForge test above.
         String out = forge.patch(null, ctx()
                 .accessTransformsPath("META-INF/accesstransformer.cfg").build()).manifestContent();
+        assertTrue(out.contains("accessTransformers = [\"META-INF/accesstransformer.cfg\"]"),
+                "Rendered output contains top-level accessTransformers string array: " + out);
+        assertFalse(out.contains("[accessTransformers]"),
+                "Forge must not emit an [accessTransformers] table header: " + out);
+
         TomlDocument parsed = parseToml(out);
         Object ats = parsed.get("accessTransformers");
-        assertInstanceOf(TomlTable.class, ats);
-        assertEquals("META-INF/accesstransformer.cfg", ((TomlTable) ats).get("file"));
+        assertInstanceOf(List.class, ats);
+        List<?> list = (List<?>) ats;
+        assertEquals(1, list.size(), "Single accessTransformers path emitted");
+        assertEquals("META-INF/accesstransformer.cfg", list.get(0));
     }
 
     @Test
