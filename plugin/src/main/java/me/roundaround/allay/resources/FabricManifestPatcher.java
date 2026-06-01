@@ -320,7 +320,10 @@ public final class FabricManifestPatcher implements ManifestPatcher {
      * manifest finds the footer already present and skips the append).
      */
     private static void applyDescription(JsonObject manifest, String dslDescription, String allayVersion) {
-        String footer = "Built with Allay v" + allayVersion + ".";
+        String version = allayVersion.endsWith("-SNAPSHOT")
+                ? allayVersion.substring(0, allayVersion.length() - "-SNAPSHOT".length())
+                : allayVersion;
+        String footer = "Built with Allay v" + version + ".";
         String existing = manifest.has("description") && manifest.get("description").isJsonPrimitive()
                 ? manifest.get("description").getAsString()
                 : "";
@@ -336,7 +339,7 @@ public final class FabricManifestPatcher implements ManifestPatcher {
             manifest.add("description", new JsonPrimitive(base));
             return;
         }
-        String updated = base.isEmpty() ? footer : base + " " + footer;
+        String updated = base.isEmpty() ? footer : base + "\n" + footer;
         manifest.add("description", new JsonPrimitive(updated));
     }
 

@@ -39,7 +39,7 @@ class TomlManifestPatcherTest {
         assertEquals("0.1.0+26.1", modEntry.get("version"));
         assertEquals("testmod", modEntry.get("displayName"));
         assertEquals("assets/testmod/icon.png", modEntry.get("logoFile"));
-        assertEquals("Built with Allay v0.1.0-SNAPSHOT.", modEntry.get("description"));
+        assertEquals("Built with Allay v0.1.0.", modEntry.get("description"));
     }
 
     @Test
@@ -67,7 +67,7 @@ class TomlManifestPatcherTest {
         assertEquals("9.9.9", modEntry.get("version"));
         assertEquals("Custom Mod", modEntry.get("displayName"));
         assertEquals("logo.png", modEntry.get("logoFile"));
-        assertEquals("Original. Built with Allay v0.1.0-SNAPSHOT.", modEntry.get("description"));
+        assertEquals("Original.\nBuilt with Allay v0.1.0.", modEntry.get("description"));
     }
 
     @Test
@@ -350,7 +350,7 @@ class TomlManifestPatcherTest {
         String out = neoforge.patch(null, ctx()
                 .description("A delightful test mod.").build()).manifestContent();
         TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
-        assertEquals("A delightful test mod. Built with Allay v0.1.0-SNAPSHOT.",
+        assertEquals("A delightful test mod.\nBuilt with Allay v0.1.0.",
                 modEntry.get("description"));
     }
 
@@ -364,7 +364,7 @@ class TomlManifestPatcherTest {
         String out = neoforge.patch(source, ctx()
                 .description("DSL fallback.").build()).manifestContent();
         TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
-        assertEquals("Authored value. Built with Allay v0.1.0-SNAPSHOT.",
+        assertEquals("Authored value.\nBuilt with Allay v0.1.0.",
                 modEntry.get("description"));
     }
 
@@ -425,7 +425,7 @@ class TomlManifestPatcherTest {
                 .authors(List.of("Author"))
                 .repository("https://forge.example/repo").build()).manifestContent();
         TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
-        assertEquals("Forge build. Built with Allay v0.1.0-SNAPSHOT.",
+        assertEquals("Forge build.\nBuilt with Allay v0.1.0.",
                 modEntry.get("description"));
         assertEquals("Author", modEntry.get("authors"));
         assertEquals("https://forge.example/repo", modEntry.get("sourceURL"));

@@ -1081,7 +1081,11 @@ three things; the second is loader-specific.
        relative path so source and built JAR layouts match.
      - Forge: same shape as NeoForge (same key, same sidecar layout).
    - **`Built with Allay v{version}.` footer** appended to the description (only if
-     not already present). The description field name varies per loader format
+     not already present), on its own line — separated from any preceding
+     description text by a newline rather than a space. `{version}` is the release
+     version: a trailing `-SNAPSHOT` suffix is dropped (a plugin build stamped
+     `0.1.0-SNAPSHOT` yields `Built with Allay v0.1.0.`). The description field
+     name varies per loader format
      (Fabric: `description`; NeoForge/Forge: `description` under `[[mods]]`).
      The description content is seeded from `allay.description` (AL-001 follow-on)
      when the consumer's authored manifest doesn't already carry a description;

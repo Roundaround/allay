@@ -28,7 +28,7 @@ class FabricManifestPatcherTest {
         assertEquals("assets/testmod/icon.png", root.get("icon").getAsString());
         assertEquals("*", root.get("environment").getAsString());
         // Footer ends up as the entire description when no source description was set.
-        assertEquals("Built with Allay v0.1.0-SNAPSHOT.", root.get("description").getAsString());
+        assertEquals("Built with Allay v0.1.0.", root.get("description").getAsString());
     }
 
     @Test
@@ -51,7 +51,7 @@ class FabricManifestPatcherTest {
         assertEquals("9.9.9", root.get("version").getAsString());
         assertEquals("client", root.get("environment").getAsString());
         assertEquals("MIT", root.get("license").getAsString());
-        assertEquals("Original description. Built with Allay v0.1.0-SNAPSHOT.",
+        assertEquals("Original description.\nBuilt with Allay v0.1.0.",
                 root.get("description").getAsString());
     }
 
@@ -247,7 +247,7 @@ class FabricManifestPatcherTest {
         String out = patcher.patch(null, ctx()
                 .description("A delightful test mod.").build()).manifestContent();
         JsonObject root = parse(out);
-        assertEquals("A delightful test mod. Built with Allay v0.1.0-SNAPSHOT.",
+        assertEquals("A delightful test mod.\nBuilt with Allay v0.1.0.",
                 root.get("description").getAsString());
     }
 
@@ -264,7 +264,7 @@ class FabricManifestPatcherTest {
         String out = patcher.patch(source, ctx()
                 .description("DSL fallback.").build()).manifestContent();
         JsonObject root = parse(out);
-        assertEquals("Authored value. Built with Allay v0.1.0-SNAPSHOT.",
+        assertEquals("Authored value.\nBuilt with Allay v0.1.0.",
                 root.get("description").getAsString());
     }
 

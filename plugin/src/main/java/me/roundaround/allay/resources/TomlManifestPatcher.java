@@ -273,7 +273,11 @@ public final class TomlManifestPatcher implements ManifestPatcher {
      * skips).
      */
     private static void applyDescription(TomlTable modsEntry, PatchContext context) {
-        String footer = "Built with Allay v" + context.allayVersion() + ".";
+        String version = context.allayVersion();
+        if (version.endsWith("-SNAPSHOT")) {
+            version = version.substring(0, version.length() - "-SNAPSHOT".length());
+        }
+        String footer = "Built with Allay v" + version + ".";
         String existing = modsEntry.getOrElse("description", "");
         String base;
         if (existing != null && !existing.isEmpty()) {
@@ -287,7 +291,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
             modsEntry.set("description", base);
             return;
         }
-        String updated = base.isEmpty() ? footer : base + " " + footer;
+        String updated = base.isEmpty() ? footer : base + "\n" + footer;
         modsEntry.set("description", updated);
     }
 
