@@ -19,7 +19,7 @@ A 5-line `gradle.properties` and a 3-line `build.gradle.kts` produce a working d
 - **Annotation-driven metadata** — `@Entrypoint`, `@Mixin`, `@MixinEnv`, `@InjectedInterface`, ASM-scanned (not APT) and folded into the active loader's manifest at build time.
 - **Build-time `Constants` class** — group ID, mod ID, version, and user-defined values exposed as Java compile-time literals in the consumer source set.
 - **Library bundling** — binary-JAR-only consumption with lang merge, mixin-config merge, and per-consumer package relocation at shading time. Library source is never extracted into the consumer source set.
-- **Library mode** — `configureForLibrary()` flips a project into "this project IS the library", disabling bundling-related steps so it publishes a normal JAR.
+- **Library mode** — `libraryMode()` flips a project into "this project IS the library", disabling bundling-related steps so it publishes a normal JAR.
 - **Maven publishing** — `maven` publication wired to `groupId={group_id}` / `artifactId={mod_id}` / `version={mod_version}+{minecraft_version}` when credentials are configured.
 - **Modrinth + CurseForge** — initial upload (`publishToModrinth` / `publishToCurseForge`), retroactive game-version compatibility (`updateCompatibility`), description refresh (`updateDescription`); `publishMod` chains the upload + description-refresh pair in one invocation.
 - **Dev launches against a real Microsoft account** — `allayLogin` once, `runClientAuthenticated` from then on. Same task surface across Fabric, NeoForge, Forge; no runtime mod required.
@@ -150,7 +150,7 @@ Every block lives under `allay { … }`. All blocks are optional.
 | Block | Purpose |
 |---|---|
 | _(library bundling — no DSL, no properties)_ | Library bundling is consumer-driven through standard Gradle dependency declarations on the literal `libBundle` configuration. The plugin always creates `libBundle`; activation is implicit in whether the consumer declared any deps on it. Each resolved JAR's `(group, artifactId)` defines a library identity at JAR-assembly time, driving per-library Shadow relocation (`{libGroup}.{libId}.*` → `{groupId}.{modId}.{libId}.*`), asset path rewriting, and lang / mixin / class-tweaker fold. Multi-library: any number of libraries can share `libBundle`. |
-| `configureForLibrary()` | Flag that flips this project into "this project IS the library" mode. Disables `populateModResources`, `generateConstants`, `generateBundleInfo`, and the relocating shadow JAR. |
+| `libraryMode()` | Flag that flips this project into "this project IS the library" mode. Disables `populateModResources`, `generateConstants`, `generateBundleInfo`, and the relocating shadow JAR. |
 | `constants { put(K, V), putAll(map), setEnabled(b), clear(), className }` | User-defined fields appended to the generated constants class. Supports primitives + Strings. The `className` Property controls the generated class's simple name; default `Constants` on a single-project consumer or umbrella, `{LoaderPascalCase}Constants` (`FabricConstants`, `NeoForgeConstants`, …) on a per-loader subproject under an umbrella so umbrella + loader outputs land in distinct files. |
 | `annotations { enabled, entrypoints { enabled }, mixins { enabled }, injectedInterfaces { enabled } }` | Per-feature `Property<Boolean>` toggles for the annotation scanner. Parent enable propagates to children; all-children-off propagates to parent-off. |
 | `datagen { enabled, outputDir }` | Loader-neutral data generation. `enabled` (`Property<Boolean>`, default `true`) toggles the `runData` task; `outputDir` (`Property<String>`, default `"src/main/generated"`) is the committed generated-output dir, added to the `main` resources so generated assets are packaged. |
@@ -245,7 +245,7 @@ Full list in [`SPEC.md` §3.2](SPEC.md).
 ## Examples
 
 - [`examples/sample-consumer/`](examples/sample-consumer/) — exercises the broad DSL surface: annotations system, modrinth/curseforge config, constants generation. Library bundling shown commented-out.
-- [`examples/sample-library/`](examples/sample-library/) — minimal library project demonstrating `configureForLibrary()` and the per-library `@InjectedInterface` source pattern.
+- [`examples/sample-library/`](examples/sample-library/) — minimal library project demonstrating `libraryMode()` and the per-library `@InjectedInterface` source pattern.
 
 To run either:
 

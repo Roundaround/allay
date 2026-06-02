@@ -3,7 +3,7 @@
   "id": "samplelib",
   "version": "0.1.0+26.1",
   "name": "Sample Library",
-  "description": "Tiny library demonstrating Allay's library mode (configureForLibrary).",
+  "description": "Tiny library demonstrating Allay's library mode (libraryMode).",
   "license": "MIT",
   "environment": "*",
   "depends": {

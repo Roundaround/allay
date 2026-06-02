@@ -299,7 +299,7 @@ A subproject without its own `gradle.properties` still sees every root-set value
 |---|---|---|
 | `loader` | `"fabric"` | Active loader for this project. One of `"fabric"`, `"neoforge"`, `"forge"`. Drives per-loader Maven repo selection, launcher coordinates, run config main classes, manifest format, and which optional add-on properties are consulted. |
 | `allay_disabled` | `false` | When `true`, the plugin applies `java-library` only and skips every other configurator (no required-property validation, no task registration, no dependency wiring). Use this to keep a subproject in `settings.gradle.kts` without breaking the build when its loader hasn't been updated to match the parent project's `minecraft_version`. The disabled subproject still appears in the IDE and can be edited; it just doesn't participate in builds until re-enabled. |
-| `loader_neutral` | `false` | When `true` (TR-003), this subproject publishes a single loader-neutral JAR rather than a per-loader axis JAR — see §4.5 (`configureForLoaderNeutralLibrary()`). Allay's `apply()` takes a separate code path that runs only the loader-agnostic configurators (CorePlugins, GameArtifact, Annotations, Publishing, StandardTasks); per-loader configurators (manifest emission, mixin pipeline, runConfig, patched game JAR, mod-hosting publish) are skipped. `loader` / `loader_version` are not required (and have no effect) when this is `true`. |
+| `loader_neutral` | `false` | When `true` (TR-003), this subproject publishes a single loader-neutral JAR rather than a per-loader axis JAR — see §4.5 (`loaderNeutralLibraryMode()`). Allay's `apply()` takes a separate code path that runs only the loader-agnostic configurators (CorePlugins, GameArtifact, Annotations, Publishing, StandardTasks); per-loader configurators (manifest emission, mixin pipeline, runConfig, patched game JAR, mod-hosting publish) are skipped. `loader` / `loader_version` are not required (and have no effect) when this is `true`. |
 | `java_version` | `25` | Sets the `--release` target for all `JavaCompile` tasks. |
 | `fabric_version` | *(unset)* | When set AND `loader=fabric`, fabric-api (Fabric API) is added as an `implementation` dependency. Ignored for `loader=neoforge|forge` (those loaders bundle their API surface into the loader artifact itself). Also accepts the literal `latest` (AL-010 — see §3.3). |
 | `mod_menu_version` | *(unset)* | When set AND `loader=fabric`, ModMenu is added as a dependency. Ignored for `loader=neoforge|forge`. Also accepts the literal `latest` (AL-010 — see §3.3). |
@@ -436,8 +436,8 @@ wired).
 // the `dependencies { … }` block further down in this example.
 
 allay {
-  configureForLibrary()                  // see §4.5 — per-loader library subproject
-  configureForLoaderNeutralLibrary()     // see §4.5 — loader-neutral library subproject (TR-003;
+  libraryMode()                          // see §4.5 — per-loader library subproject
+  loaderNeutralLibraryMode()             // see §4.5 — loader-neutral library subproject (TR-003;
                                          //   also requires `loader_neutral=true` in gradle.properties)
 
   constants {
@@ -564,7 +564,7 @@ The `modrinth.dependencies` / `curseforge.dependencies` rows inherit *additively
 The following do NOT inherit and must still be re-declared on each loader subproject that needs them:
 
 - `constants { put(…) }` — `ConstantsExtension` uses a plain `LinkedHashMap` for the user values. **AL-035 changed the surrounding plumbing rather than promoting the Map itself**: under an umbrella, the umbrella's `generateConstants` task emits a *shared* `Constants.java` into a common source dir that every loader subproject's main source set picks up via `srcDir(umbrellaGenerate)` (the same shape consumers use for hand-written shared code). The map is still per-extension; the inheritance is at the source-set / generated-file layer, not at the DSL level. Per-loader subprojects can still declare their own `constants { … }` block for loader-specific values; the umbrella's and each loader's outputs go to **different files**. The `className` Property on `ConstantsExtension` controls the generated class's simple name (managed Property — explicit `.set(…)` overrides take effect, but the default is *not* inherited from the umbrella because the per-loader and umbrella defaults intentionally differ — see §4.2). Naming clashes — umbrella and loader resolving to the same class FQN — fail at code-gen time with an explicit message; the defaults never collide, only explicit overrides can.
-- `configureForLibrary()` — intentionally per-project (this project IS the library), not a shared knob.
+- `libraryMode()` — intentionally per-project (this project IS the library), not a shared knob.
 
 The `library { … }` DSL block was retired by AL-002 — `library_id`, `library_version`, and `library_per_loader` are project properties now (§3.2). The retired block carried only `version` and `perLoader`, which were always natural fits alongside the already-property-driven `library_id` (which had to be a property to exist before the build script's `dependencies { … }` block evaluates). With the DSL block gone, the bundle configuration is also a fixed literal `libBundle` (was `{libId}Bundle`); see §4.1.
 
@@ -731,21 +731,21 @@ AL-001 DSL hoist (`inheritFrom`):
 | `enabled` | `Boolean` | `true` | When `false`, the `runData` task stays registered but is disabled (`setEnabled(false)` in `afterEvaluate`). |
 | `outputDir` | `String` | `"src/main/generated"` | Generated-output directory, resolved against the project directory. Added as a `main` resources `srcDir` so committed generated assets are packaged; passed to the launcher as `--output`. |
 
-### 4.5. `configureForLibrary()` and `configureForLoaderNeutralLibrary()`
+### 4.5. `libraryMode()` and `loaderNeutralLibraryMode()`
 
 Two library-mode flavors. Both mark the project as the *library itself* and
 disable the consumer-mode pipelines that wouldn't make sense for a library
 (`populateModResources`, `Constants` generation, the relocating shadow JAR).
 They differ in whether the library has a loader axis.
 
-**`configureForLibrary()`** — per-loader library subproject. The project
+**`libraryMode()`** — per-loader library subproject. The project
 declares `loader=fabric|neoforge|forge` + `loader_version=…` in its
 `gradle.properties`; Allay runs the full configurator chain for that loader.
 The published JAR's coord is `{group}:{libId}-{loader}-{name}` and carries a
 hand-authored loader manifest at `src/main/resources/`. Used by Trove's
-per-loader modules (`core`, `gui`, `config-gui`).
+per-loader modules (`core`).
 
-**`configureForLoaderNeutralLibrary()`** (TR-003 + TR-017) —
+**`loaderNeutralLibraryMode()`** (TR-003 + TR-017) —
 loader-neutral library subproject. The project declares `loader_neutral=true`
 in its `gradle.properties` (and omits `loader` / `loader_version` — they're
 meaningless without an axis to pin). Allay takes a separate code path in
@@ -934,7 +934,7 @@ analogous concept):
 
 #### 5.3.1. Library-mode scope override
 
-When `configureForLibrary()` is set (§4.5), every dep listed above as `implementation`
+When `libraryMode()` is set (§4.5), every dep listed above as `implementation`
 is rerouted onto `compileOnly` + `testCompileOnly` + `testRuntimeOnly` instead. With
 `java-library` applied:
 
@@ -2006,7 +2006,7 @@ non-Allay NeoForge / Forge library that only ships AT is out of scope for v1.
 
 #### 5.17.6. Library mode
 
-A library project that opts in via `configureForLibrary()`:
+A library project that opts in via `libraryMode()`:
 
 - Authors its tweaking declarations at
   `src/main/resources/{libNamespace}.classtweaker`.

@@ -4,7 +4,7 @@ Hand-runnable example projects demonstrating Allay's contract end-to-end. Both a
 
 | Project | What it shows |
 |---|---|
-| [`sample-library/`](sample-library/) | Library mode (`configureForLibrary()`). Disables every Allay-generated artifact step except the standard `jar`. Use this as the bundling target for `sample-consumer`. |
+| [`sample-library/`](sample-library/) | Library mode (`libraryMode()`). Disables every Allay-generated artifact step except the standard `jar`. Use this as the bundling target for `sample-consumer`. |
 | [`sample-consumer/`](sample-consumer/) | The broad DSL surface — `constants`, `annotations`, `modrinth`, `curseforge`, `release`. Demonstrates the annotation system (`@Entrypoint`, `@Mixin` + `@InjectedInterface`, `@MixinEnv` override). |
 
 ## Quick start
