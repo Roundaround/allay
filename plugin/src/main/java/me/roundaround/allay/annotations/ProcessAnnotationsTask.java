@@ -148,7 +148,8 @@ public abstract class ProcessAnnotationsTask extends DefaultTask {
                     projectResult.entrypoints(),
                     projectResult.mixins(),
                     java.util.Collections.unmodifiableMap(mergedInjected),
-                    projectResult.modAnnotations());
+                    projectResult.modAnnotations(),
+                    projectResult.datagenProviders());
         }
 
         Path output = getOutputFile().get().getAsFile().toPath();

@@ -71,6 +71,16 @@ class ApiAnnotationStripperTest {
     }
 
     @Test
+    void stripsDataGen() {
+        byte[] original = TestClassFactory.dataGenClass("com.example.MyDataGen");
+        assertTrue(annotationsOf(original).contains(AnnotationDescriptors.DATAGEN));
+
+        byte[] stripped = ApiAnnotationStripper.stripClassBytes(original);
+        assertFalse(annotationsOf(stripped).contains(AnnotationDescriptors.DATAGEN),
+                "@DataGen should be stripped from the shipped JAR");
+    }
+
+    @Test
     void stripsEntrypointAtTypeMethodAndFieldLevels() {
         byte[] type = TestClassFactory.classWithTypeEntrypoint("com.example.Main", "main");
         byte[] method = TestClassFactory.classWithMethodEntrypoint("com.example.Client", "onInit", "client");

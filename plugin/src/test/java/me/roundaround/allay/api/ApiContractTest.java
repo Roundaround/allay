@@ -57,6 +57,13 @@ class ApiContractTest {
         assertMembersEqual(InjectedInterface.class /* no members */);
     }
 
+    @Test
+    void dataGen_descriptorIsLocked() {
+        assertTargetEquals(DataGen.class, ElementType.TYPE);
+        assertRetentionEquals(DataGen.class, RetentionPolicy.CLASS);
+        assertMembersEqual(DataGen.class /* no members */);
+    }
+
     private static void assertTargetEquals(Class<?> annotation, ElementType... expected) {
         Target target = annotation.getAnnotation(Target.class);
         assertNotNull(target, annotation.getName() + " is missing @Target");

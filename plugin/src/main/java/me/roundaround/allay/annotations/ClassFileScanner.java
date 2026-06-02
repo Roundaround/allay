@@ -62,6 +62,14 @@ public final class ClassFileScanner {
     /** Interface FQNs marked with {@code @InjectedInterface}. */
     private final Set<String> injectedInterfaces = new LinkedHashSet<>();
 
+    /**
+     * Class FQNs marked with {@code @DataGen} — data-generation providers
+     * handed to the loader-neutral {@code runData} launcher. Recorded in the
+     * scan output but never folded into entrypoints / mixins / the manifest;
+     * build-time only.
+     */
+    private final Set<String> datagenProviders = new LinkedHashSet<>();
+
     /** mixin class FQN → interface FQNs it implements. */
     private final Map<String, List<String>> mixinImplements = new LinkedHashMap<>();
 
@@ -257,7 +265,8 @@ public final class ClassFileScanner {
                 Collections.unmodifiableMap(entrypointsOut),
                 Collections.unmodifiableMap(mixins),
                 Collections.unmodifiableMap(injected),
-                Collections.unmodifiableMap(new LinkedHashMap<>(modAnnotations)));
+                Collections.unmodifiableMap(new LinkedHashMap<>(modAnnotations)),
+                List.copyOf(datagenProviders));
     }
 
     private void recordEntrypoint(String type, String reference) {
@@ -414,6 +423,10 @@ public final class ClassFileScanner {
                 case AnnotationDescriptors.MIXIN_ENV -> new MixinEnvAnnotationVisitor(classFqn);
                 case AnnotationDescriptors.INJECTED_INTERFACE -> {
                     injectedInterfaces.add(classFqn);
+                    yield null;
+                }
+                case AnnotationDescriptors.DATAGEN -> {
+                    datagenProviders.add(classFqn);
                     yield null;
                 }
                 case AnnotationDescriptors.NEOFORGE_MOD,

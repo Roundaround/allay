@@ -42,6 +42,7 @@ public abstract class AllayExtension {
 
     private final ConstantsExtension constants;
     private final AnnotationsExtension annotations;
+    private final DatagenExtension datagen;
     private final ModrinthExtension modrinth;
     private final CurseForgeExtension curseforge;
     private final ReleaseExtension release;
@@ -65,6 +66,7 @@ public abstract class AllayExtension {
     public AllayExtension(ObjectFactory objects) {
         this.constants = objects.newInstance(ConstantsExtension.class);
         this.annotations = objects.newInstance(AnnotationsExtension.class);
+        this.datagen = objects.newInstance(DatagenExtension.class);
         this.modrinth = objects.newInstance(ModrinthExtension.class);
         this.curseforge = objects.newInstance(CurseForgeExtension.class);
         this.release = objects.newInstance(ReleaseExtension.class);
@@ -130,6 +132,10 @@ public abstract class AllayExtension {
 
     public AnnotationsExtension getAnnotations() {
         return annotations;
+    }
+
+    public DatagenExtension getDatagen() {
+        return datagen;
     }
 
     public ModrinthExtension getModrinth() {
@@ -281,6 +287,10 @@ public abstract class AllayExtension {
         action.execute(annotations);
     }
 
+    public void datagen(Action<? super DatagenExtension> action) {
+        action.execute(datagen);
+    }
+
     public void modrinth(Action<? super ModrinthExtension> action) {
         action.execute(modrinth);
     }
@@ -328,6 +338,7 @@ public abstract class AllayExtension {
      */
     public void inheritFrom(AllayExtension parent) {
         annotations.inheritFrom(parent.getAnnotations());
+        datagen.inheritFrom(parent.getDatagen());
         modrinth.inheritFrom(parent.getModrinth());
         curseforge.inheritFrom(parent.getCurseforge());
         release.inheritFrom(parent.getRelease());

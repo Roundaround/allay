@@ -224,6 +224,16 @@ final class TestClassFactory {
         return cw.toByteArray();
     }
 
+    static byte[] dataGenClass(String fqn) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internal(fqn), null, "java/lang/Object", null);
+        AnnotationVisitor ann = cw.visitAnnotation(AnnotationDescriptors.DATAGEN, false);
+        ann.visitEnd();
+        defaultCtor(cw);
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
     private static void defaultCtor(ClassWriter cw) {
         MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
         mv.visitCode();

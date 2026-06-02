@@ -52,12 +52,22 @@ allay {
     }
 }
 
-// Library bundling lives here — uncomment once you've published the
-// `sample-library` example to your Maven Local. The plugin always creates
-// `libBundle`; any deps you declare on it get folded into the consumer
-// JAR via Shadow relocation + per-library asset / lang / mixin /
-// class-tweaker handling.
-//
-// dependencies {
-//     "libBundle"("com.example:samplelib:0.1.0")
-// }
+// Resolve the published Trove artifacts (trove-bom / trove-datagen) from
+// Maven Local. Allay registers its own repositories per SPEC §5.2 (with an
+// exclusive-content carve-out for the Allay plugin artifact only), so the
+// consumer adds Maven Local here for the Trove libraries it bundles.
+repositories {
+    mavenLocal()
+}
+
+// Library bundling — exercises the datagen feature end-to-end. trove-datagen
+// ships the loader-neutral AllayDataGenerator / AllayLanguageProvider surface
+// that the runData launcher invokes; the trove-bom pins its version. Any deps
+// declared on `libBundle` are folded into the consumer JAR via Shadow
+// relocation + per-library asset / lang / mixin / class-tweaker handling, and
+// land on the runData classpath (unrelocated) so the launcher can construct
+// each @DataGen provider.
+dependencies {
+    "libBundle"(platform("me.roundaround:trove-bom:1.0.0+26.1"))
+    "libBundle"("me.roundaround:trove-datagen")
+}

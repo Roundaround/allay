@@ -48,6 +48,11 @@ public final class AllayTaskGroups {
      */
     public static final String CLEANUP = "allay cleanup";
 
+    /**
+     * Loader-neutral data-generation tasks ({@code runData}).
+     */
+    public static final String DATAGEN = "allay datagen";
+
     private AllayTaskGroups() {
     }
 }

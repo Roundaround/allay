@@ -34,12 +34,19 @@ import java.util.Set;
  *                          classpath) and used by the TOML patcher to validate
  *                          that exactly one {@code @Mod} class exists and its
  *                          value matches the configured {@code mod_id}.
+ * @param datagenProviders  FQNs of classes marked with {@code @DataGen}, in
+ *                          scan order. Handed to the loader-neutral
+ *                          {@code runData} launcher's {@code --providers} arg;
+ *                          NEVER written to the mod manifest (the patchers
+ *                          deliberately ignore this field). Empty when the
+ *                          consumer declares no data-generation providers.
  */
 public record ScanResult(
         Map<String, List<String>> entrypoints,
         Map<String, MixinInfo> mixins,
         Map<String, List<String>> injectedInterfaces,
-        Map<String, String> modAnnotations
+        Map<String, String> modAnnotations,
+        List<String> datagenProviders
 ) {
 
     /**
@@ -51,7 +58,20 @@ public record ScanResult(
             Map<String, List<String>> entrypoints,
             Map<String, MixinInfo> mixins,
             Map<String, List<String>> injectedInterfaces) {
-        this(entrypoints, mixins, injectedInterfaces, Map.of());
+        this(entrypoints, mixins, injectedInterfaces, Map.of(), List.of());
+    }
+
+    /**
+     * 4-arg compatibility constructor. Pre-existing call sites that don't
+     * supply {@code datagenProviders} get an empty list — the new field is
+     * additive and only populated by the {@code @DataGen} scan path.
+     */
+    public ScanResult(
+            Map<String, List<String>> entrypoints,
+            Map<String, MixinInfo> mixins,
+            Map<String, List<String>> injectedInterfaces,
+            Map<String, String> modAnnotations) {
+        this(entrypoints, mixins, injectedInterfaces, modAnnotations, List.of());
     }
 
     /** Resolved per-mixin info. {@code env} is one of {@code "mixins"} (common), {@code "client"}, {@code "server"}. */
@@ -63,7 +83,8 @@ public record ScanResult(
                 Collections.unmodifiableMap(new LinkedHashMap<>()),
                 Collections.unmodifiableMap(new LinkedHashMap<>()),
                 Collections.unmodifiableMap(new LinkedHashMap<>()),
-                Collections.unmodifiableMap(new LinkedHashMap<>()));
+                Collections.unmodifiableMap(new LinkedHashMap<>()),
+                List.of());
     }
 
     /**

@@ -23,6 +23,7 @@ import static me.roundaround.allay.annotations.TestClassFactory.classWithMethodE
 import static me.roundaround.allay.annotations.TestClassFactory.classWithNeoForgeMod;
 import static me.roundaround.allay.annotations.TestClassFactory.classWithNeoForgeOnlyIn;
 import static me.roundaround.allay.annotations.TestClassFactory.classWithTypeEntrypoint;
+import static me.roundaround.allay.annotations.TestClassFactory.dataGenClass;
 import static me.roundaround.allay.annotations.TestClassFactory.injectedInterface;
 import static me.roundaround.allay.annotations.TestClassFactory.internal;
 import static me.roundaround.allay.annotations.TestClassFactory.mixinClass;
@@ -170,6 +171,24 @@ class ClassFileScannerTest {
         ScanResult result = scan(classes);
         assertFalse(result.injectedInterfaces().containsKey("com.example.OrphanInterface"),
                 "interfaces with no implementing mixin produce no entry");
+    }
+
+    @Test
+    void dataGenRecordsProviderFqnsAndDoesNotFoldIntoEntrypointsOrMixins() throws IOException {
+        Path classes = writeClasses(
+                "com.example.RecipeGen", dataGenClass("com.example.RecipeGen"),
+                "com.example.LootGen", dataGenClass("com.example.LootGen"));
+
+        ScanResult result = scan(classes);
+        assertEquals(List.of("com.example.RecipeGen", "com.example.LootGen"),
+                result.datagenProviders(),
+                "@DataGen classes recorded in scan order");
+        assertTrue(result.entrypoints().isEmpty(),
+                "@DataGen must NOT fold into the entrypoint buckets");
+        assertTrue(result.mixins().isEmpty(),
+                "@DataGen must NOT register as a mixin");
+        assertTrue(result.injectedInterfaces().isEmpty(),
+                "@DataGen must NOT register as an injected interface");
     }
 
     @Test

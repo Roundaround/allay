@@ -11,6 +11,7 @@ import me.roundaround.allay.config.Configurator;
 import me.roundaround.allay.config.GameSourceAttachConfigurator;
 import me.roundaround.allay.config.ConstantsConfigurator;
 import me.roundaround.allay.config.CorePluginsConfigurator;
+import me.roundaround.allay.config.DatagenConfigurator;
 import me.roundaround.allay.config.DevWorldConfigurator;
 import me.roundaround.allay.config.ExtensionsConfigurator;
 import me.roundaround.allay.config.GameArtifactConfigurator;
@@ -175,6 +176,16 @@ public class AllayPlugin implements Plugin<Project> {
                 new CommonSourcesConfigurator(),
                 new GameArtifactConfigurator(properties, activeLoader),
                 new RunConfigConfigurator(properties, activeLoader),
+                // Loader-neutral data generation: registers the `runData`
+                // JavaExec task that launches trove-datagen's DatagenLauncher
+                // against the RAW client jar + Mojang libs + consumer classes
+                // + unrelocated libBundle jars (no loader, no launch profile)
+                // for every @DataGen-marked provider. Registered after
+                // RunConfigConfigurator; needs `processAnnotations` to exist,
+                // which AnnotationsConfigurator registers later in this list,
+                // but the named() lookup is deferred into the registration
+                // closure, so the apply-order is fine.
+                new DatagenConfigurator(properties, activeLoader),
                 new ConstantsConfigurator(properties, activeLoader),
                 new AnnotationsConfigurator(properties),
                 // LibraryBundleConfigurator must run BEFORE ResourcesConfigurator: both

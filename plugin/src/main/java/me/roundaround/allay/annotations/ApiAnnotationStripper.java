@@ -70,7 +70,8 @@ public final class ApiAnnotationStripper {
     static final Set<String> STRIPPED_DESCRIPTORS = Set.of(
             AnnotationDescriptors.ENTRYPOINT,
             AnnotationDescriptors.MIXIN_ENV,
-            AnnotationDescriptors.INJECTED_INTERFACE);
+            AnnotationDescriptors.INJECTED_INTERFACE,
+            AnnotationDescriptors.DATAGEN);
 
     /**
      * Internal names ({@code me/roundaround/allay/api/MixinEnv}) of the

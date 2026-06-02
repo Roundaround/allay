@@ -20,6 +20,14 @@ public final class AnnotationDescriptors {
     /** {@code me.roundaround.allay.api.InjectedInterface} on interface TYPEs. */
     public static final String INJECTED_INTERFACE = "Lme/roundaround/allay/api/InjectedInterface;";
 
+    /**
+     * {@code me.roundaround.allay.api.DataGen} on TYPEs — marks a data-generation
+     * provider. Recorded in {@link ScanResult#datagenProviders()} for the
+     * loader-neutral {@code runData} launcher; never written to the mod manifest
+     * and stripped from the shipped JAR by {@link ApiAnnotationStripper}.
+     */
+    public static final String DATAGEN = "Lme/roundaround/allay/api/DataGen;";
+
     /** SpongePowered's {@code @Mixin} — the loader's own mixin annotation. */
     public static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";
 
