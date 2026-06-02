@@ -74,6 +74,8 @@ dependencies {
 ./gradlew runData   # writes into src/main/generated (committed; folded into resources)
 ```
 
+The `trove-datagen` library provides the Fabric-style provider base classes you register on the `Pack` — models, tags, recipes, language, and block loot. See [Trove's README — Data generation](../trove/README.md#data-generation) for the provider API and per-type examples, and [`../examplemod/`](../examplemod/) for a worked multi-loader usage. The output directory (default `src/main/generated`) and an on/off toggle are configurable through the `datagen { }` block — see the [DSL reference](#dsl-reference). Discovery is build-time only: `@DataGen` is ASM-scanned (never written into any loader manifest), and `runData` launches a vanilla `net.minecraft.data` generator with **no loader on the classpath**, so one command produces identical assets for Fabric, NeoForge, and Forge.
+
 ## Getting started
 
 The fastest path is to copy [`examples/sample-consumer/`](examples/sample-consumer/) and edit the property values. Below is the manual recipe.
