@@ -242,6 +242,11 @@ The configurators in the current implementation are:
   graph (§5.15) and wires its outputs onto the `minecraft` configuration.
 - **RunConfigConfigurator** — registers Allay's run-configuration generation tasks
   (§5.16).
+- **DatagenConfigurator** — registers the loader-neutral `runData` data-generation
+  task (§5.21) and adds the committed generated-output dir to the main resources.
+  Registered immediately after `RunConfigConfigurator`, so it is skipped along with
+  the rest of the per-loader pipeline in umbrella / disabled / loader-neutral-library
+  modes.
 - **TaskConfigurator** — registers and wires every other custom task (§6).
 - **PublishingConfigurator** — wires the `maven` publication.
 - **ConstantsConfigurator** — registers the `generateConstants` task and adds its
@@ -447,6 +452,11 @@ allay {
     entrypoints { enabled = false }
     mixins { enabled = false }
     injectedInterfaces { enabled = false }
+  }
+
+  datagen {
+    enabled = false                      // disables the runData task (default true)
+    outputDir = "src/main/generated"     // committed generated-output dir (the default)
   }
 
   modrinth {
@@ -709,6 +719,17 @@ Toggles the annotation-driven auto-registration features (entrypoints, mixin dis
 injected interfaces). All are enabled by default. Disabling the parent `annotations`
 extension disables all three children. Disabling all three children also disables the
 parent.
+
+### 4.4.1. `datagen`
+
+Configures the loader-neutral data-generation feature (§5.21). Two managed
+properties, both inherited by per-loader subprojects under an umbrella via the
+AL-001 DSL hoist (`inheritFrom`):
+
+| Property | Type | Default | Effect |
+|---|---|---|---|
+| `enabled` | `Boolean` | `true` | When `false`, the `runData` task stays registered but is disabled (`setEnabled(false)` in `afterEvaluate`). |
+| `outputDir` | `String` | `"src/main/generated"` | Generated-output directory, resolved against the project directory. Added as a `main` resources `srcDir` so committed generated assets are packaged; passed to the launcher as `--output`. |
 
 ### 4.5. `configureForLibrary()` and `configureForLoaderNeutralLibrary()`
 
@@ -1171,6 +1192,12 @@ ASM. The scan covers two corpora:
    - **`@InjectedInterface`** (plugin annotation) — marks an interface as a candidate
      for interface injection; the target classes come from the mixin classes that
      implement it.
+   - **`@DataGen`** (plugin annotation) — marks a data-generation provider class. The
+     class FQN is recorded in `ScanResult#datagenProviders` (in scan order) and handed
+     to the loader-neutral `runData` launcher (§5.21). It is deliberately **NOT** folded
+     into entrypoints / mixins / the mod manifest — the manifest patchers ignore this
+     field entirely. Data generation is a build-time concern; nothing about it reaches
+     the shipped artifact.
 2. **Game classes.** When mixin scanning is enabled, the game JAR resolved by Allay's
    game-artifact resolver (§5.15) is scanned, but only for the classes that any
    project mixin actually targets, to read the loader's `@Environment` annotation.
@@ -1221,9 +1248,9 @@ which `populateModResources` later reads. This indirection keeps the heavy task 
 cacheable and lets the resource task avoid re-scanning.
 
 **Stripping the build-time annotations from the shipped artifact.** Allay's own API
-annotations — `@Entrypoint`, `@MixinEnv`, `@InjectedInterface` — are `RetentionPolicy.CLASS`
-by necessity: the scanner reads them straight from compiled bytecode, so `SOURCE` retention
-would make them invisible to it. The cost is that they survive into the consumer's compiled
+annotations — `@Entrypoint`, `@MixinEnv`, `@InjectedInterface`, `@DataGen` — are
+`RetentionPolicy.CLASS` by necessity: the scanner reads them straight from compiled
+bytecode, so `SOURCE` retention would make them invisible to it. The cost is that they survive into the consumer's compiled
 classes, and the `me.roundaround.allay.api.*` types they reference are `compileOnly` and never
 bundled. Left in the shipped JAR, a mixin class carrying `@MixinEnv` makes SpongePowered
 Mixin's annotation scanner log `ClassNotFoundException: me.roundaround.allay.api.MixinEnv$Env`
@@ -2471,6 +2498,84 @@ headless install. The source-patch apply rate is observable via the
 official installer and is opaque to Allay (any apply failure fails
 the install task with the installer's own log pointer).
 
+### 5.21. Data generation
+
+Allay drives Minecraft's vanilla data generation through a single
+**loader-neutral** task, `runData`. Data generators emit loader-agnostic
+assets — recipes, loot tables, tags, advancements, block/item models,
+lang — so the pipeline neither needs nor wants any loader runtime or launch
+profile on its classpath. The whole feature is `net.minecraft.data` plus the
+consumer's own provider classes; the loaders never enter the picture.
+
+#### 5.21.1. Provider discovery
+
+Data-generation providers are plain classes marked with the plugin's `@DataGen`
+annotation (§7.4). The `processAnnotations` bytecode scan (§5.6) records every
+`@DataGen` class FQN into `ScanResult#datagenProviders` (in scan order) and
+writes it to the annotation-scan JSON. That field is *only* consumed by
+`runData`; it is never written into a loader manifest. Each provider must have a
+public no-arg constructor and implement
+`me.roundaround.trove.datagen.AllayDataGenerator`.
+
+#### 5.21.2. The `runData` task
+
+`runData` is a plain `JavaExec` (group `allay datagen`) whose main class is
+trove-datagen's `me.roundaround.trove.datagen.DatagenLauncher` — a thin
+launcher over `net.minecraft.data`. Its classpath is assembled from, and
+*only* from:
+
+- the **raw** Mojang client JAR from the root `fetchGameJars` task (no loader
+  patches applied — this is the unpatched vanilla bytecode);
+- the Mojang-declared libraries from the root `resolveGameLibraries` task
+  (every `**/*.jar` under the resolved libraries dir);
+- the consumer's own `main` source-set output (compiled classes + processed
+  resources — where vanilla finds existing data and the provider classes
+  themselves);
+- the **unrelocated** `libBundle` JARs (which carry trove-datagen and the
+  launcher itself).
+
+There is deliberately **no** loader install, **no** launch profile, and **no**
+loader runtime on the classpath. The launcher receives three program args:
+
+| Arg | Value |
+|---|---|
+| `--output` | the configured generated-output dir (§5.21.3), absolute path |
+| `--mod-id` | the project's `mod_id` |
+| `--providers` | comma-joined list of the scanned `@DataGen` provider FQNs (empty string when there are none — the launcher tolerates it) |
+
+The launcher constructs each provider by its no-arg constructor and runs it
+through vanilla's `DataGenerator`.
+
+#### 5.21.3. Output
+
+Generated assets are written to `outputDir` (default `{projectDir}/src/main/generated`,
+configurable via the `datagen { outputDir }` DSL — §4.4.1). This directory is
+**committed to source control** and is wired in as a `main` resources `srcDir`,
+so the generated assets are folded into the mod's resources and packaged into
+the JAR like any other hand-authored resource. (Gradle tolerates a missing or
+empty `srcDir`, so an un-run datagen project still builds.)
+
+#### 5.21.4. Helper API placement
+
+The consumer-facing data-generation surface — `AllayDataGenerator` and the
+Fabric-style provider helpers — lives in the **trove-datagen** library, bundled
+via `libBundle`, **not** in Allay's `api` JAR. Allay's `api` JAR stays
+game-free by design (it contains only the build-time marker annotations); the
+provider helpers necessarily reference `net.minecraft.data`, so they belong in
+a game-classpath library, not in the plugin's compile-only API.
+
+#### 5.21.5. Configuration-cache safety
+
+Nothing about `runData` resolves at configuration time. The classpath is wired
+through lazy `Provider`s, and the program args are supplied by a `Serializable`
+`CommandLineArgumentProvider` (`DatagenArgsProvider`) that reads the scan JSON
+at task-execution time, so the provider list always reflects the latest compile.
+The run directory (`{projectDir}/run/`) is created in a `doFirst`. The
+`processAnnotations` wiring + `dependsOn` are deferred to `afterEvaluate`
+because `AnnotationsConfigurator` registers that task later in the configurator
+list; the same `afterEvaluate` disables `runData` when `datagen.enabled` is
+false.
+
 ---
 
 ## 6. Custom Tasks
@@ -2505,7 +2610,8 @@ A `—` in the Group column means the task has no group set, so it falls into th
 | `runServer` | `allay run` | JavaExec | Launches the loader's server entry point. |
 | `runClientNoMod` | `allay run` | JavaExec | Same as `runClient` but with the consumer's source-set output (containing the FMJ / `@Mod` class) omitted from the classpath. Useful for A/B "is this the mod's fault?" repros and for verifying config-screen / KeyMapping registration behavior survives without the consumer mod. Skips the `assemble` dependency since no consumer JAR is needed. |
 | `runServerNoMod` | `allay run` | JavaExec | Server-side sibling of `runClientNoMod`. |
-| `processAnnotations` | — | DefaultTask | Scans compiled classes (project + targeted game classes + bundled library JARs) for plugin and loader annotations, writes structured findings to `build/allay/annotations/out.txt`. Depends on `compileJava`. Skipped if all annotation features disabled. |
+| `runData` | `allay datagen` | JavaExec | Runs vanilla data generation (loader-neutral) for every `@DataGen` provider via trove-datagen's `DatagenLauncher` (§5.21). Classpath is the raw client JAR + Mojang libs + consumer classes + unrelocated `libBundle`; no loader or launch profile. Depends on `compileJava`, `processAnnotations`, and the root `fetchGameJars` / `resolveGameLibraries`. Disabled (stays registered, no-ops) when `datagen.enabled` is false. |
+| `processAnnotations` | — | DefaultTask | Scans compiled classes (project + targeted game classes + bundled library JARs) for plugin and loader annotations, writes structured findings to `build/allay/annotations/out.json`. Depends on `compileJava`. Skipped if all annotation features disabled. |
 | `updateInterfaceInjections` | `allay setup` | DefaultTask | Scans source files for `@InjectedInterface`/`@Mixin` and writes `loom:injected_interfaces` into the source `fabric.mod.json`. Invalidates the patched-game-JAR cache afterwards. Skipped if injected-interface feature disabled. |
 | `genGameSources` | — | DefaultTask | Decompiles the Mojang client JAR via Vineflower to `{gameCache}/sources/{version}/client.jar` (AL-011). Hoisted onto the root project; output is shared across every Allay-using project on the machine. Depends on `fetchGameJars` + `resolveGameLibraries`. |
 | `genPatchedGameSources` | — | DefaultTask | Takes the raw sources from `genGameSources` and rewrites the entries that match this project's `@InjectedInterface` declarations and `.classtweaker` directives, producing `{projectDir}/.gradle/allay/game/versions/{version}/client-sources.jar` (AL-012). Filename mirrors Loom's `<jarbase>-sources.jar` convention; co-locates with `patchGameJarForInjection`'s `client.jar` as a single-directory sibling pair. Per-project — the patch plan derives from this project's own source tree. |
@@ -2562,6 +2668,15 @@ Targets: `TYPE` (on interfaces). Retention: `CLASS`. Marks the interface as inje
 The plugin pairs these with `@Mixin` classes that implement them to produce the
 `loom:injected_interfaces` entries.
 
+### 7.4. `@DataGen`
+
+Targets: `TYPE`. Retention: `CLASS`. Marker annotation (no elements). Marks a class
+as a data-generation provider. The plugin's bytecode scan records it (§5.6) and hands
+the FQN to the loader-neutral `runData` launcher (§5.21); it is never emitted into any
+loader manifest. The annotated class must have a public no-arg constructor and implement
+`me.roundaround.trove.datagen.AllayDataGenerator` (provided by the trove-datagen library,
+bundled via `libBundle` — not by Allay's `api` JAR, which stays game-free).
+
 A re-implementation should keep these API artifacts ABI-stable across non-major releases
 of the plugin so that mods compiled against an older plugin remain compatible.
 
@@ -2571,7 +2686,8 @@ of the plugin so that mods compiled against an older plugin remain compatible.
 
 | Location | Purpose |
 |---|---|
-| `{projectDir}/run/` | Default dev working directory (`prepareDevWorld`, `test`, `runClient`, `runServer`). |
+| `{projectDir}/run/` | Default dev working directory (`prepareDevWorld`, `test`, `runClient`, `runServer`, `runData`). |
+| `{projectDir}/src/main/generated` | Committed data-generation output (`runData`, §5.21). Configurable via `datagen { outputDir }`. Added to the `main` resources as a `srcDir` so generated assets are packaged. |
 | `{projectDir}/LICENSE` | Bundled into the JAR as `LICENSE_{modId}`. |
 | `{buildDir}/generated/sources/java/` | Output of `generateConstants` (`Constants.java`) and `generateBundleInfo` (one `BundleInfo.java` per bundled library, each in that library's namespace). Wired into the main source set via `srcDir(taskProvider)`. |
 | `{buildDir}/allay/annotations/out.json` | Output of `processAnnotations`. JSON; the `.json` extension reflects the content (the spec previously suggested `out.txt`, but JSON-extension files are obviously parseable to humans opening them in editors). |

@@ -25,6 +25,7 @@ A 5-line `gradle.properties` and a 3-line `build.gradle.kts` produce a working d
 - **Dev launches against a real Microsoft account** — `allayLogin` once, `runClientAuthenticated` from then on. Same task surface across Fabric, NeoForge, Forge; no runtime mod required.
 - **IDE run configs** — `generateRunConfigs` emits IntelliJ XML, Eclipse `.launch`, and VS Code `launch.json` entries via marker-based merge so user-edited files stay untouched on re-runs.
 - **Source-tree interface-injection updater** — `updateInterfaceInjections` scans source files (no compilation needed) for `@InjectedInterface` + `@Mixin` and writes resolved entries directly into the source mod manifest, breaking the manifest-needs-compile / compile-needs-manifest cycle.
+- **Data generation (loader-neutral)** — mark a provider with `@DataGen`, run `./gradlew runData`, and Allay drives vanilla `net.minecraft.data` against the raw client JAR — no loader, no launch profile. Author providers with Fabric-style helpers from the `trove-datagen` library (bundled via `libBundle`); output lands in the committed `src/main/generated` dir and is folded into the mod's resources.
 - **Class tweakers (access wideners, interface injection, enum extension)** — author one `{modId}.classtweaker` in Fabric's [Class Tweaker format](https://docs.fabricmc.net/develop/class-tweakers/); routed verbatim to Fabric, translated to `META-INF/accesstransformer.cfg` for NeoForge / Forge. `fabric.mod.json` / TOML hooks patched in automatically. Details on the directives that don't survive translation: [Class Tweakers — Fabric-only features](#class-tweakers--fabric-only-features) below.
 
 Rounding out the developer-convenience surface: `prepareDevWorld`, `cleanGameArtifacts`, `cleanAllayCache`, `deleteCachedPlugin`, `openMavenLocalRepo`. Full task table in [§ Public task surface](#public-task-surface) below.
@@ -46,6 +47,32 @@ Class Tweakers ship five directives; the visibility-modification trio (`accessib
 | `transitive-` prefix on any of the above | ✅ as authored | ⚠️ prefix dropped; underlying directive still emits if AT-supports it | AT has no transitivity. The targeted modification still emits on AT without propagating to downstream mods. |
 
 When you author an `inject-interface` or `extend-enum` directive in a class tweaker file, the Fabric builds receive it untouched; the NeoForge / Forge builds simply omit those lines from the generated AT. There's no build error — the directive is parsed and preserved on the Allay-internal model so library merging still understands it; only the AT-side writer drops it.
+
+## Data generation
+
+Data generation is loader-neutral: it runs vanilla `net.minecraft.data` against the raw client JAR, so providers and their output are loader-agnostic. Mark a provider with `@DataGen`, implement `AllayDataGenerator` (a Fabric-style helper surface from the `trove-datagen` library), bundle that library via `libBundle`, and run `./gradlew runData`:
+
+```java
+import me.roundaround.allay.api.DataGen;
+import me.roundaround.trove.datagen.AllayDataGenerator;
+import me.roundaround.trove.datagen.Pack;
+
+@DataGen
+public class MyData implements AllayDataGenerator {
+    @Override public void onInitializeDataGenerator(Pack pack) { /* register recipe/tag/model/… providers */ }
+}
+```
+
+```kotlin
+// build.gradle.kts
+dependencies {
+    "libBundle"("me.roundaround:trove-datagen")
+}
+```
+
+```sh
+./gradlew runData   # writes into src/main/generated (committed; folded into resources)
+```
 
 ## Getting started
 
@@ -126,6 +153,7 @@ Every block lives under `allay { … }`. All blocks are optional.
 | `configureForLibrary()` | Flag that flips this project into "this project IS the library" mode. Disables `populateModResources`, `generateConstants`, `generateBundleInfo`, and the relocating shadow JAR. |
 | `constants { put(K, V), putAll(map), setEnabled(b), clear(), className }` | User-defined fields appended to the generated constants class. Supports primitives + Strings. The `className` Property controls the generated class's simple name; default `Constants` on a single-project consumer or umbrella, `{LoaderPascalCase}Constants` (`FabricConstants`, `NeoForgeConstants`, …) on a per-loader subproject under an umbrella so umbrella + loader outputs land in distinct files. |
 | `annotations { enabled, entrypoints { enabled }, mixins { enabled }, injectedInterfaces { enabled } }` | Per-feature `Property<Boolean>` toggles for the annotation scanner. Parent enable propagates to children; all-children-off propagates to parent-off. |
+| `datagen { enabled, outputDir }` | Loader-neutral data generation. `enabled` (`Property<Boolean>`, default `true`) toggles the `runData` task; `outputDir` (`Property<String>`, default `"src/main/generated"`) is the committed generated-output dir, added to the `main` resources so generated assets are packaged. |
 | `modrinth { projectId, dependencies { required/optional/incompatible/embedded } }` | Modrinth project identity + dependency relations. `projectId` accepts either a slug or a Base62 ID. |
 | `curseforge { projectId, dependencies { … } }` | Same shape as `modrinth`, but `projectId` is a numeric `Integer` (CurseForge's API doesn't accept slugs). |
 | `release { descriptionFile, changelogFile, versionType, gameVersions, loaders, sourcesJar }` | Per-version metadata used by the mod-hosting publishing workflows. Defaults derive from build context (e.g. `gameVersions = [minecraftVersion]`, `versionType` inferred from `-alpha` / `-beta` suffixes). |
@@ -139,6 +167,7 @@ Available under `me.roundaround.allay.api.*`. Shipped as a separate `:api` class
 | `@Entrypoint(value)` | `TYPE` / `METHOD` / `FIELD` | Marks a class, static method, or static field as a loader entrypoint. Constants: `MAIN`, `CLIENT`, `SERVER`, `PRE_LAUNCH`, `MOD_MENU`. Fabric-only — NeoForge/Forge use FML's own `@Mod` discovery. |
 | `@MixinEnv(value)` | `TYPE` (mixin classes) | Pin a mixin to a specific environment regardless of what its target's loader-side `@Environment` says. Enum: `COMMON`, `CLIENT`, `SERVER`. |
 | `@InjectedInterface` | `TYPE` (interfaces only) | Mark an interface as a candidate for injection into game classes via the `updateInterfaceInjections` source-tree task. |
+| `@DataGen` | `TYPE` (data-gen providers) | Marker (no elements). Marks a data-generation provider for the loader-neutral `runData` task. The class needs a public no-arg constructor and must implement `me.roundaround.trove.datagen.AllayDataGenerator` (from the `trove-datagen` library, not this `:api` JAR). Build-time only — never emitted into any loader manifest. |
 
 ## Per-loader notes
 
@@ -166,6 +195,7 @@ Everything registered under the `Allay` group:
 | `updateInterfaceInjections` | Scan source files (no compilation needed) for `@InjectedInterface` + `@Mixin` and write resolved entries into the source mod manifest. Developer-invoked. |
 | `runClient` / `runServer` | Canonical `JavaExec` form for launching the dev environment. Per-loader main class + `--launchTarget` arg from `LoaderProfile`. Placeholder identity (`--username Player --accessToken 0`). |
 | `runClientAuthenticated` | Sibling client `JavaExec` that substitutes a real Microsoft / Mojang account identity at task-execution time. Loader-agnostic — registered on every loader. Fails loud with "run `:allayLogin` first" if no credentials are cached. IDE configs emit as Gradle-task wrappers (IntelliJ `GradleRunConfiguration`, Eclipse Buildship launch) so token refresh runs at task time. VS Code launch.json skips the wrapper (use the integrated terminal or vscode-gradle's task picker). |
+| `runData` | Loader-neutral data generation. Launches trove-datagen's `DatagenLauncher` (a vanilla `net.minecraft.data` launcher) against the raw client JAR + Mojang libs + consumer classes + unrelocated `libBundle` — no loader, no launch profile — running every `@DataGen` provider. Writes into `datagen.outputDir` (default committed `src/main/generated`). Disabled when `datagen.enabled = false`. |
 | `allayLogin` / `allayLogout` / `allayWhoami` | Manage the cached Microsoft / Mojang credentials at `{gradleUserHome}/caches/allay/auth/credentials.json` — a single login per machine serves every Allay project. `allayLogin` runs the OAuth 2.0 Device Authorization Grant flow interactively from stdout (open URL, enter code, sign in); `allayLogout` clears the cache; `allayWhoami` prints the cached identity + token expiry windows. |
 | `generateRunConfigs` | Emit IDE run configurations (IntelliJ `.idea/runConfigurations/{name}.xml`, Eclipse `.eclipse/launches/{name}.launch`, VS Code `.vscode/launch.json` entries) for every Allay-registered run. Marker-based merge: a `<!-- allay:managed -->` comment (or `"_allay": "managed"` JSON field) tags Allay-owned files; remove the marker to take ownership and Allay leaves the file alone afterwards. Per-IDE detection at task time — only the `.idea/` / `.project` / `.vscode/` markers that exist drive emission. The authenticated sibling emits as a Gradle-task wrapper. |
 | `publishToModrinth` / `publishToCurseForge` | Workflow 1 — upload the current build's JAR(s) + version metadata. Skipped when `projectId` is unset; fails with a clear "missing credential" message when `projectId` is set but the token isn't. |
