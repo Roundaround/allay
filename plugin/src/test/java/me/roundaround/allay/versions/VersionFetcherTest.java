@@ -167,32 +167,76 @@ class VersionFetcherTest {
         assertNull(fetcher.fetchFabricApiLatest("26.1"));
     }
 
-    // ---- per-source: ModMenu ----
+    // ---- per-source: ModMenu (MC-aware via Modrinth game_versions) ----
 
     @Test
-    void fetchModMenuLatestPicksHighestVersion() throws Exception {
-        route("/com/terraformersmc/modmenu/maven-metadata.xml", """
-                <metadata><versioning><versions>
-                  <version>17.0.0</version>
-                  <version>18.0.0-alpha.8</version>
-                  <version>18.0.0-alpha.7</version>
-                </versions></versioning></metadata>
+    void fetchModMenuLatestPicksHighestVersionTargetingTheRequestedMc() throws Exception {
+        // The real bug scenario: 19.x and 20.x are newer but target
+        // 26.2; only 18.x targets 26.1. The MC-aware pick must skip the
+        // higher-but-incompatible builds and land on the highest 26.1
+        // build (18.0.0-beta.1 > 18.0.0-alpha.8 by the comparator).
+        route("/project/modmenu/version", """
+                [
+                  {"version_number": "20.0.0-alpha.1", "loaders": ["fabric", "quilt"], "game_versions": ["26.2-pre-2"]},
+                  {"version_number": "19.0.0-alpha.1", "loaders": ["fabric", "quilt"], "game_versions": ["26.2-snapshot-6"]},
+                  {"version_number": "18.0.0-beta.1", "loaders": ["fabric", "quilt"], "game_versions": ["26.1", "26.1.1", "26.1.2"]},
+                  {"version_number": "18.0.0-alpha.8", "loaders": ["fabric", "quilt"], "game_versions": ["26.1", "26.1.1", "26.1.2"]},
+                  {"version_number": "17.0.0", "loaders": ["fabric", "quilt"], "game_versions": ["1.21.11"]}
+                ]
                 """);
 
         VersionFetcher fetcher = new VersionFetcher(endpoints());
-        // The version-comparator picks the highest leading semver; on
-        // ties it falls through to alpha lexicographic on the suffix
-        // (which gets alpha.8 right relative to alpha.7).
-        assertEquals("18.0.0-alpha.8", fetcher.fetchModMenuLatest());
+        assertEquals("18.0.0-beta.1", fetcher.fetchModMenuLatest("26.1"));
     }
 
     @Test
-    void fetchModMenuLatestReturnsNullForEmptyMetadata() throws Exception {
-        route("/com/terraformersmc/modmenu/maven-metadata.xml",
-                "<metadata><versioning><versions></versions></versioning></metadata>");
+    void fetchModMenuLatestMatchesAPatchMcVersionExactly() throws Exception {
+        route("/project/modmenu/version", """
+                [
+                  {"version_number": "18.0.0-beta.1", "loaders": ["fabric"], "game_versions": ["26.1", "26.1.1", "26.1.2"]},
+                  {"version_number": "18.0.0-alpha.6", "loaders": ["fabric"], "game_versions": ["26.1-pre-2"]}
+                ]
+                """);
 
         VersionFetcher fetcher = new VersionFetcher(endpoints());
-        assertNull(fetcher.fetchModMenuLatest());
+        assertEquals("18.0.0-beta.1", fetcher.fetchModMenuLatest("26.1.2"));
+    }
+
+    @Test
+    void fetchModMenuLatestSkipsNonFabricBuilds() throws Exception {
+        // A quilt-only entry listing the target MC must not be picked.
+        route("/project/modmenu/version", """
+                [
+                  {"version_number": "18.0.0-beta.1", "loaders": ["fabric"], "game_versions": ["26.1"]},
+                  {"version_number": "18.5.0-quilt.1", "loaders": ["quilt"], "game_versions": ["26.1"]}
+                ]
+                """);
+
+        VersionFetcher fetcher = new VersionFetcher(endpoints());
+        assertEquals("18.0.0-beta.1", fetcher.fetchModMenuLatest("26.1"));
+    }
+
+    @Test
+    void fetchModMenuLatestReturnsNullWhenNoBuildTargetsTheMc() throws Exception {
+        // Only 26.2 builds present; a 26.1 consumer gets null (which the
+        // resolver turns into an actionable error rather than a wrong pin).
+        route("/project/modmenu/version", """
+                [
+                  {"version_number": "20.0.0-alpha.1", "loaders": ["fabric"], "game_versions": ["26.2-pre-2"]},
+                  {"version_number": "19.0.0-alpha.1", "loaders": ["fabric"], "game_versions": ["26.2-snapshot-6"]}
+                ]
+                """);
+
+        VersionFetcher fetcher = new VersionFetcher(endpoints());
+        assertNull(fetcher.fetchModMenuLatest("26.1"));
+    }
+
+    @Test
+    void fetchModMenuLatestReturnsNullForEmptyVersionList() throws Exception {
+        route("/project/modmenu/version", "[]");
+
+        VersionFetcher fetcher = new VersionFetcher(endpoints());
+        assertNull(fetcher.fetchModMenuLatest("26.1"));
     }
 
     // ---- per-source: NeoForge ----
@@ -259,10 +303,11 @@ class VersionFetcherTest {
                   <version>0.148.0+26.1</version>
                 </versions></versioning></metadata>
                 """);
-        route("/com/terraformersmc/modmenu/maven-metadata.xml", """
-                <metadata><versioning><versions>
-                  <version>18.0.0-alpha.8</version>
-                </versions></versioning></metadata>
+        route("/project/modmenu/version", """
+                [
+                  {"version_number": "20.0.0-alpha.1", "loaders": ["fabric"], "game_versions": ["26.2-pre-2"]},
+                  {"version_number": "18.0.0-alpha.8", "loaders": ["fabric"], "game_versions": ["26.1"]}
+                ]
                 """);
         route("/net/neoforged/neoforge/maven-metadata.xml", """
                 <metadata><versioning><versions>
@@ -283,6 +328,7 @@ class VersionFetcherTest {
         assertEquals("26.1.0.41-beta", p.loaders().neoforge());
         assertEquals("62.0.9", p.loaders().forge());
         assertEquals("0.148.0+26.1", p.fabricApi());
+        // 20.0.0-alpha.1 is newer but targets 26.2; the MC-aware pick lands on 18.x.
         assertEquals("18.0.0-alpha.8", p.modMenu());
         assertTrue(warnings.isEmpty(), "No warnings on a clean fetch: " + warnings);
     }
@@ -294,8 +340,8 @@ class VersionFetcherTest {
         route("/v2/versions/loader", """
                 [{"version": "0.19.0", "stable": true}]
                 """);
-        route("/com/terraformersmc/modmenu/maven-metadata.xml", """
-                <metadata><versioning><versions><version>18.0.0</version></versions></versioning></metadata>
+        route("/project/modmenu/version", """
+                [{"version_number": "18.0.0", "loaders": ["fabric"], "game_versions": ["26.1"]}]
                 """);
         routeStatus("/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml", 502);
         routeStatus("/net/neoforged/neoforge/maven-metadata.xml", 502);

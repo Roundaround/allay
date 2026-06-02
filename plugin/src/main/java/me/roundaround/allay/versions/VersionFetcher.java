@@ -48,15 +48,19 @@ import java.util.List;
  *       {@code +{mcVersion}} (or {@code +{mcVersion}.}, to cover patch
  *       suffixes like {@code 26.1.2}), then pick the highest by semver
  *       comparison on the leading component.</li>
- *   <li><strong>ModMenu</strong>: Maven metadata at
- *       {@code maven.terraformersmc.com/releases/.../modmenu/maven-metadata.xml}.
- *       ModMenu's version doesn't encode the MC version directly (its
- *       major number tracks a MC range, but the mapping isn't published
- *       in a machine-readable form). The fetcher takes the highest
- *       version by lexicographic comparison; the maintainer reviewing
- *       the cache file should drop in a different value if the picked
- *       one tracks a different MC era. (Better-than-nothing — pending
- *       a ModMenu API surface that exposes MC compatibility.)</li>
+ *   <li><strong>ModMenu</strong>: Modrinth's version list at
+ *       {@code api.modrinth.com/v2/project/modmenu/version}. ModMenu's
+ *       version string doesn't encode the targeted MC version (its major
+ *       number tracks a MC range, but that mapping isn't in the
+ *       terraformersmc Maven metadata), so — unlike the other sources —
+ *       the MC filter can't come from the version string. Modrinth
+ *       publishes per-version {@code game_versions} arrays, which is the
+ *       canonical machine-readable MC-compatibility source. Filter to
+ *       Fabric-loader entries whose {@code game_versions} contains the
+ *       target MC version, then pick the highest {@code version_number}
+ *       (which equals the Maven coordinate Gradle resolves). Picking the
+ *       absolute latest instead would hand a 26.1 consumer a ModMenu
+ *       built for 26.2, which hard-fails fabric-loader mod resolution.</li>
  *   <li><strong>NeoForge</strong>: Maven metadata at
  *       {@code maven.neoforged.net/.../neoforge/maven-metadata.xml}. Per
  *       loader convention, the version starts with the MC version
@@ -95,14 +99,14 @@ public final class VersionFetcher {
     public record Endpoints(
             String fabricMetaBase,
             String fabricApiMavenBase,
-            String modMenuMavenBase,
+            String modrinthApiBase,
             String neoforgeMavenBase,
             String forgeMavenBase) {
 
         public static final Endpoints DEFAULT = new Endpoints(
                 "https://meta.fabricmc.net",
                 "https://maven.fabricmc.net",
-                "https://maven.terraformersmc.com/releases",
+                "https://api.modrinth.com/v2",
                 "https://maven.neoforged.net/releases",
                 "https://maven.minecraftforge.net");
     }
@@ -138,7 +142,7 @@ public final class VersionFetcher {
         String fabricApi = fetchSafely("fabric-api", logger,
                 () -> fetchFabricApiLatest(minecraftVersion));
         String modMenu = fetchSafely("modmenu", logger,
-                () -> fetchModMenuLatest());
+                () -> fetchModMenuLatest(minecraftVersion));
 
         return new VersionDefaults.VersionPairing(
                 new VersionDefaults.LoaderVersions(fabric, neoforge, forge),
@@ -213,20 +217,58 @@ public final class VersionFetcher {
     }
 
     /**
-     * GET ModMenu's Maven metadata XML and return the highest version
-     * present. ModMenu's version doesn't encode the targeted MC version
-     * directly, so this just returns the latest — maintainer can adjust
-     * the cache file if the picked version tracks a different MC era.
+     * GET ModMenu's Modrinth version list and return the highest
+     * {@code version_number} that targets the requested MC version on
+     * Fabric. ModMenu's version string carries no MC component, so the
+     * filter comes from Modrinth's per-version {@code game_versions}
+     * array (the canonical machine-readable MC-compat source). Returns
+     * {@code null} when no Fabric build lists the requested MC version,
+     * which lets {@link VersionDefaults#resolveModMenu} surface an
+     * actionable "pin a version / re-run allayResolveVersions" error
+     * rather than handing back a build for the wrong MC era.
+     *
+     * <p>Modrinth's {@code version_number} equals the artifact's Maven
+     * coordinate (e.g. {@code 18.0.0-beta.1}), so the value is directly
+     * usable as the resolved dependency version.
      */
-    String fetchModMenuLatest() throws IOException, InterruptedException {
-        String url = endpoints.modMenuMavenBase()
-                + "/com/terraformersmc/modmenu/maven-metadata.xml";
-        List<String> versions = readMavenMetadataVersions(httpGet(url));
-        if (versions.isEmpty()) {
+    String fetchModMenuLatest(String minecraftVersion) throws IOException, InterruptedException {
+        String url = endpoints.modrinthApiBase() + "/project/modmenu/version";
+        JsonElement parsed = JsonParser.parseString(httpGet(url));
+        if (!parsed.isJsonArray()) {
             return null;
         }
-        versions.sort(VersionFetcher::compareVersionStrings);
-        return versions.get(versions.size() - 1);
+        List<String> matches = new ArrayList<>();
+        for (JsonElement el : parsed.getAsJsonArray()) {
+            if (!el.isJsonObject()) continue;
+            JsonObject obj = el.getAsJsonObject();
+            if (!jsonArrayContains(obj.get("loaders"), "fabric")) continue;
+            if (!jsonArrayContains(obj.get("game_versions"), minecraftVersion)) continue;
+            if (obj.has("version_number") && obj.get("version_number").isJsonPrimitive()) {
+                matches.add(obj.get("version_number").getAsString());
+            }
+        }
+        if (matches.isEmpty()) {
+            return null;
+        }
+        matches.sort(VersionFetcher::compareVersionStrings);
+        return matches.get(matches.size() - 1);
+    }
+
+    /**
+     * True when {@code element} is a JSON array of strings containing
+     * {@code value} (exact match). Tolerates null / non-array / non-string
+     * entries — anything that isn't a matching string primitive is skipped.
+     */
+    private static boolean jsonArrayContains(JsonElement element, String value) {
+        if (element == null || !element.isJsonArray()) {
+            return false;
+        }
+        for (JsonElement el : element.getAsJsonArray()) {
+            if (el.isJsonPrimitive() && value.equals(el.getAsString())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -290,6 +332,9 @@ public final class VersionFetcher {
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                 .GET()
                 .header("Accept", "*/*")
+                // Modrinth's API asks callers to send an identifying
+                // User-Agent; harmless for the Maven/meta endpoints too.
+                .header("User-Agent", "Roundaround/allay (mod-toolchain version resolver)")
                 .timeout(Duration.ofSeconds(30))
                 .build();
         HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
