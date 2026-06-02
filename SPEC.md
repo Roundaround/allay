@@ -490,7 +490,7 @@ dependencies {
   // bundling: arbitrarily many `libBundle("…")` declarations from any
   // libraries can coexist — each gets its own relocation namespace
   // derived from (group, artifactId) at JAR-assembly time.
-  "libBundle"(platform("me.roundaround:trove-bom:5.0.0+26.1"))
+  "libBundle"(platform("me.roundaround:trove-bom:1.0.0+26.1"))
   "libBundle"("me.roundaround:trove-fabric-config-gui")
   "libBundle"("me.roundaround:trove-fabric-network")
 }
@@ -593,7 +593,7 @@ dependencies {
     // BOM platform pin: every artifact in trove-bom:V+MC's
     // <dependencyManagement> resolves at the matching version, so the
     // module deps below stay version-less.
-    "libBundle"(platform("me.roundaround:trove-bom:5.0.0+26.1"))
+    "libBundle"(platform("me.roundaround:trove-bom:1.0.0+26.1"))
 
     // Per-module deps — any number, from any libraries. Each one is
     // identified at resolution time by its (group, artifactId) and gets

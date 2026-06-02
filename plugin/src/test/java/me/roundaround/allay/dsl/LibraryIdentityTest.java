@@ -27,7 +27,7 @@ class LibraryIdentityTest {
         assertThrows(IllegalArgumentException.class, () -> LibraryIdentity.parse(":missing-group"));
         assertThrows(IllegalArgumentException.class, () -> LibraryIdentity.parse("missing-id:"));
         // Coordinate prefix only — full Maven coords (group:id:version) are not accepted.
-        assertThrows(IllegalArgumentException.class, () -> LibraryIdentity.parse("me.roundaround:trove:5.0.0"));
+        assertThrows(IllegalArgumentException.class, () -> LibraryIdentity.parse("me.roundaround:trove:1.0.0"));
     }
 
     @Test
@@ -54,8 +54,8 @@ class LibraryIdentityTest {
         // {libGroup}:{libId}-bom:{version}+{minecraftVersion}, mirroring
         // the {libGroup}:{libId}-{module}:{version}+{minecraftVersion}
         // shape of every other Trove publication (Trove SPEC §3.3).
-        assertEquals("me.roundaround:trove-bom:5.0.0+26.1",
-                id.bomCoordinate("5.0.0", "26.1"));
+        assertEquals("me.roundaround:trove-bom:1.0.0+26.1",
+                id.bomCoordinate("1.0.0", "26.1"));
     }
 
     @Test
@@ -71,7 +71,7 @@ class LibraryIdentityTest {
         assertThrows(IllegalArgumentException.class, () -> id.bomCoordinate(null, "26.1"));
         assertThrows(IllegalArgumentException.class, () -> id.bomCoordinate("", "26.1"));
         assertThrows(IllegalArgumentException.class, () -> id.bomCoordinate("   ", "26.1"));
-        assertThrows(IllegalArgumentException.class, () -> id.bomCoordinate("5.0.0", null));
-        assertThrows(IllegalArgumentException.class, () -> id.bomCoordinate("5.0.0", ""));
+        assertThrows(IllegalArgumentException.class, () -> id.bomCoordinate("1.0.0", null));
+        assertThrows(IllegalArgumentException.class, () -> id.bomCoordinate("1.0.0", ""));
     }
 }

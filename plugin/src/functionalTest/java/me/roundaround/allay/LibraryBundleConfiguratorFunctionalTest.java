@@ -58,7 +58,7 @@ class LibraryBundleConfiguratorFunctionalTest {
         writeBuild("""
                 dependencies {
                     "libBundle"("me.roundaround:samplelib:1.0.0")
-                    "libBundle"("me.roundaround:trove-fabric-core:5.0.0+26.1")
+                    "libBundle"("me.roundaround:trove-fabric-core:1.0.0+26.1")
                 }
                 tasks.register("printDeps") {
                     val bundle = configurations.named("libBundle").get()
@@ -76,7 +76,7 @@ class LibraryBundleConfiguratorFunctionalTest {
                 "Both declared deps land on libBundle: " + out);
         assertTrue(out.contains("BUNDLE_DEP: me.roundaround:samplelib:1.0.0"),
                 "First dep: " + out);
-        assertTrue(out.contains("BUNDLE_DEP: me.roundaround:trove-fabric-core:5.0.0+26.1"),
+        assertTrue(out.contains("BUNDLE_DEP: me.roundaround:trove-fabric-core:1.0.0+26.1"),
                 "Second dep: " + out);
     }
 

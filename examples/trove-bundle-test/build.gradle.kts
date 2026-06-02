@@ -18,7 +18,7 @@ plugins {
 // Repository selection is the consumer's responsibility. exclusiveContent
 // restricts mavenLocal to me.roundaround:trove-* (so it doesn't shadow
 // other deps) and prevents other repos from serving those coords (so
-// the locally-published version always wins). Trove 5.0.0 must be
+// the locally-published version always wins). Trove 1.0.0 must be
 // present in Maven Local for the bundle to resolve — see ../trove.
 repositories {
     exclusiveContent {
@@ -28,10 +28,10 @@ repositories {
 }
 
 dependencies {
-    // BOM platform pin — every artifact in `trove-bom:5.0.0+26.1`'s
+    // BOM platform pin — every artifact in `trove-bom:1.0.0+26.1`'s
     // <dependencyManagement> resolves at the matching version, so the
     // module deps below stay version-less.
-    "libBundle"(platform("me.roundaround:trove-bom:5.0.0+26.1"))
+    "libBundle"(platform("me.roundaround:trove-bom:1.0.0+26.1"))
     "libBundle"("me.roundaround:trove-fabric-config-gui")
     "libBundle"("me.roundaround:trove-fabric-network")
     // Transitive closure (config → core, observables; config-gui →
