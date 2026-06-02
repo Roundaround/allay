@@ -1,5 +1,7 @@
 package me.roundaround.allay;
 
+import me.roundaround.allay.versions.VersionDefaults;
+import me.roundaround.allay.versions.VersionDefaultsCache;
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.Test;
@@ -30,6 +32,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CompilationConfiguratorFunctionalTest {
     @TempDir
     File projectDir;
+
+    // Dedicated Gradle user home for the latest-sentinel tests so the
+    // seeded version cache lives at
+    // {seededGradleUserHome}/caches/allay/versions/{mc}.json and the inner
+    // build (pointed here via --gradle-user-home) reads it. Kept separate
+    // from the user's real ~/.gradle so seeding stays hermetic.
+    @TempDir
+    File seededGradleUserHome;
 
     @Test
     void minimumConfigDeclaresOnlyAlwaysOnDeps() throws IOException {
@@ -573,12 +583,25 @@ class CompilationConfiguratorFunctionalTest {
     }
 
     @Test
-    void latestSentinelOnLoaderVersionResolvesAgainstCuratedTable() throws IOException {
-        // AL-010: when loader_version, fabric_version, or mod_menu_version
-        // is set to the literal "latest", Allay substitutes the value
-        // from VersionDefaults' curated table for the current MC version.
-        // End-to-end check: the rendered Maven coord on `implementation`
-        // reflects the table's published version, not the literal sentinel.
+    void latestSentinelResolvesAgainstVersionCache() throws IOException {
+        // AL-010 (redesigned): when loader_version, fabric_version, or
+        // mod_menu_version is set to the literal "latest", Allay resolves
+        // each against the per-user version cache at
+        // {gradleUserHome}/caches/allay/versions/{mc}.json — the file
+        // :allayResolveVersions populates. There is no baked-in curated
+        // table anymore; with no cache, plugin apply throws an actionable
+        // "run allayResolveVersions" error. So this test SEEDS the cache
+        // for MC 26.1 (via the production VersionDefaultsCache.write helper,
+        // to avoid format drift) under a temp Gradle user home, points the
+        // inner build at it with --gradle-user-home, and asserts the
+        // rendered Maven coords on `implementation` reflect the seeded
+        // values, not the literal sentinel.
+        seedVersionCache("26.1",
+                new VersionDefaults.VersionPairing(
+                        new VersionDefaults.LoaderVersions("0.18.5", "26.1.2.41-beta", null),
+                        "0.148.0+26.1.2",
+                        "18.0.0-alpha.8"));
+
         writeBuild("");
         writeGradlePropertiesWithoutLoaderVersion("""
                 loader_version=latest
@@ -586,29 +609,37 @@ class CompilationConfiguratorFunctionalTest {
                 mod_menu_version=latest
                 """);
 
-        String implementation = depsOf("implementation");
+        String implementation = depsOfWithSeededHome("implementation");
         assertTrue(implementation.contains("net.fabricmc:fabric-loader:0.18.5"),
-                "loader_version=latest at MC 26.1 resolves to 0.18.5 via curated table: " + implementation);
+                "loader_version=latest at MC 26.1 resolves to 0.18.5 via the version cache: " + implementation);
         assertTrue(implementation.contains("net.fabricmc.fabric-api:fabric-api:0.148.0+26.1.2"),
-                "fabric_version=latest resolves to the curated Fabric API value: " + implementation);
+                "fabric_version=latest resolves to the cached Fabric API value: " + implementation);
         assertTrue(implementation.contains("com.terraformersmc:modmenu:18.0.0-alpha.8"),
-                "mod_menu_version=latest resolves to the curated ModMenu value: " + implementation);
+                "mod_menu_version=latest resolves to the cached ModMenu value: " + implementation);
     }
 
     @Test
     void latestSentinelOnLoaderVersionRespectsActiveLoader() throws IOException {
         // The sentinel reads the `loader` property to pick the right
-        // column out of the table — loader=neoforge → curated NeoForge
-        // value, not Fabric's.
+        // entry out of the cached pairing — loader=neoforge → the cache's
+        // NeoForge loader version, not Fabric's. Seeds the same cache row
+        // (which carries a neoforge value) under a temp Gradle user home
+        // and points the inner build at it with --gradle-user-home.
+        seedVersionCache("26.1",
+                new VersionDefaults.VersionPairing(
+                        new VersionDefaults.LoaderVersions("0.18.5", "26.1.2.41-beta", null),
+                        "0.148.0+26.1.2",
+                        "18.0.0-alpha.8"));
+
         writeBuild("");
         writeGradlePropertiesWithoutLoaderVersion("""
                 loader=neoforge
                 loader_version=latest
                 """);
 
-        String implementation = depsOf("implementation");
+        String implementation = depsOfWithSeededHome("implementation");
         assertTrue(implementation.contains("net.neoforged:neoforge:26.1.2.41-beta"),
-                "loader=neoforge + loader_version=latest resolves to the curated NeoForge value: "
+                "loader=neoforge + loader_version=latest resolves to the cached NeoForge value: "
                         + implementation);
     }
 
@@ -660,6 +691,45 @@ class CompilationConfiguratorFunctionalTest {
 
     private String depsOf(String configuration) throws IOException {
         return run("dependencies", "--configuration", configuration).getOutput();
+    }
+
+    /**
+     * Like {@link #depsOf} but pins the inner Gradle's user home to
+     * {@link #seededGradleUserHome} so the plugin reads the cache seeded
+     * by {@link #seedVersionCache}. The plain {@link #depsOf} helper does
+     * NOT pass {@code --gradle-user-home}, which would point the resolver
+     * at the user's real {@code ~/.gradle} (no seeded cache there) and the
+     * latest-sentinel resolution would throw "run allayResolveVersions".
+     */
+    private String depsOfWithSeededHome(String configuration) {
+        return GradleRunner.create()
+                .forwardOutput()
+                .withPluginClasspath()
+                .withArguments("dependencies", "--configuration", configuration,
+                        "--gradle-user-home=" + seededGradleUserHome.getAbsolutePath())
+                .withProjectDir(projectDir)
+                .build()
+                .getOutput();
+    }
+
+    /**
+     * Seed the per-user version cache that the redesigned AL-010 resolver
+     * reads. Writes via the production {@link VersionDefaultsCache#write}
+     * helper (rather than hand-rolling JSON) so the test can't drift from
+     * the on-disk schema. The file lands at
+     * {@code {seededGradleUserHome}/caches/allay/versions/{mc}.json} —
+     * matching {@code AllayProperties.allayCacheRoot()} =
+     * {@code {gradleUserHome}/caches/allay} — so the inner build, run with
+     * {@code --gradle-user-home=seededGradleUserHome}, resolves against it.
+     */
+    private void seedVersionCache(String minecraftVersion,
+                                  VersionDefaults.VersionPairing pairing) {
+        java.nio.file.Path cacheRoot =
+                seededGradleUserHome.toPath().resolve("caches/allay");
+        java.nio.file.Path cachePath =
+                VersionDefaultsCache.resolve(cacheRoot, minecraftVersion);
+        VersionDefaultsCache.write(cachePath, minecraftVersion, pairing,
+                java.time.Instant.now());
     }
 
     private BuildResult run(String... args) {

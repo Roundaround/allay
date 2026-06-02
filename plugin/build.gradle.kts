@@ -77,6 +77,12 @@ dependencies {
     // ASM available in functional tests for synthesizing real .class files in
     // fixture JARs (Shadow's relocation fails on fake CAFEBABE blobs).
     "functionalTestImplementation"(libs.asm)
+    // Main plugin classes on the functional-test compile classpath so tests
+    // can drive production helpers directly — e.g. seeding the AL-010 version
+    // cache via VersionDefaultsCache.write() instead of hand-rolling JSON.
+    // (java-gradle-plugin's testSourceSets() only wires the plugin-under-test
+    // metadata onto the runtime classpath, not main's output onto compile.)
+    "functionalTestImplementation"(sourceSets["main"].output)
 }
 
 val functionalTest by tasks.registering(Test::class) {

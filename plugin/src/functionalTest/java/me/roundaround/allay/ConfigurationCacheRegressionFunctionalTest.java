@@ -8,7 +8,11 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -30,10 +34,29 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * JAR_TASK_CC_VIOLATION issue file called out:
  * single-jar build, full assemble (chains in everything {@code assemble}
  * depends on), and library mode (different task wiring path).
+ *
+ * <p><b>Isolation seeding.</b> Each test disables the Mojang download +
+ * patch chain to stay hermetic, but {@code GameSourceAttachConfigurator}
+ * (AL-015) declares a synthetic {@code compileOnly} coordinate
+ * ({@code allay.minecraft:patched-client-fabric:<mc>}) whose JAR is
+ * normally produced by {@code patchGameJarForInjection}. CC fingerprints
+ * {@code compileJava}'s {@code classpath} field at store time even when
+ * {@code compileJava} is disabled, which forces that coordinate to
+ * resolve. In a real build the JAR is provisioned first (the documented
+ * "first cold build needs --no-configuration-cache" quirk; verified
+ * green in a real provisioned consumer), so this is purely a test-
+ * isolation gap: the disable-list no longer prevents the resolution.
+ * {@link #seedPatchedGameArtifact} writes a stub JAR + POM into the
+ * temp project's local game repo so the classpath resolves under CC,
+ * keeping each test focused on the captured-{@code Project} violation it
+ * actually guards.
  */
 class ConfigurationCacheRegressionFunctionalTest {
     @TempDir
     File projectDir;
+
+    /** Matches {@code minecraft_version} in each test's gradle.properties. */
+    private static final String MC_VERSION = "26.1";
 
     @Test
     void jarTaskBuildsCleanlyUnderConfigurationCache() throws IOException {
@@ -52,6 +75,8 @@ class ConfigurationCacheRegressionFunctionalTest {
                        "fetchVersionManifest", "fetchVersionMetadata",
                        "fetchGameJars", "fetchAssetIndex", "fetchAssets",
                        "extractNatives", "resolveGameLibraries",
+                       "mergeMinecraftJars", "patchGameJarForInjection",
+                       "genPatchedGameSources",
                        "generateConstants", "generateBundleInfo").forEach { name ->
                     tasks.findByName(name)?.enabled = false
                 }
@@ -63,6 +88,7 @@ class ConfigurationCacheRegressionFunctionalTest {
                 minecraft_version=26.1
                 loader_version=0.16.0
                 """);
+        seedPatchedGameArtifact();
 
         // First run: CC store. With the JAR_TASK_CC_VIOLATION fix, this stores cleanly
         // (without the fix, "cannot serialize DefaultProject" makes this fail).
@@ -94,6 +120,8 @@ class ConfigurationCacheRegressionFunctionalTest {
                        "fetchVersionManifest", "fetchVersionMetadata",
                        "fetchGameJars", "fetchAssetIndex", "fetchAssets",
                        "extractNatives", "resolveGameLibraries",
+                       "mergeMinecraftJars", "patchGameJarForInjection",
+                       "genPatchedGameSources",
                        "generateConstants", "generateBundleInfo").forEach { name ->
                     tasks.findByName(name)?.enabled = false
                 }
@@ -105,6 +133,7 @@ class ConfigurationCacheRegressionFunctionalTest {
                 minecraft_version=26.1
                 loader_version=0.16.0
                 """);
+        seedPatchedGameArtifact();
 
         String first = run("assemble", "--configuration-cache", "--warning-mode=fail").getOutput();
         assertTrue(first.contains("BUILD SUCCESSFUL"),
@@ -136,6 +165,8 @@ class ConfigurationCacheRegressionFunctionalTest {
                        "fetchVersionManifest", "fetchVersionMetadata",
                        "fetchGameJars", "fetchAssetIndex", "fetchAssets",
                        "extractNatives", "resolveGameLibraries",
+                       "mergeMinecraftJars", "patchGameJarForInjection",
+                       "genPatchedGameSources",
                        "generateConstants", "generateBundleInfo").forEach { name ->
                     tasks.findByName(name)?.enabled = false
                 }
@@ -147,6 +178,7 @@ class ConfigurationCacheRegressionFunctionalTest {
                 minecraft_version=26.1
                 loader_version=0.16.0
                 """);
+        seedPatchedGameArtifact();
 
         String first = run("jar", "--configuration-cache", "--warning-mode=fail").getOutput();
         assertTrue(first.contains("BUILD SUCCESSFUL"),
@@ -181,5 +213,45 @@ class ConfigurationCacheRegressionFunctionalTest {
         try (Writer writer = new FileWriter(file)) {
             writer.write(content);
         }
+    }
+
+    /**
+     * Seeds a stub {@code allay.minecraft:patched-client-fabric:<mc>}
+     * artifact (JAR + POM) into the temp project's local game repo at
+     * {@code .gradle/allay/game/repo/...} so the synthetic
+     * {@code compileOnly} coordinate declared by
+     * {@code GameSourceAttachConfigurator} resolves when CC fingerprints
+     * {@code compileJava}'s classpath. The JAR only needs to exist and be
+     * a valid archive for CC's content-hash fingerprint — {@code compileJava}
+     * is disabled, so its contents are never read for symbols. The POM
+     * mirrors the (dependency-free) one the configurator writes at config
+     * time. This replaces the JAR the (deliberately disabled)
+     * provisioning chain would otherwise produce.
+     */
+    private void seedPatchedGameArtifact() throws IOException {
+        File artifactDir = new File(projectDir,
+                ".gradle/allay/game/repo/allay/minecraft/patched-client-fabric/" + MC_VERSION);
+        Files.createDirectories(artifactDir.toPath());
+
+        File jar = new File(artifactDir, "patched-client-fabric-" + MC_VERSION + ".jar");
+        try (OutputStream out = Files.newOutputStream(jar.toPath());
+             JarOutputStream jarOut = new JarOutputStream(out)) {
+            // Empty-but-valid JAR: a single comment, no entries. Enough for
+            // Gradle to fingerprint the artifact under configuration cache.
+            jarOut.setComment("allay stub patched-client for CC isolation test");
+        }
+
+        File pom = new File(artifactDir, "patched-client-fabric-" + MC_VERSION + ".pom");
+        Files.writeString(pom.toPath(), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd"
+                         xmlns="http://maven.apache.org/POM/4.0.0"
+                         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+                  <modelVersion>4.0.0</modelVersion>
+                  <groupId>allay.minecraft</groupId>
+                  <artifactId>patched-client-fabric</artifactId>
+                  <version>%s</version>
+                </project>
+                """.formatted(MC_VERSION), StandardCharsets.UTF_8);
     }
 }
