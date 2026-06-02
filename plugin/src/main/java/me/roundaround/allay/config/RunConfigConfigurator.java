@@ -385,10 +385,20 @@ public final class RunConfigConfigurator implements Configurator {
                     // install dir is authoritative; without dedup,
                     // fabric-loader's startup tripwires fail with
                     // "duplicate <library> classes found on classpath".
-                    // Match by filename (artifact id + version + .jar),
-                    // which stays stable across the two cache layouts
-                    // even when transitive resolution picks a different
-                    // group spelling.
+                    //
+                    // Match by *version-stripped artifact base name*, NOT by
+                    // exact filename: the duplicate the install dir is meant
+                    // to suppress is precisely the case where transitive
+                    // resolution upgrades a loader-provided library to a
+                    // different version (e.g. ModMenu drags in
+                    // fabric-loader-0.19.2 while the install ships
+                    // fabric-loader-0.18.5). Those differ only in the version
+                    // segment, so an exact-filename match never catches them
+                    // and both jars land on the classpath. The install dir
+                    // holds only loader-internal singletons (fabric-loader,
+                    // sponge-mixin, the asm-* family), so suppressing any
+                    // runtime version of a base name the install provides is
+                    // both safe and exactly the intended behavior.
                     // CC-safe dedup: capturing a Configuration in the .map
                     // lambda below would fail config-cache serialization with
                     // "cannot serialize a lambda that captures or accepts a
@@ -401,12 +411,13 @@ public final class RunConfigConfigurator implements Configurator {
                     Provider<List<File>> runtimeClasspathDedupedProvider = launchClasspath.zip(
                             runtimeClasspath.getElements(),
                             (installFiles, runtimeElements) -> {
-                                java.util.Set<String> installNames = installFiles.stream()
-                                        .map(File::getName)
+                                java.util.Set<String> installBaseNames = installFiles.stream()
+                                        .map(f -> artifactBaseName(f.getName()))
                                         .collect(java.util.stream.Collectors.toSet());
                                 return runtimeElements.stream()
                                         .map(FileSystemLocation::getAsFile)
-                                        .filter(f -> !installNames.contains(f.getName()))
+                                        .filter(f -> !installBaseNames.contains(
+                                                artifactBaseName(f.getName())))
                                         .toList();
                             });
                     task.classpath(project.files(runtimeClasspathDedupedProvider));
@@ -521,6 +532,34 @@ public final class RunConfigConfigurator implements Configurator {
 
     private static FileCollection runtimeClasspathWithLoaderPatches(Project project) {
         return project.getConfigurations().getByName("runtimeClasspath");
+    }
+
+    /**
+     * Strip the trailing {@code -<version>} segment from a jar filename to
+     * yield its artifact base name, e.g. {@code fabric-loader-0.18.5.jar}
+     * and {@code fabric-loader-0.19.2.jar} both reduce to
+     * {@code fabric-loader}. Used by the Fabric run-classpath dedup so a
+     * loader-provided library is recognized as the same artifact even when
+     * a transitive consumer dep upgraded it to a different version than the
+     * production install dir ships.
+     *
+     * <p>The version boundary is the last {@code '-'} immediately followed
+     * by a digit. Maven version strings (including Fabric's {@code +}-suffixed
+     * forms like {@code 0.17.0+mixin.0.8.7}) always start with a digit, while
+     * the artifact-id segments preceding them ({@code asm}, {@code sponge-mixin},
+     * {@code asm-tree}) do not, so this cleanly separates id from version for
+     * the loader-internal jars the install dir contains.
+     */
+    static String artifactBaseName(String fileName) {
+        String name = fileName.endsWith(".jar")
+                ? fileName.substring(0, fileName.length() - ".jar".length())
+                : fileName;
+        for (int i = name.length() - 2; i > 0; i--) {
+            if (name.charAt(i) == '-' && Character.isDigit(name.charAt(i + 1))) {
+                return name.substring(0, i);
+            }
+        }
+        return name;
     }
 
     /**
