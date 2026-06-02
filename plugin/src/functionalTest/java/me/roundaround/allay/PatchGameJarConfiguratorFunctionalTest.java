@@ -35,10 +35,12 @@ class PatchGameJarConfiguratorFunctionalTest {
 
     @Test
     void patchedJarPathFollowsLoomSiblingConvention() throws IOException {
-        // SPEC §5.19: output sits at .gradle/allay/game/versions/{version}/client.jar
-        // — a true sibling of AL-012's client-sources.jar at the same path. The
-        // compile-classpath JAR + the IDE sources JAR end up in the same
-        // directory, matching Loom's strict layout.
+        // GameSourceAttachConfigurator runs after PatchGameJarConfigurator and
+        // re-points patchedJar at the synthetic local-Maven repo layout so
+        // IntelliJ can attach the matching -sources.jar. The patched bytecode
+        // JAR therefore lands at the loader-qualified Maven coordinate
+        // allay.minecraft:patched-client-fabric:{version} under
+        // .gradle/allay/game/repo, a true sibling of the sources JAR.
         writeBuild("""
                 tasks.register("printPatchOutput") {
                     val provider = tasks.named("patchGameJarForInjection",
@@ -51,54 +53,51 @@ class PatchGameJarConfiguratorFunctionalTest {
 
         BuildResult result = run("printPatchOutput");
         String out = result.getOutput();
-        assertTrue(out.contains(".gradle" + File.separator + "allay" + File.separator
-                        + "game" + File.separator + "versions" + File.separator
-                        + "26.1" + File.separator + "client.jar"),
-                "output under .gradle/allay/game/versions/{version}/client.jar: " + out);
+        String expected = String.join(File.separator,
+                ".gradle", "allay", "game", "repo",
+                "allay", "minecraft", "patched-client-fabric", "26.1",
+                "patched-client-fabric-26.1.jar");
+        assertTrue(out.contains(expected),
+                "patched JAR lands at the synthetic-repo coordinate "
+                        + "allay.minecraft:patched-client-fabric:26.1: " + out);
     }
 
     @Test
     void compileOnlyAndRuntimeOnlyClasspathsSplitClientJar() throws IOException {
-        // The Loom-style split: compileOnly gets the patched JAR
-        // (.gradle/allay/.../client.jar from patchGameJarForInjection),
-        // runtimeOnly gets the raw JAR (from the per-Gradle-user-home
-        // game cache, output of fetchGameJars). Probing
-        // `.resolve()` here would force the network fetch — instead
-        // inspect the declared dependency file collections, which only
-        // walk the TaskProvider chains for their declared paths.
+        // The Loom-style split: compileOnly gets the patched JAR via the
+        // synthetic-repo module coordinate allay.minecraft:patched-client-fabric
+        // (declared by GameSourceAttachConfigurator so IntelliJ can attach
+        // sources), runtimeOnly gets the raw joined JAR (joined.jar from the
+        // per-Gradle-user-home game cache, output of mergeMinecraftJars).
+        //
+        // The compileOnly contribution is now a *module* dependency (a GAV),
+        // not a FileCollectionDependency, so probe its coordinates directly
+        // rather than walking resolved files (the synthetic JAR doesn't exist
+        // until patchGameJarForInjection runs). The runtimeOnly contribution
+        // is still a FileCollectionDependency backed by a TaskProvider chain,
+        // so its static path resolves at probe time without task execution.
         writeBuild("""
                 tasks.register("describeClasspaths") {
                     val configs = configurations
                     doLast {
                         // doLast runs after project evaluation, so the
-                        // PatchGameJarConfigurator + GameArtifactConfigurator
-                        // afterEvaluate hooks have populated their direct
-                        // FileCollection deps already. Iterate the dependencies
-                        // for their static paths — the TaskProvider chains
-                        // resolve to paths set via fileValue(...) at apply time,
-                        // no task execution needed.
-                        //
-                        // The launchClasspath FileCollectionDependency (added
-                        // by GameArtifactConfigurator when Fabric / NeoForge /
+                        // GameSourceAttachConfigurator + GameArtifactConfigurator
+                        // hooks have declared their deps already.
+                        val compileOnly = configs.getByName("compileOnly")
+                        val runtimeOnly = configs.getByName("runtimeOnly")
+                        // Patched-client module dep — print its coordinates.
+                        compileOnly.dependencies.forEach { dep ->
+                            println("COMPILE_ONLY_GAV: " + dep.group + ":" + dep.name + ":" + dep.version)
+                        }
+                        // runtimeOnly raw-MC FileCollectionDependency. The
+                        // launchClasspath entry (added when Fabric / NeoForge /
                         // Forge route through the production install pipeline)
                         // is backed by parseLaunchProfile.flatMap(...), which
                         // adds a "task must have completed" lock that fires on
-                        // this resolution path because describeClasspaths
-                        // doesn't depend on parseLaunchProfile. Skip those
-                        // entries silently — the assertions below check for
-                        // the PatchGameJar + raw-MC contributions, both of
-                        // which are backed by fileValue-set properties and
-                        // resolve at probe time without task completion.
-                        val compileOnly = configs.getByName("compileOnly")
-                        val runtimeOnly = configs.getByName("runtimeOnly")
-                        compileOnly.dependencies.withType(FileCollectionDependency::class.java)
-                            .forEach { dep ->
-                                try {
-                                    dep.files.files.forEach { println("COMPILE_ONLY: " + it.absolutePath) }
-                                } catch (e: Exception) {
-                                    // Un-resolvable at probe time — see comment above.
-                                }
-                            }
+                        // this resolution path. Skip those entries silently —
+                        // the assertion below checks for the joined-JAR
+                        // contribution, backed by a fileValue-set property that
+                        // resolves at probe time without task completion.
                         runtimeOnly.dependencies.withType(FileCollectionDependency::class.java)
                             .forEach { dep ->
                                 try {
@@ -114,24 +113,23 @@ class PatchGameJarConfiguratorFunctionalTest {
         BuildResult result = run("describeClasspaths");
         String out = result.getOutput();
 
-        // compileOnly must include the per-project patched client JAR
-        // (from PatchGameJarConfigurator's direct add).
+        // compileOnly must carry the patched-client synthetic-repo coordinate
+        // (declared by GameSourceAttachConfigurator).
         assertTrue(out.lines()
-                        .filter(l -> l.startsWith("COMPILE_ONLY:"))
-                        .anyMatch(l -> l.contains(".gradle" + File.separator + "allay" + File.separator
-                                + "game" + File.separator + "versions") && l.endsWith("client.jar")),
-                "compileOnly carries the patched JAR: " + out);
+                        .anyMatch(l -> l.equals(
+                                "COMPILE_ONLY_GAV: allay.minecraft:patched-client-fabric:26.1")),
+                "compileOnly carries the patched-client module dependency: " + out);
 
-        // runtimeOnly must include the raw client JAR (from
-        // GameArtifactConfigurator's direct add, under gameCache).
+        // runtimeOnly must include the raw joined JAR (from the shared
+        // game cache, under caches/allay/game/versions).
         assertTrue(out.lines()
                         .filter(l -> l.startsWith("RUNTIME_ONLY:"))
                         .anyMatch(l -> l.contains("caches" + File.separator + "allay"
                                 + File.separator + "game" + File.separator + "versions")
-                                && l.endsWith("client.jar")),
-                "runtimeOnly carries the raw shared-cache JAR: " + out);
+                                && l.endsWith("joined.jar")),
+                "runtimeOnly carries the raw shared-cache joined JAR: " + out);
 
-        // Cross-contamination: the patched JAR's .gradle/allay path
+        // Cross-contamination: the patched JAR's synthetic-repo path
         // must NOT appear on runtimeOnly.
         assertFalse(out.lines()
                         .filter(l -> l.startsWith("RUNTIME_ONLY:"))

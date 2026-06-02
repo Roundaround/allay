@@ -47,8 +47,8 @@ class ResolveVersionsTaskFunctionalTest {
 
         assertTrue(out.contains("allayResolveVersions"),
                 ":allayResolveVersions registered under the 'allay setup' group: " + out);
-        assertTrue(out.contains("AL-010"),
-                "Task description references AL-010: " + out);
+        assertTrue(out.contains("Fetch latest stable versions from the canonical mavens"),
+                "Task description present in task list: " + out);
     }
 
     @Test

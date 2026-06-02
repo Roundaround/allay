@@ -88,7 +88,7 @@ class AllayDslFunctionalTest {
                 }
 
                 allay {
-                    configureForLibrary()
+                    libraryMode()
                 }
                 """);
 

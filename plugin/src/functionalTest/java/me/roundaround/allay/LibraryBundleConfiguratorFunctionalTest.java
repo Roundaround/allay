@@ -113,7 +113,7 @@ class LibraryBundleConfiguratorFunctionalTest {
     void generateBundleInfoTaskAlwaysRegisteredButDisabledInLibraryMode() throws IOException {
         writeBuild("""
                 allay {
-                    configureForLibrary()
+                    libraryMode()
                 }
                 tasks.register("printState") {
                     val task = tasks.named("generateBundleInfo")
@@ -153,7 +153,7 @@ class LibraryBundleConfiguratorFunctionalTest {
     void libraryModeKeepsStandardJarEnabledAndDisablesEverythingBundlingSpecific() throws IOException {
         writeBuild("""
                 allay {
-                    configureForLibrary()
+                    libraryMode()
                 }
                 tasks.register("printAllStates") {
                     val jar = tasks.named("jar")
@@ -230,7 +230,7 @@ class LibraryBundleConfiguratorFunctionalTest {
         // doesn't get walked.
         writeBuild("""
                 allay {
-                    configureForLibrary()
+                    libraryMode()
                 }
                 tasks.register("printShadowConfigs") {
                     val shadow = tasks.named("shadowJar",

@@ -111,28 +111,22 @@ class GameArtifactConfiguratorFunctionalTest {
                 plugins { id("me.roundaround.allay") }
 
                 tasks.register("countRootGameTasks") {
-                    val unversioned = listOf("fetchVersionManifest", "cleanGameArtifacts")
-                    val versioned = listOf(
+                    // All hoisted game-artifact tasks use plain names (no _v
+                    // suffix) — every subproject shares the root's minecraft_version.
+                    val unversioned = listOf(
+                        "fetchVersionManifest", "cleanGameArtifacts",
                         "fetchVersionMetadata", "fetchGameJars",
                         "fetchAssetIndex", "fetchAssets",
                         "resolveGameLibraries", "extractNatives")
                     val rootUnversioned = unversioned.filter {
                         rootProject.tasks.findByName(it) != null
                     }
-                    // HoistedTaskNames appends _v<mcVer>; match the prefix.
-                    val rootVersioned = versioned.filter { prefix ->
-                        rootProject.tasks.names.any { it.startsWith(prefix + "_v") }
-                    }
                     val subHits = subprojects.flatMap { sub ->
                         unversioned.filter { sub.tasks.findByName(it) != null }
-                            .map { sub.path + ":" + it } +
-                        versioned.filter { prefix ->
-                            sub.tasks.names.any { it.startsWith(prefix + "_v") }
-                        }.map { sub.path + ":" + it + "_v*" }
+                            .map { sub.path + ":" + it }
                     }
                     doLast {
                         rootUnversioned.forEach { println("ROOT_TASK: " + it) }
-                        rootVersioned.forEach { println("ROOT_TASK: " + it + "_v*") }
                         subHits.forEach { println("SUB_TASK: " + it) }
                     }
                 }
@@ -140,16 +134,13 @@ class GameArtifactConfiguratorFunctionalTest {
 
         BuildResult result = run("countRootGameTasks");
         String out = result.getOutput();
-        for (String name : new String[]{"fetchVersionManifest", "cleanGameArtifacts"}) {
-            assertTrue(out.contains("ROOT_TASK: " + name),
-                    "Root project carries the hoisted " + name + " task: " + out);
-        }
-        for (String prefix : new String[]{
+        for (String name : new String[]{
+                "fetchVersionManifest", "cleanGameArtifacts",
                 "fetchVersionMetadata", "fetchGameJars",
                 "fetchAssetIndex", "fetchAssets",
                 "resolveGameLibraries", "extractNatives"}) {
-            assertTrue(out.contains("ROOT_TASK: " + prefix + "_v*"),
-                    "Root project carries the hoisted version-suffixed " + prefix + " task: " + out);
+            assertTrue(out.contains("ROOT_TASK: " + name),
+                    "Root project carries the hoisted " + name + " task: " + out);
         }
         assertFalse(out.contains("SUB_TASK:"),
                 "Hoisted tasks must NOT also appear on loader subprojects: " + out);

@@ -377,7 +377,7 @@ class CompilationConfiguratorFunctionalTest {
 
     @Test
     void libraryModeRoutesLauncherToCompileOnlyAndTestScopes() throws IOException {
-        // SPEC §5.3.1: configureForLibrary() reroutes implementation-bound
+        // SPEC §5.3.1: libraryMode() reroutes implementation-bound
         // deps to compileOnly + testCompileOnly + testRuntimeOnly so the
         // published POM stays clean of loader / userdev / game / mixin /
         // addon deps. compileOnly handles main compile; the test scopes
@@ -386,7 +386,7 @@ class CompilationConfiguratorFunctionalTest {
         // either test configuration automatically).
         writeBuild("""
                 allay {
-                    configureForLibrary()
+                    libraryMode()
                 }
                 """);
         writeGradleProperties("");
@@ -414,7 +414,7 @@ class CompilationConfiguratorFunctionalTest {
         // no override is needed there).
         writeBuild("""
                 allay {
-                    configureForLibrary()
+                    libraryMode()
                 }
                 """);
         writeGradleProperties("""
@@ -454,7 +454,7 @@ class CompilationConfiguratorFunctionalTest {
         // is false.
         writeBuild("""
                 allay {
-                    configureForLibrary()
+                    libraryMode()
                 }
                 """);
         writeGradleProperties("""
@@ -483,7 +483,7 @@ class CompilationConfiguratorFunctionalTest {
         // neoforgeRealVersionPullsUserdevLibrariesOntoImplementation above.
         writeBuild("""
                 allay {
-                    configureForLibrary()
+                    libraryMode()
                 }
                 """);
         writeGradleProperties("");
@@ -509,7 +509,7 @@ class CompilationConfiguratorFunctionalTest {
         // credentials so CorePluginsConfigurator applies maven-publish.
         writeBuild("""
                 allay {
-                    configureForLibrary()
+                    libraryMode()
                 }
                 """);
         writeGradleProperties("""
@@ -547,7 +547,7 @@ class CompilationConfiguratorFunctionalTest {
         // verify the reroute).
         writeBuild("""
                 allay {
-                    configureForLibrary()
+                    libraryMode()
                 }
                 """);
         writeGradleProperties("""
@@ -617,7 +617,7 @@ class CompilationConfiguratorFunctionalTest {
         // Unknown MC version + latest sentinel → resolver throws at the
         // point of use (depsOf forces afterEvaluate's dep declarations
         // to run), with the message naming the offending property +
-        // listing the known versions so the user can pick one.
+        // directing the user to run allayResolveVersions.
         writeBuild("");
         write(new File(projectDir, "gradle.properties"), """
                 group_id=com.example
@@ -639,8 +639,8 @@ class CompilationConfiguratorFunctionalTest {
                 "error names the offending property: " + out);
         assertTrue(out.contains("99.99"),
                 "error echoes the offending minecraft_version: " + out);
-        assertTrue(out.contains("Known versions"),
-                "error lists known MC versions: " + out);
+        assertTrue(out.contains("allayResolveVersions"),
+                "error points the user to allayResolveVersions: " + out);
     }
 
     /**

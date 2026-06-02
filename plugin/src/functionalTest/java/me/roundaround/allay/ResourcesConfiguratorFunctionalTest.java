@@ -52,7 +52,7 @@ class ResourcesConfiguratorFunctionalTest {
     void populateModResourcesDisabledInLibraryMode() throws IOException {
         writeBuild("""
                 allay {
-                    configureForLibrary()
+                    libraryMode()
                 }
                 tasks.register("printState") {
                     val pmr = tasks.named("populateModResources")
@@ -61,7 +61,7 @@ class ResourcesConfiguratorFunctionalTest {
                 """);
         String out = run("printState").getOutput();
         assertTrue(out.contains("ENABLED: false"),
-                "configureForLibrary() disables populateModResources per SPEC §4.5: " + out);
+                "libraryMode() disables populateModResources per SPEC §4.5: " + out);
     }
 
     @Test
@@ -873,7 +873,7 @@ class ResourcesConfiguratorFunctionalTest {
                 }
 
                 allay {
-                    configureForLibrary()
+                    libraryMode()
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """

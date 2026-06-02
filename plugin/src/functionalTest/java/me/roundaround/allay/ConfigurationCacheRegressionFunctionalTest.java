@@ -117,7 +117,7 @@ class ConfigurationCacheRegressionFunctionalTest {
 
     @Test
     void libraryModeJarBuildsCleanlyUnderConfigurationCache() throws IOException {
-        // configureForLibrary() flips multiple disable paths in
+        // libraryMode() flips multiple disable paths in
         // LibraryBundleConfigurator (jar STAYS enabled; shadowJar / generate*
         // tasks disabled). Exercises that the library-mode branch doesn't
         // capture project either.
@@ -128,7 +128,7 @@ class ConfigurationCacheRegressionFunctionalTest {
                     id("me.roundaround.allay")
                 }
                 allay {
-                    configureForLibrary()
+                    libraryMode()
                 }
 
                 listOf("compileJava", "compileApiJava", "processResources",

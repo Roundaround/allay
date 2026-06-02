@@ -68,12 +68,22 @@ class ConstantsConfiguratorFunctionalTest {
 
     @Test
     void noUserConstantsProducesNoSources() throws IOException {
+        // Constants generation is enabled by default (ConstantsExtension.isEnabled()
+        // returns true unless explicitly disabled), so even with no user-declared
+        // constants the always-included identity fields still emit Constants.java.
         writeBuild("");
 
         run("generateConstants", "--configuration-cache", "--warning-mode=fail");
 
-        assertFalse(Files.exists(generated("Constants.java")),
-                "no enabled state → no Constants.java generated");
+        assertTrue(Files.exists(generated("Constants.java")),
+                "default-enabled constants still emit Constants.java with identity fields");
+        String content = Files.readString(generated("Constants.java"));
+        assertTrue(content.contains("public static final String GROUP_ID = \"com.example\";"),
+                "always-included GROUP_ID present: " + content);
+        assertTrue(content.contains("public static final String MOD_ID = \"testmod\";"),
+                "always-included MOD_ID present: " + content);
+        assertTrue(content.contains("public static final String LOADER = \"fabric\";"),
+                "per-loader Constants includes LOADER: " + content);
     }
 
     @Test
@@ -178,13 +188,24 @@ class ConstantsConfiguratorFunctionalTest {
         assertFalse(umbrella.contains("LOADER_VERSION ="),
                 "umbrella omits LOADER_VERSION (loader-agnostic by construction): " + umbrella);
 
-        // The Fabric subproject's own generateConstants runs but produces
-        // nothing because the loader's `constants { … }` block is empty —
-        // back-compat with the "no values → disabled" rule.
+        // The Fabric subproject's own generateConstants runs and emits
+        // FabricConstants.java even with an empty `constants { … }` block:
+        // constants generation is enabled by default, so the always-included
+        // identity fields plus the per-loader LOADER / LOADER_VERSION pair
+        // still get written.
         Path fabricConstants = fabric.toPath().resolve(
                 "build/generated/sources/java/constants/com/example/umbrella/constants/generated/FabricConstants.java");
-        assertFalse(Files.exists(fabricConstants),
-                "loader with no constants block produces nothing: " + fabricConstants);
+        assertTrue(Files.exists(fabricConstants),
+                "per-loader subproject emits FabricConstants.java by default: " + fabricConstants);
+        String fabricContent = Files.readString(fabricConstants);
+        assertTrue(fabricContent.contains("public final class FabricConstants {"),
+                "per-loader class name defaults to {LoaderPascalCase}Constants: " + fabricContent);
+        assertTrue(fabricContent.contains("public static final String LOADER = \"fabric\";"),
+                "per-loader FabricConstants carries LOADER: " + fabricContent);
+        assertTrue(fabricContent.contains("public static final String LOADER_VERSION = \"0.16.0\";"),
+                "per-loader FabricConstants carries LOADER_VERSION: " + fabricContent);
+        assertTrue(fabricContent.contains("public static final String GROUP_ID ="),
+                "per-loader FabricConstants carries identity fields: " + fabricContent);
     }
 
     @Test
