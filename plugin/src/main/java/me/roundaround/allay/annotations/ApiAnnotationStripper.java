@@ -71,7 +71,9 @@ public final class ApiAnnotationStripper {
             AnnotationDescriptors.ENTRYPOINT,
             AnnotationDescriptors.MIXIN_ENV,
             AnnotationDescriptors.INJECTED_INTERFACE,
-            AnnotationDescriptors.DATAGEN);
+            AnnotationDescriptors.DATAGEN,
+            AnnotationDescriptors.CLIENT_GAME_TEST,
+            AnnotationDescriptors.SERVER_GAME_TEST);
 
     /**
      * Internal names ({@code me/roundaround/allay/api/MixinEnv}) of the

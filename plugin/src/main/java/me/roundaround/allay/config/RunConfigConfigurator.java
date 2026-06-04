@@ -230,6 +230,25 @@ public final class RunConfigConfigurator implements Configurator {
                 sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
                 /*authenticated*/ false, credentialsFile, /*noMod*/ true);
 
+        // Game-test siblings of runClient / runServer. These are deliberately
+        // the IDENTICAL launch (same classpath / main / args, mod loaded) —
+        // GameTestConfigurator layers the test concern on top in afterEvaluate
+        // (group → "allay test", the -Dtrove.gametest.* system properties that
+        // tell trove-gametest's onStart / server bootstrap to run the scanned
+        // @ClientGameTest / @ServerGameTest classes and exit, and the
+        // dependsOn(processAnnotations) that supplies their FQNs). Registered
+        // here because this configurator owns the run-launch machinery; see
+        // GameTestConfigurator for the wiring.
+        registerJavaExecTask(project, "runClientTest", RunConfigSpec.Kind.CLIENT,
+                runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
+                sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
+                /*authenticated*/ false, credentialsFile, /*noMod*/ false);
+
+        registerJavaExecTask(project, "runGameTest", RunConfigSpec.Kind.SERVER,
+                runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
+                sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
+                /*authenticated*/ false, credentialsFile, /*noMod*/ false);
+
         // Account-management tasks. Stateless w.r.t. the project; they
         // operate on the global credentials cache. Registered on every
         // Allay-applied project so any of them is invocable via

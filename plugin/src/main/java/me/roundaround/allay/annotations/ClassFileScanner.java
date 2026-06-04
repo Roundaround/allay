@@ -70,6 +70,22 @@ public final class ClassFileScanner {
      */
     private final Set<String> datagenProviders = new LinkedHashSet<>();
 
+    /**
+     * Class FQNs marked with {@code @ClientGameTest} — end-to-end client game
+     * tests handed to the {@code runClientTest} launcher. Recorded in the scan
+     * output but never folded into entrypoints / mixins / the manifest;
+     * build-time only.
+     */
+    private final Set<String> clientGameTests = new LinkedHashSet<>();
+
+    /**
+     * Class FQNs marked with {@code @ServerGameTest} — headless server game-test
+     * holders handed to the {@code runGameTest} launcher. Recorded in the scan
+     * output but never folded into entrypoints / mixins / the manifest;
+     * build-time only.
+     */
+    private final Set<String> serverGameTests = new LinkedHashSet<>();
+
     /** mixin class FQN → interface FQNs it implements. */
     private final Map<String, List<String>> mixinImplements = new LinkedHashMap<>();
 
@@ -266,7 +282,9 @@ public final class ClassFileScanner {
                 Collections.unmodifiableMap(mixins),
                 Collections.unmodifiableMap(injected),
                 Collections.unmodifiableMap(new LinkedHashMap<>(modAnnotations)),
-                List.copyOf(datagenProviders));
+                List.copyOf(datagenProviders),
+                List.copyOf(clientGameTests),
+                List.copyOf(serverGameTests));
     }
 
     private void recordEntrypoint(String type, String reference) {
@@ -427,6 +445,14 @@ public final class ClassFileScanner {
                 }
                 case AnnotationDescriptors.DATAGEN -> {
                     datagenProviders.add(classFqn);
+                    yield null;
+                }
+                case AnnotationDescriptors.CLIENT_GAME_TEST -> {
+                    clientGameTests.add(classFqn);
+                    yield null;
+                }
+                case AnnotationDescriptors.SERVER_GAME_TEST -> {
+                    serverGameTests.add(classFqn);
                     yield null;
                 }
                 case AnnotationDescriptors.NEOFORGE_MOD,

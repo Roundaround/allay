@@ -1,0 +1,85 @@
+package me.roundaround.allay.dsl;
+
+import org.gradle.api.provider.Property;
+
+/**
+ * Toggles for the game-test feature. Backs the {@code allay { gametest { … } }}
+ * sub-block; the {@code runClientTest} / {@code runGameTest} tasks that
+ * {@link me.roundaround.allay.config.RunConfigConfigurator} registers and
+ * {@link me.roundaround.allay.config.GameTestConfigurator} wires drive
+ * trove-gametest against every {@code @ClientGameTest} / {@code @ServerGameTest}
+ * class the build-time scan discovered.
+ *
+ * <p>Field set echoes Fabric Loom's {@code GameTestSettings} (the closest
+ * existing analog): a master toggle, per-side enables, a source-set switch, an
+ * EULA acknowledgement, the test username, and a per-test timeout.
+ *
+ * <p>Managed-type pattern: every field is an abstract {@code Property} getter
+ * with a convention set in the constructor, the same shape
+ * {@link DatagenExtension} uses (no-arg constructor → Gradle's class generator
+ * auto-implements the abstract getters).
+ *
+ * <ul>
+ *   <li>{@link #getEnabled() enabled} — convention {@code true}. When false,
+ *       {@code GameTestConfigurator} disables BOTH test tasks.</li>
+ *   <li>{@link #getEnableClientTests() enableClientTests} — convention
+ *       {@code true}. Gates {@code runClientTest} (the real-window e2e path).</li>
+ *   <li>{@link #getEnableServerTests() enableServerTests} — convention
+ *       {@code true}. Gates {@code runGameTest} (the headless server path).</li>
+ *   <li>{@link #getCreateSourceSet() createSourceSet} — convention {@code true}.
+ *       When set, Allay adds a {@code gametest} source set (and a
+ *       {@code gametestImplementation} configuration extending the main runtime)
+ *       holding the test classes, kept out of the shipped jar.</li>
+ *   <li>{@link #getEula() eula} — convention {@code false}. Acknowledges the
+ *       Minecraft EULA for the throwaway test worlds the client path creates;
+ *       the launcher refuses to run client tests until it is {@code true}.</li>
+ *   <li>{@link #getUsername() username} — convention {@code "Player0"}. The
+ *       offline username the test client launches with.</li>
+ *   <li>{@link #getTimeoutSeconds() timeoutSeconds} — convention {@code 300}.
+ *       Per-test wall-clock budget trove-gametest enforces before failing a
+ *       hung test.</li>
+ * </ul>
+ */
+public abstract class GameTestExtension {
+
+    public GameTestExtension() {
+        getEnabled().convention(true);
+        getEnableClientTests().convention(true);
+        getEnableServerTests().convention(true);
+        getCreateSourceSet().convention(true);
+        getEula().convention(false);
+        getUsername().convention("Player0");
+        getTimeoutSeconds().convention(300);
+    }
+
+    public abstract Property<Boolean> getEnabled();
+
+    public abstract Property<Boolean> getEnableClientTests();
+
+    public abstract Property<Boolean> getEnableServerTests();
+
+    public abstract Property<Boolean> getCreateSourceSet();
+
+    public abstract Property<Boolean> getEula();
+
+    public abstract Property<String> getUsername();
+
+    public abstract Property<Integer> getTimeoutSeconds();
+
+    /**
+     * AL-001-style DSL hoist. Wires this extension's managed Properties to
+     * default to {@code parent}'s via {@link Property#convention} so a
+     * per-loader subproject under an umbrella inherits the umbrella's
+     * {@code gametest { … }} declaration without re-stating it. Each subproject
+     * can still override any field with {@code .set(...)}.
+     */
+    public void inheritFrom(GameTestExtension parent) {
+        getEnabled().convention(parent.getEnabled());
+        getEnableClientTests().convention(parent.getEnableClientTests());
+        getEnableServerTests().convention(parent.getEnableServerTests());
+        getCreateSourceSet().convention(parent.getCreateSourceSet());
+        getEula().convention(parent.getEula());
+        getUsername().convention(parent.getUsername());
+        getTimeoutSeconds().convention(parent.getTimeoutSeconds());
+    }
+}

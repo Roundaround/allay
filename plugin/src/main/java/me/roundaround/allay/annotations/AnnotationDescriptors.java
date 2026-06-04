@@ -28,6 +28,24 @@ public final class AnnotationDescriptors {
      */
     public static final String DATAGEN = "Lme/roundaround/allay/api/DataGen;";
 
+    /**
+     * {@code me.roundaround.allay.api.ClientGameTest} on TYPEs — marks an
+     * end-to-end client game test. Recorded in
+     * {@link ScanResult#clientGameTests()} for the {@code runClientTest}
+     * launcher; never written to the mod manifest and stripped from any shipped
+     * JAR by {@link ApiAnnotationStripper}.
+     */
+    public static final String CLIENT_GAME_TEST = "Lme/roundaround/allay/api/ClientGameTest;";
+
+    /**
+     * {@code me.roundaround.allay.api.ServerGameTest} on TYPEs — marks a holder
+     * of headless server game tests. Recorded in
+     * {@link ScanResult#serverGameTests()} for the {@code runGameTest} launcher;
+     * never written to the mod manifest and stripped from any shipped JAR by
+     * {@link ApiAnnotationStripper}.
+     */
+    public static final String SERVER_GAME_TEST = "Lme/roundaround/allay/api/ServerGameTest;";
+
     /** SpongePowered's {@code @Mixin} — the loader's own mixin annotation. */
     public static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";
 

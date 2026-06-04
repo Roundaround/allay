@@ -13,6 +13,7 @@ import me.roundaround.allay.config.ConstantsConfigurator;
 import me.roundaround.allay.config.CorePluginsConfigurator;
 import me.roundaround.allay.config.DatagenConfigurator;
 import me.roundaround.allay.config.DevWorldConfigurator;
+import me.roundaround.allay.config.GameTestConfigurator;
 import me.roundaround.allay.config.ExtensionsConfigurator;
 import me.roundaround.allay.config.GameArtifactConfigurator;
 import me.roundaround.allay.config.InterfaceInjectionsConfigurator;
@@ -186,6 +187,14 @@ public class AllayPlugin implements Plugin<Project> {
                 // but the named() lookup is deferred into the registration
                 // closure, so the apply-order is fine.
                 new DatagenConfigurator(properties, activeLoader),
+                // Game-test tasks: re-groups the runClientTest / runGameTest
+                // tasks RunConfigConfigurator registered and wires their
+                // -Dtrove.gametest.* system properties from the @ClientGameTest
+                // / @ServerGameTest scan. Registered right after
+                // DatagenConfigurator (same afterEvaluate-on-processAnnotations
+                // shape); skipped in umbrella / disabled / loader-neutral modes
+                // along with the rest of this list.
+                new GameTestConfigurator(properties),
                 new ConstantsConfigurator(properties, activeLoader),
                 new AnnotationsConfigurator(properties),
                 // LibraryBundleConfigurator must run BEFORE ResourcesConfigurator: both

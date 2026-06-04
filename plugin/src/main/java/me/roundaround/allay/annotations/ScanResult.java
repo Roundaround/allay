@@ -40,13 +40,23 @@ import java.util.Set;
  *                          NEVER written to the mod manifest (the patchers
  *                          deliberately ignore this field). Empty when the
  *                          consumer declares no data-generation providers.
+ * @param clientGameTests   FQNs of classes marked with {@code @ClientGameTest},
+ *                          in scan order. Handed to the {@code runClientTest}
+ *                          launcher; never written to the mod manifest. Empty
+ *                          when the consumer declares no client game tests.
+ * @param serverGameTests   FQNs of classes marked with {@code @ServerGameTest},
+ *                          in scan order. Handed to the {@code runGameTest}
+ *                          launcher; never written to the mod manifest. Empty
+ *                          when the consumer declares no server game tests.
  */
 public record ScanResult(
         Map<String, List<String>> entrypoints,
         Map<String, MixinInfo> mixins,
         Map<String, List<String>> injectedInterfaces,
         Map<String, String> modAnnotations,
-        List<String> datagenProviders
+        List<String> datagenProviders,
+        List<String> clientGameTests,
+        List<String> serverGameTests
 ) {
 
     /**
@@ -58,7 +68,7 @@ public record ScanResult(
             Map<String, List<String>> entrypoints,
             Map<String, MixinInfo> mixins,
             Map<String, List<String>> injectedInterfaces) {
-        this(entrypoints, mixins, injectedInterfaces, Map.of(), List.of());
+        this(entrypoints, mixins, injectedInterfaces, Map.of(), List.of(), List.of(), List.of());
     }
 
     /**
@@ -71,7 +81,24 @@ public record ScanResult(
             Map<String, MixinInfo> mixins,
             Map<String, List<String>> injectedInterfaces,
             Map<String, String> modAnnotations) {
-        this(entrypoints, mixins, injectedInterfaces, modAnnotations, List.of());
+        this(entrypoints, mixins, injectedInterfaces, modAnnotations, List.of(), List.of(), List.of());
+    }
+
+    /**
+     * 5-arg compatibility constructor. Pre-existing call sites that predate the
+     * game-test scan ({@link ClassFileScanner#build} and the library merge in
+     * {@code ProcessAnnotationsTask}) supply through {@code datagenProviders}
+     * and get empty game-test lists — both new fields are additive and only
+     * populated by the {@code @ClientGameTest} / {@code @ServerGameTest} scan
+     * paths.
+     */
+    public ScanResult(
+            Map<String, List<String>> entrypoints,
+            Map<String, MixinInfo> mixins,
+            Map<String, List<String>> injectedInterfaces,
+            Map<String, String> modAnnotations,
+            List<String> datagenProviders) {
+        this(entrypoints, mixins, injectedInterfaces, modAnnotations, datagenProviders, List.of(), List.of());
     }
 
     /** Resolved per-mixin info. {@code env} is one of {@code "mixins"} (common), {@code "client"}, {@code "server"}. */
@@ -84,6 +111,8 @@ public record ScanResult(
                 Collections.unmodifiableMap(new LinkedHashMap<>()),
                 Collections.unmodifiableMap(new LinkedHashMap<>()),
                 Collections.unmodifiableMap(new LinkedHashMap<>()),
+                List.of(),
+                List.of(),
                 List.of());
     }
 
