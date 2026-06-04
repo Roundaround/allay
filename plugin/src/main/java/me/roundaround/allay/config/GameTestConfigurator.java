@@ -6,11 +6,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayTaskGroups;
-import me.roundaround.allay.annotations.ProcessAnnotationsTask;
+import me.roundaround.allay.annotations.ScanGameTestsTask;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.GameTestExtension;
 import org.gradle.api.Project;
-import org.gradle.api.Task;
 import org.gradle.api.UnknownTaskException;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.plugins.JavaPluginExtension;
@@ -65,12 +64,13 @@ public final class GameTestConfigurator implements Configurator {
 
     static final String RUN_CLIENT_TEST_TASK = "runClientTest";
     static final String RUN_GAME_TEST_TASK = "runGameTest";
+    static final String SCAN_GAME_TESTS_TASK = "scanGameTests";
 
     /** Source set holding the consumer's {@code @ClientGameTest}/{@code @ServerGameTest} classes. */
     static final String GAMETEST_SOURCE_SET = "gametest";
 
-    /** Scan-output location AnnotationsConfigurator pins (kept in sync with it). */
-    private static final String SCAN_OUTPUT_PATH = "allay/annotations/out.json";
+    /** Where {@link ScanGameTestsTask} writes the discovered FQN lists. */
+    private static final String SCAN_OUTPUT_PATH = "allay/gametest/tests.json";
 
     private final AllayProperties properties;
 
@@ -87,31 +87,29 @@ public final class GameTestConfigurator implements Configurator {
         // time (NOT afterEvaluate) so the consumer's `dependencies { … }` block
         // can declare `gametestImplementation("…:trove-gametest")`. createSourceSet
         // defaults true; when a consumer sets it false the source set stays
-        // present but inert — afterEvaluate skips its scan/classpath wiring and
-        // the main-source-set scan is used instead. The test framework is a
-        // gametest-scope dep, NEVER libBundle, so it is never shaded into the
-        // shipped mod jar.
+        // present but inert. The test framework is a gametest-scope dep, NEVER
+        // libBundle, so it is never shaded into the shipped mod jar.
         SourceSet gametestSourceSet = createGameTestSourceSet(project);
 
+        // Dedicated game-test scan — kept OFF the main processAnnotations
+        // pipeline to avoid a configuration cycle (processAnnotations →
+        // populateModResources → main classes → compileGametestJava →
+        // processAnnotations) and any manifest leakage from test sources.
         Provider<File> scanResultFile = project.getLayout().getBuildDirectory()
                 .file(SCAN_OUTPUT_PATH)
                 .map(rf -> rf.getAsFile());
+        TaskProvider<ScanGameTestsTask> scanGameTests = project.getTasks().register(
+                SCAN_GAME_TESTS_TASK, ScanGameTestsTask.class, task -> {
+                    task.setGroup(AllayTaskGroups.TEST);
+                    task.setDescription("Scans the gametest source set for @ClientGameTest / @ServerGameTest classes.");
+                    task.getGameTestClasses().from(gametestSourceSet.getOutput().getClassesDirs());
+                    task.getOutputFile().set(project.getLayout().getBuildDirectory().file(SCAN_OUTPUT_PATH));
+                    task.dependsOn(gametestSourceSet.getClassesTaskName());
+                });
 
         File reportRoot = new File(new File(project.getProjectDir(), "run"), "test-results");
 
-        // processAnnotations is registered by AnnotationsConfigurator, which
-        // applies LATER than this configurator in AllayPlugin's list — defer the
-        // named() lookup + all task configuration into afterEvaluate, by which
-        // point every configurator (RunConfigConfigurator's task registration,
-        // AnnotationsConfigurator's processAnnotations) has run.
         project.afterEvaluate(p -> {
-            TaskProvider<Task> processAnnotations;
-            try {
-                processAnnotations = p.getTasks().named("processAnnotations");
-            } catch (UnknownTaskException ex) {
-                processAnnotations = null;
-            }
-
             boolean enabled = gametest.getEnabled().get();
             boolean createSourceSet = gametest.getCreateSourceSet().get();
             String username = gametest.getUsername().get();
@@ -122,19 +120,6 @@ public final class GameTestConfigurator implements Configurator {
             // common/), mirroring CommonSourcesConfigurator for main.
             if (createSourceSet) {
                 attachCommonGameTestSources(p, gametestSourceSet);
-                // Make the build-time scan see the gametest classes so the
-                // @ClientGameTest/@ServerGameTest FQNs land in out.json. The
-                // gametest source set must carry NO @Mixin/@Entrypoint (those
-                // would leak into the consumer's manifest) — tests are plain
-                // classes. compileGametestJava must run before the scan.
-                if (processAnnotations != null) {
-                    processAnnotations.configure(task -> {
-                        if (task instanceof ProcessAnnotationsTask pat) {
-                            pat.getProjectClasses().from(gametestSourceSet.getOutput().getClassesDirs());
-                        }
-                        task.dependsOn(gametestSourceSet.getClassesTaskName());
-                    });
-                }
             }
 
             configureTestTask(p, RUN_CLIENT_TEST_TASK, "client",
@@ -144,7 +129,7 @@ public final class GameTestConfigurator implements Configurator {
                     scanResultFile, "clientGameTests", username, timeout,
                     enabled && gametest.getEnableClientTests().get(),
                     createSourceSet ? gametestSourceSet : null,
-                    processAnnotations);
+                    scanGameTests);
 
             configureTestTask(p, RUN_GAME_TEST_TASK, "server",
                     "Runs every @ServerGameTest headless via a GameTestServer, "
@@ -153,7 +138,7 @@ public final class GameTestConfigurator implements Configurator {
                     scanResultFile, "serverGameTests", username, timeout,
                     enabled && gametest.getEnableServerTests().get(),
                     createSourceSet ? gametestSourceSet : null,
-                    processAnnotations);
+                    scanGameTests);
         });
     }
 
@@ -245,7 +230,7 @@ public final class GameTestConfigurator implements Configurator {
             int timeoutSeconds,
             boolean active,
             SourceSet gametestSourceSet,
-            TaskProvider<Task> processAnnotations) {
+            TaskProvider<ScanGameTestsTask> scanGameTests) {
         TaskProvider<JavaExec> taskProvider;
         try {
             taskProvider = project.getTasks().named(taskName, JavaExec.class);
@@ -276,9 +261,7 @@ public final class GameTestConfigurator implements Configurator {
             task.getJvmArgumentProviders().add(new GameTestJvmArgs(
                     scanResultFile, scanField, mode, reportDir.getAbsolutePath(),
                     username, timeoutSeconds));
-            if (processAnnotations != null) {
-                task.dependsOn(processAnnotations);
-            }
+            task.dependsOn(scanGameTests);
             task.doFirst("createTestReportDir", t -> {
                 if (!reportDir.exists() && !reportDir.mkdirs()) {
                     throw new RuntimeException("Could not create test-report dir: " + reportDir);
