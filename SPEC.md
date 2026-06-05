@@ -2683,9 +2683,18 @@ depends on `processAnnotations`, and contributes a `Serializable`
 | `trove.gametest.run=true` | tells the trove-gametest runtime to take over startup |
 | `trove.gametest.mode=client\|server` | which path |
 | `trove.gametest.tests=<csv FQNs>` | the discovered `@ClientGameTest` / `@ServerGameTest` classes |
-| `trove.gametest.report=<dir>` | JUnit-XML report output (`run/test-results/{clienttest,gametest}`) |
+| `trove.gametest.report=<dir>` | JUnit-XML report output (`run/test-results/{clientGameTests,serverGameTests}`) |
 | `trove.gametest.username`, `trove.gametest.timeout` | from the DSL |
-| `trove.gametest.exitWhenDone=true` | the runtime calls `System.exit(pass?0:1)` so a red test fails the Gradle build (JavaExec non-zero-exit default) |
+| `trove.gametest.exitWhenDone=true` | the runtime halts with `pass?0:1` so a red test fails the Gradle build |
+
+`runServerGameTests` lets that non-zero exit fail the build directly (JavaExec's
+default). `runClientGameTests` instead runs with `ignoreExitValue` set: a `doLast`
+parses the JUnit-XML the run wrote, logs an **end-of-run overview** (every test, its
+PASS/FAIL status + duration, failures annotated with their message, then a totals
+line), and only then re-derives the build's pass/fail from the report + the captured
+exit code — so the overview is the last thing the task prints rather than being
+pre-empted by the failing exit. The report dir is cleared before each run, so a
+launch/crash that produces no report is reported as exactly that (not a stale pass).
 
 Each half is disabled (task stays registered, `enabled=false`) when its slice of the
 DSL is off.
@@ -2808,7 +2817,7 @@ A `—` in the Group column means the task has no group set, so it falls into th
 | `runClientNoMod` | `allay run` | JavaExec | Same as `runClient` but with the consumer's source-set output (containing the FMJ / `@Mod` class) omitted from the classpath. Useful for A/B "is this the mod's fault?" repros and for verifying config-screen / KeyMapping registration behavior survives without the consumer mod. Skips the `assemble` dependency since no consumer JAR is needed. |
 | `runServerNoMod` | `allay run` | JavaExec | Server-side sibling of `runClientNoMod`. |
 | `runData` | `allay datagen` | JavaExec | Runs vanilla data generation (loader-neutral) for every `@DataGen` provider via trove-datagen's `DatagenLauncher` (§5.21). Classpath is the raw client JAR + Mojang libs + consumer classes + unrelocated `libBundle`; no loader or launch profile. Depends on `compileJava`, `processAnnotations`, and the root `fetchGameJars` / `resolveGameLibraries`. Disabled (stays registered, no-ops) when `datagen.enabled` is false. |
-| `runClientGameTests` | `allay test` | JavaExec | End-to-end client test: the `runClient` launch plus the `-Dtrove.gametest.*` system properties (§5.22) that tell trove-gametest to run every `@ClientGameTest` in a real window then exit with a pass/fail status. The test set is narrowed by `@Only` / `@Disabled` and the `-Pallay.gametest.tests` filter (§5.22.6). Stages the relocated `gametestShadowJar` (§5.22.5) into `run/mods/`; depends on `processAnnotations` + `gametestShadowJar`. Disabled when `gametest.enabled` / `gametest.enableClientTests` is false. |
+| `runClientGameTests` | `allay test` | JavaExec | End-to-end client test: the `runClient` launch plus the `-Dtrove.gametest.*` system properties (§5.22) that tell trove-gametest to run every `@ClientGameTest` in a real window. The test set is narrowed by `@Only` / `@Disabled` and the `-Pallay.gametest.tests` filter (§5.22.6). Runs with `ignoreExitValue`; a `doLast` parses the JUnit-XML report (`run/test-results/clientGameTests`), logs a per-test PASS/FAIL overview + totals, then fails the build itself if any test failed (or the run crashed before reporting) — so the overview is the last thing printed. Stages the relocated `gametestShadowJar` (§5.22.5) into `run/mods/`; depends on `processAnnotations` + `gametestShadowJar`. Disabled when `gametest.enabled` / `gametest.enableClientTests` is false. |
 | `runServerGameTests` | `allay test` | JavaExec | Headless server test: the `runServer` launch plus the same system-property contract for every `@ServerGameTest`, run via vanilla `GameTestServer` (§5.22). Same `@Only` / `@Disabled` / `-Pallay.gametest.tests` selection as `runClientGameTests` (§5.22.6). Disabled when `gametest.enabled` / `gametest.enableServerTests` is false. |
 | `processAnnotations` | — | DefaultTask | Scans compiled classes (project + targeted game classes + bundled library JARs) for plugin and loader annotations, writes structured findings to `build/allay/annotations/out.json`. Depends on `compileJava`. Skipped if all annotation features disabled. |
 | `updateInterfaceInjections` | `allay setup` | DefaultTask | Scans source files for `@InjectedInterface`/`@Mixin` and writes `loom:injected_interfaces` into the source `fabric.mod.json`. Invalidates the patched-game-JAR cache afterwards. Skipped if injected-interface feature disabled. |

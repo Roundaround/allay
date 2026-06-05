@@ -24,13 +24,20 @@ import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
+import org.gradle.api.tasks.VerificationException;
 import org.gradle.process.CommandLineArgumentProvider;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
 import java.io.File;
 import java.io.IOException;
 import java.io.Serializable;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -54,10 +61,16 @@ import java.util.stream.Collectors;
  *       / {@code serverGameTests} arrays) and emits the {@code -Dtrove.gametest.*}
  *       system properties trove-gametest reads at startup to take over the run,
  *       execute the discovered test classes, write a JUnit-XML report, and exit
- *       with a pass/fail status code (which fails the Gradle build via JavaExec's
- *       default non-zero-exit handling).</li>
+ *       with a pass/fail status code.</li>
  *   <li>Adds the {@code dependsOn(processAnnotations)} edge so the scan JSON
  *       exists before launch.</li>
+ *   <li>For {@code runClientGameTests}, sets {@code ignoreExitValue} and adds a
+ *       {@code doLast} that parses the JUnit-XML the run wrote and logs an
+ *       end-of-run overview (every test, its PASS/FAIL status + duration, a
+ *       totals line), then fails the build itself on any failure — so the
+ *       overview is the last thing the task prints rather than being pre-empted
+ *       by JavaExec's default non-zero-exit handling. {@code runServerGameTests}
+ *       keeps that default (its path is still scaffolding — TR-025).</li>
  *   <li>Disables a task when its half of the {@code allay { gametest { … } }}
  *       DSL is off (or game testing is disabled entirely).</li>
  * </ul>
@@ -166,21 +179,22 @@ public final class GameTestConfigurator implements Configurator {
 
             configureTestTask(p, RUN_CLIENT_GAME_TESTS_TASK, "client",
                     "Launches the Minecraft client and runs every @ClientGameTest "
-                            + "end-to-end (real window), then exits with a pass/fail status.",
-                    new File(reportRoot, "clienttest"),
+                            + "end-to-end (real window), prints a pass/fail overview at "
+                            + "the end, and fails the build if any test failed.",
+                    new File(reportRoot, "clientGameTests"),
                     scanResultFile, "clientGameTests", username, timeout, testFilter,
                     enabled && gametest.getEnableClientTests().get(),
                     createSourceSet ? gametestSourceSet : null,
-                    scanGameTests, gametestShadowJar);
+                    scanGameTests, gametestShadowJar, /*summarize*/ true);
 
             configureTestTask(p, RUN_SERVER_GAME_TESTS_TASK, "server",
                     "Runs every @ServerGameTest headless via a GameTestServer, "
                             + "then exits with a pass/fail status.",
-                    new File(reportRoot, "gametest"),
+                    new File(reportRoot, "serverGameTests"),
                     scanResultFile, "serverGameTests", username, timeout, testFilter,
                     enabled && gametest.getEnableServerTests().get(),
                     createSourceSet ? gametestSourceSet : null,
-                    scanGameTests, gametestShadowJar);
+                    scanGameTests, gametestShadowJar, /*summarize*/ false);
         });
     }
 
@@ -369,7 +383,8 @@ public final class GameTestConfigurator implements Configurator {
             boolean active,
             SourceSet gametestSourceSet,
             TaskProvider<ScanGameTestsTask> scanGameTests,
-            TaskProvider<ShadowJar> gametestShadowJar) {
+            TaskProvider<ShadowJar> gametestShadowJar,
+            boolean summarize) {
         TaskProvider<JavaExec> taskProvider;
         try {
             taskProvider = project.getTasks().named(taskName, JavaExec.class);
@@ -394,6 +409,14 @@ public final class GameTestConfigurator implements Configurator {
             if (!active) {
                 task.setEnabled(false);
                 return;
+            }
+            // runClientGameTests owns its own pass/fail reporting: don't let a
+            // non-zero client exit (a failed test — trove-gametest halts with 1)
+            // abort the task before the doLast overview below runs. We re-fail the
+            // build ourselves once the overview is logged. (runServerGameTests keeps
+            // the JavaExec default: its halt(0|1) is the build's pass/fail signal.)
+            if (summarize) {
+                task.setIgnoreExitValue(true);
             }
             // The gametest classes + the trove-gametest runner reach the run as a
             // SEPARATE, relocated mod jar (gametestShadowJar) staged into run/mods/
@@ -424,10 +447,13 @@ public final class GameTestConfigurator implements Configurator {
                     scanResultFile, scanField, mode, reportDir.getAbsolutePath(),
                     username, timeoutSeconds, filterSpec));
             task.dependsOn(scanGameTests);
-            task.doFirst("createTestReportDir", t -> {
+            task.doFirst("prepareTestReportDir", t -> {
                 if (!reportDir.exists() && !reportDir.mkdirs()) {
                     throw new RuntimeException("Could not create test-report dir: " + reportDir);
                 }
+                // Clear last run's reports so a run that crashes BEFORE writing one
+                // doesn't leave us summarizing (and passing/failing on) stale results.
+                deleteReports(reportDir);
             });
             // Surface what the @Only/@Disabled/-P filtering actually resolved to,
             // BEFORE the (slow) launch — so a typo'd -P pattern or a forgotten
@@ -436,7 +462,55 @@ public final class GameTestConfigurator implements Configurator {
             // so the logged list matches what is launched.
             task.doFirst("logGameTestSelection", t -> logSelection(
                     t.getLogger(), taskName, scanResultFile.get(), scanField, filterSpec));
+
+            // End-of-run overview (runClientGameTests only). Parses the JUnit-XML
+            // trove-gametest just wrote, logs a per-test PASS/FAIL table + totals,
+            // then re-derives the build's pass/fail from the report + the captured
+            // exit code (see #setIgnoreExitValue above) — so the overview is the
+            // last thing the task prints, even on failure.
+            if (summarize) {
+                task.doLast("logGameTestSummary", t -> {
+                    var execResult = ((JavaExec) t).getExecutionResult().getOrNull();
+                    int exitCode = execResult == null ? 0 : execResult.getExitValue();
+                    List<TestOutcome> outcomes = readOutcomes(reportDir, t.getLogger());
+                    logSummary(t.getLogger(), taskName, outcomes);
+                    failBuildIfNeeded(taskName, outcomes, exitCode);
+                });
+            }
         });
+    }
+
+    /**
+     * Decide the build's pass/fail from the parsed {@link TestOutcome}s + the
+     * client's captured exit code, throwing a {@link VerificationException} (with
+     * a one-line reason) when the run wasn't clean. Three distinct shapes:
+     * <ol>
+     *   <li>No report + non-zero exit → the run crashed before producing one (a
+     *       launch / mod-loading failure, not a test failure).</li>
+     *   <li>One or more failed tests → the normal red-test case.</li>
+     *   <li>All tests green but a non-zero exit → a post-test / shutdown failure
+     *       the report doesn't capture.</li>
+     * </ol>
+     * Zero tests with a clean exit is a pass (an empty suite trivially passes).
+     */
+    static void failBuildIfNeeded(String taskName, List<TestOutcome> outcomes, int exitCode) {
+        if (outcomes.isEmpty()) {
+            if (exitCode != 0) {
+                throw new VerificationException(taskName + ": the client exited with code " + exitCode
+                        + " before writing a test report — see the log above for the launch/crash failure.");
+            }
+            return;
+        }
+        long failed = outcomes.stream().filter(o -> !o.passed()).count();
+        if (failed > 0) {
+            throw new VerificationException(taskName + ": " + failed + " of " + outcomes.size()
+                    + " client game test" + (outcomes.size() == 1 ? "" : "s") + " failed (see overview above).");
+        }
+        if (exitCode != 0) {
+            throw new VerificationException(taskName + ": all " + outcomes.size()
+                    + " client game tests passed, but the client exited with code " + exitCode
+                    + " (a post-test/shutdown failure) — see the log above.");
+        }
     }
 
     /**
@@ -656,5 +730,138 @@ public final class GameTestConfigurator implements Configurator {
                     "Could not read annotation scan output for game tests from " + scanJson, e);
         }
         return values;
+    }
+
+    // ----- runClientGameTests end-of-run overview -----
+
+    /** Width (chars) of the summary box's rule lines. */
+    private static final int SUMMARY_WIDTH = 72;
+
+    /**
+     * One test's result, parsed from a {@code <testcase>} in trove-gametest's
+     * JUnit-XML report: the test class FQN, its duration in seconds, whether it
+     * passed (no {@code <failure>} child), and the failure message if it didn't.
+     */
+    record TestOutcome(String name, double seconds, boolean passed, String failureMessage) {
+    }
+
+    /** Delete every {@code TEST-*.xml} JUnit report in {@code dir} (best-effort). */
+    private static void deleteReports(File dir) {
+        File[] reports = dir.listFiles((d, n) -> n.startsWith("TEST-") && n.endsWith(".xml"));
+        if (reports != null) {
+            for (File report : reports) {
+                report.delete();
+            }
+        }
+    }
+
+    /**
+     * Parse every {@code TEST-*.xml} JUnit report in {@code reportDir} into a flat,
+     * scan-ordered list of outcomes. Returns empty when the dir is absent or holds
+     * no reports — e.g. the run crashed before writing one. A single unparseable
+     * report is skipped with a warning rather than failing the whole summary.
+     */
+    static List<TestOutcome> readOutcomes(File reportDir, Logger log) {
+        List<TestOutcome> outcomes = new ArrayList<>();
+        File[] reports = reportDir.listFiles((d, n) -> n.startsWith("TEST-") && n.endsWith(".xml"));
+        if (reports == null) {
+            return outcomes;
+        }
+        Arrays.sort(reports); // stable, suite-name order across multiple reports
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        try {
+            // We only ever parse our own trusted, locally-written reports, but keep
+            // DOCTYPE off as a matter of hygiene (no external entity resolution).
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        } catch (ParserConfigurationException ignored) {
+            // Feature unsupported on this parser — proceed with defaults.
+        }
+        for (File report : reports) {
+            try {
+                Document doc = factory.newDocumentBuilder().parse(report);
+                NodeList cases = doc.getElementsByTagName("testcase");
+                for (int i = 0; i < cases.getLength(); i++) {
+                    Element testcase = (Element) cases.item(i);
+                    NodeList failures = testcase.getElementsByTagName("failure");
+                    boolean passed = failures.getLength() == 0;
+                    String message = passed ? null
+                            : ((Element) failures.item(0)).getAttribute("message");
+                    outcomes.add(new TestOutcome(
+                            testcase.getAttribute("name"),
+                            parseSeconds(testcase.getAttribute("time")),
+                            passed,
+                            message));
+                }
+            } catch (Exception e) {
+                log.warn("[allay] could not parse game-test report {}: {}", report, e.toString());
+            }
+        }
+        return outcomes;
+    }
+
+    private static double parseSeconds(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return 0.0;
+        }
+        try {
+            return Double.parseDouble(raw);
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+    }
+
+    /**
+     * Log the end-of-run overview: a ruled box listing each test (simple name,
+     * PASS/FAIL, duration; failures annotated with their message) followed by a
+     * totals line. Lifecycle-level, so it shows on a default Gradle run.
+     */
+    static void logSummary(Logger log, String taskName, List<TestOutcome> outcomes) {
+        String rule = "─".repeat(SUMMARY_WIDTH);
+        StringBuilder sb = new StringBuilder("\n");
+        sb.append(rule).append('\n');
+        sb.append("  ").append(taskName).append(" — client game test results\n");
+        sb.append(rule).append('\n');
+        if (outcomes.isEmpty()) {
+            sb.append("  (no tests ran)\n");
+        } else {
+            int nameCol = Math.min(48, outcomes.stream()
+                    .mapToInt(o -> simpleName(o.name()).length()).max().orElse(0));
+            for (TestOutcome o : outcomes) {
+                sb.append("  ")
+                        .append(o.passed() ? "✓ PASS" : "✗ FAIL")
+                        .append("  ").append(fit(simpleName(o.name()), nameCol))
+                        .append("  ").append(String.format("%7.2fs", o.seconds()))
+                        .append('\n');
+                if (!o.passed() && o.failureMessage() != null && !o.failureMessage().isBlank()) {
+                    sb.append("            ")
+                            .append(truncate(o.failureMessage().strip(), SUMMARY_WIDTH - 12))
+                            .append('\n');
+                }
+            }
+        }
+        long passed = outcomes.stream().filter(TestOutcome::passed).count();
+        long failed = outcomes.size() - passed;
+        double total = outcomes.stream().mapToDouble(TestOutcome::seconds).sum();
+        sb.append(rule).append('\n');
+        sb.append(String.format("  %d test%s · %d passed · %d failed · %.2fs%n",
+                outcomes.size(), outcomes.size() == 1 ? "" : "s", passed, failed, total));
+        sb.append(rule);
+        log.lifecycle(sb.toString());
+    }
+
+    /** Right-pad to {@code width}, or truncate with an ellipsis if longer. */
+    private static String fit(String s, int width) {
+        if (s.length() > width) {
+            return truncate(s, width);
+        }
+        return s + " ".repeat(width - s.length());
+    }
+
+    /** Truncate to {@code width} chars, marking elision with a trailing ellipsis. */
+    private static String truncate(String s, int width) {
+        if (s.length() <= width) {
+            return s;
+        }
+        return width <= 1 ? s.substring(0, width) : s.substring(0, width - 1) + "…";
     }
 }
