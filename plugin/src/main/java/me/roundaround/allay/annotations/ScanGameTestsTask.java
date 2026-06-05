@@ -19,7 +19,8 @@ import java.util.List;
 
 /**
  * Scans the {@code gametest} source set's compiled output for Allay's
- * {@code @ClientGameTest} / {@code @ServerGameTest} markers and writes the two
+ * {@code @ClientGameTest} / {@code @ServerGameTest} markers (plus the
+ * {@code @Only} / {@code @Disabled} focus/skip markers) and writes the
  * discovered FQN lists to a small JSON ({@code build/allay/gametest/tests.json}).
  *
  * <p>Deliberately a SEPARATE pass from the manifest-driving {@code processAnnotations}:
@@ -52,13 +53,19 @@ public abstract class ScanGameTestsTask extends DefaultTask {
         JsonObject out = new JsonObject();
         out.add("clientGameTests", toArray(result.clientGameTests()));
         out.add("serverGameTests", toArray(result.serverGameTests()));
+        // @Only / @Disabled focus/skip markers — side-agnostic subsets that
+        // GameTestConfigurator cross-references against the per-side lists when
+        // it resolves which tests to actually launch.
+        out.add("onlyGameTests", toArray(result.onlyGameTests()));
+        out.add("disabledGameTests", toArray(result.disabledGameTests()));
 
         File output = getOutputFile().get().getAsFile();
         Files.createDirectories(output.toPath().getParent());
         Files.writeString(output.toPath(), new GsonBuilder().setPrettyPrinting().create().toJson(out));
 
-        getLogger().lifecycle("Game tests: {} client, {} server",
-                result.clientGameTests().size(), result.serverGameTests().size());
+        getLogger().lifecycle("Game tests: {} client, {} server ({} @Only, {} @Disabled)",
+                result.clientGameTests().size(), result.serverGameTests().size(),
+                result.onlyGameTests().size(), result.disabledGameTests().size());
     }
 
     private static JsonArray toArray(List<String> values) {

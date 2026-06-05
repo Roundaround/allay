@@ -151,7 +151,9 @@ public abstract class ProcessAnnotationsTask extends DefaultTask {
                     projectResult.modAnnotations(),
                     projectResult.datagenProviders(),
                     projectResult.clientGameTests(),
-                    projectResult.serverGameTests());
+                    projectResult.serverGameTests(),
+                    projectResult.onlyGameTests(),
+                    projectResult.disabledGameTests());
         }
 
         Path output = getOutputFile().get().getAsFile().toPath();

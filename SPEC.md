@@ -2637,6 +2637,15 @@ Neither is ever written to a mod manifest. The FQNs reach the launchers by
 `Class.forName`, never by runtime reflection on the annotation — identical to the
 `@DataGen` → `runData` contract.
 
+Two further `@Retention(CLASS)` markers, scanned and stripped the same way, narrow
+*which* discovered tests actually run (see §5.22.6):
+
+- `@Only` — on a game-test TYPE. Focuses the run: when any `@Only` is present on a
+  side, only the focused tests on that side run. Recorded in
+  `ScanResult#onlyGameTests`.
+- `@Disabled` — on a game-test TYPE. Skips that test. Recorded in
+  `ScanResult#disabledGameTests`. Wins over `@Only` on the same class.
+
 #### 5.22.2. The `gametest` source set
 
 When `gametest.createSourceSet` is true (default), Allay creates a `gametest` source
@@ -2734,6 +2743,35 @@ Forge-specific breakage and its NeoForge/Fabric generalization under Option B). 
 end-to-end runtime matrix (real dev launch × 3 loaders) is a display-host /
 maintainer step.
 
+#### 5.22.6. Selecting which tests run
+
+Client tests launch a real window and run sequentially, so a full suite is slow.
+Two complementary mechanisms narrow a run; both resolve **entirely build-side** in
+`GameTestConfigurator` (the `GameTestJvmArgs` provider applies them when it builds
+the `trove.gametest.tests` CSV), so trove-gametest's runtime is unchanged — it just
+receives the already-filtered FQN list.
+
+- **In-source markers `@Only` / `@Disabled`** (§5.22.1) — the build-time analog of
+  Jasmine's `it.only` / `xit`. Sticky and reviewable in diffs; good for parking a
+  flaky test (`@Disabled`) or focusing while iterating (`@Only`). Resolution per side
+  (the two tasks are independent): drop every `@Disabled`, then — if any `@Only`
+  exists on that side — restrict to those. `@Disabled` wins over `@Only` on the same
+  class. An `@Only` on the *other* side does not affect this side.
+
+- **Ad-hoc `-Pallay.gametest.tests=<patterns>`** — comma-separated; each pattern
+  matches a discovered test by full FQN, simple class name, or a `*` / `?` glob
+  against either (case-sensitive). Read via `gradleProperty` (a tracked,
+  config-cache-fingerprinted input, like `allay.loaderpatch.continueOnError`).
+  Switching which test runs needs no source edit (and no recompile of the test
+  sources). Example: `./gradlew runClientTest -Pallay.gametest.tests=FireTest`.
+
+**Precedence:** an explicit `-P` filter **wins** and ignores the markers entirely —
+so you can force-run even an `@Disabled` test by naming it. With no `-P` filter the
+markers apply. A `-P` filter that matches nothing logs a warning (listing the
+available simple names) and runs zero tests; the markers resolving to zero, or no
+selection at all, both still launch (a zero-test run trivially passes). Each task
+logs the resolved set (and the reason) just before the launch.
+
 ---
 
 ## 6. Custom Tasks
@@ -2769,8 +2807,8 @@ A `—` in the Group column means the task has no group set, so it falls into th
 | `runClientNoMod` | `allay run` | JavaExec | Same as `runClient` but with the consumer's source-set output (containing the FMJ / `@Mod` class) omitted from the classpath. Useful for A/B "is this the mod's fault?" repros and for verifying config-screen / KeyMapping registration behavior survives without the consumer mod. Skips the `assemble` dependency since no consumer JAR is needed. |
 | `runServerNoMod` | `allay run` | JavaExec | Server-side sibling of `runClientNoMod`. |
 | `runData` | `allay datagen` | JavaExec | Runs vanilla data generation (loader-neutral) for every `@DataGen` provider via trove-datagen's `DatagenLauncher` (§5.21). Classpath is the raw client JAR + Mojang libs + consumer classes + unrelocated `libBundle`; no loader or launch profile. Depends on `compileJava`, `processAnnotations`, and the root `fetchGameJars` / `resolveGameLibraries`. Disabled (stays registered, no-ops) when `datagen.enabled` is false. |
-| `runClientTest` | `allay test` | JavaExec | End-to-end client test: the `runClient` launch plus the `-Dtrove.gametest.*` system properties (§5.22) that tell trove-gametest to run every `@ClientGameTest` in a real window then exit with a pass/fail status. Stages the relocated `gametestShadowJar` (§5.22.5) into `run/mods/`; depends on `processAnnotations` + `gametestShadowJar`. Disabled when `gametest.enabled` / `gametest.enableClientTests` is false. |
-| `runGameTest` | `allay test` | JavaExec | Headless server test: the `runServer` launch plus the same system-property contract for every `@ServerGameTest`, run via vanilla `GameTestServer` (§5.22). Disabled when `gametest.enabled` / `gametest.enableServerTests` is false. |
+| `runClientTest` | `allay test` | JavaExec | End-to-end client test: the `runClient` launch plus the `-Dtrove.gametest.*` system properties (§5.22) that tell trove-gametest to run every `@ClientGameTest` in a real window then exit with a pass/fail status. The test set is narrowed by `@Only` / `@Disabled` and the `-Pallay.gametest.tests` filter (§5.22.6). Stages the relocated `gametestShadowJar` (§5.22.5) into `run/mods/`; depends on `processAnnotations` + `gametestShadowJar`. Disabled when `gametest.enabled` / `gametest.enableClientTests` is false. |
+| `runGameTest` | `allay test` | JavaExec | Headless server test: the `runServer` launch plus the same system-property contract for every `@ServerGameTest`, run via vanilla `GameTestServer` (§5.22). Same `@Only` / `@Disabled` / `-Pallay.gametest.tests` selection as `runClientTest` (§5.22.6). Disabled when `gametest.enabled` / `gametest.enableServerTests` is false. |
 | `processAnnotations` | — | DefaultTask | Scans compiled classes (project + targeted game classes + bundled library JARs) for plugin and loader annotations, writes structured findings to `build/allay/annotations/out.json`. Depends on `compileJava`. Skipped if all annotation features disabled. |
 | `updateInterfaceInjections` | `allay setup` | DefaultTask | Scans source files for `@InjectedInterface`/`@Mixin` and writes `loom:injected_interfaces` into the source `fabric.mod.json`. Invalidates the patched-game-JAR cache afterwards. Skipped if injected-interface feature disabled. |
 | `genGameSources` | — | DefaultTask | Decompiles the Mojang client JAR via Vineflower to `{gameCache}/sources/{version}/client.jar` (AL-011). Hoisted onto the root project; output is shared across every Allay-using project on the machine. Depends on `fetchGameJars` + `resolveGameLibraries`. |

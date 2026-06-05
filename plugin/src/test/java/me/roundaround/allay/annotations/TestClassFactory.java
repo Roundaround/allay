@@ -234,6 +234,29 @@ final class TestClassFactory {
         return cw.toByteArray();
     }
 
+    /**
+     * A game-test class carrying {@code @ClientGameTest} (when {@code client})
+     * or {@code @ServerGameTest}, plus the optional {@code @Only} / {@code @Disabled}
+     * focus/skip markers. Mirrors a real consumer test holder closely enough for
+     * the scanner to record it in the right list(s).
+     */
+    static byte[] gameTestClass(String fqn, boolean client, boolean only, boolean disabled) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internal(fqn), null, "java/lang/Object", null);
+        cw.visitAnnotation(client
+                ? AnnotationDescriptors.CLIENT_GAME_TEST
+                : AnnotationDescriptors.SERVER_GAME_TEST, false).visitEnd();
+        if (only) {
+            cw.visitAnnotation(AnnotationDescriptors.ONLY, false).visitEnd();
+        }
+        if (disabled) {
+            cw.visitAnnotation(AnnotationDescriptors.DISABLED, false).visitEnd();
+        }
+        defaultCtor(cw);
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
     private static void defaultCtor(ClassWriter cw) {
         MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
         mv.visitCode();

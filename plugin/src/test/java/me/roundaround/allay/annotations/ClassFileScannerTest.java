@@ -24,6 +24,7 @@ import static me.roundaround.allay.annotations.TestClassFactory.classWithNeoForg
 import static me.roundaround.allay.annotations.TestClassFactory.classWithNeoForgeOnlyIn;
 import static me.roundaround.allay.annotations.TestClassFactory.classWithTypeEntrypoint;
 import static me.roundaround.allay.annotations.TestClassFactory.dataGenClass;
+import static me.roundaround.allay.annotations.TestClassFactory.gameTestClass;
 import static me.roundaround.allay.annotations.TestClassFactory.injectedInterface;
 import static me.roundaround.allay.annotations.TestClassFactory.internal;
 import static me.roundaround.allay.annotations.TestClassFactory.mixinClass;
@@ -189,6 +190,33 @@ class ClassFileScannerTest {
                 "@DataGen must NOT register as a mixin");
         assertTrue(result.injectedInterfaces().isEmpty(),
                 "@DataGen must NOT register as an injected interface");
+    }
+
+    @Test
+    void gameTestMarkersRecordSideAndFocusSkipWithoutFolding() throws IOException {
+        Path classes = writeClasses(
+                "com.example.PlainClient", gameTestClass("com.example.PlainClient", true, false, false),
+                "com.example.FocusClient", gameTestClass("com.example.FocusClient", true, true, false),
+                "com.example.SkipClient", gameTestClass("com.example.SkipClient", true, false, true),
+                "com.example.ServerHolder", gameTestClass("com.example.ServerHolder", false, false, false));
+
+        ScanResult result = scan(classes);
+
+        // Side membership (scan/walk order isn't guaranteed across filesystems,
+        // so compare as sets — order is covered by the @DataGen test).
+        assertEquals(
+                Set.of("com.example.PlainClient", "com.example.FocusClient", "com.example.SkipClient"),
+                Set.copyOf(result.clientGameTests()), "@ClientGameTest classes recorded");
+        assertEquals(Set.of("com.example.ServerHolder"),
+                Set.copyOf(result.serverGameTests()), "@ServerGameTest holder recorded");
+        // @Only / @Disabled are side-agnostic subsets.
+        assertEquals(List.of("com.example.FocusClient"), result.onlyGameTests(), "@Only recorded");
+        assertEquals(List.of("com.example.SkipClient"), result.disabledGameTests(), "@Disabled recorded");
+        // Like @DataGen, none of these fold into the manifest-driving buckets.
+        assertTrue(result.entrypoints().isEmpty(), "game-test markers must NOT fold into entrypoints");
+        assertTrue(result.mixins().isEmpty(), "game-test markers must NOT register as a mixin");
+        assertTrue(result.injectedInterfaces().isEmpty(),
+                "game-test markers must NOT register as an injected interface");
     }
 
     @Test

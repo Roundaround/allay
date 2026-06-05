@@ -17,6 +17,7 @@ import org.gradle.api.Project;
 import org.gradle.api.UnknownTaskException;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.file.DuplicatesStrategy;
+import org.gradle.api.logging.Logger;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.JavaExec;
@@ -31,8 +32,11 @@ import java.io.Serializable;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Wires the two game-test launch tasks {@code runClientTest} and
@@ -78,6 +82,15 @@ public final class GameTestConfigurator implements Configurator {
 
     /** Where {@link ScanGameTestsTask} writes the discovered FQN lists. */
     private static final String SCAN_OUTPUT_PATH = "allay/gametest/tests.json";
+
+    /**
+     * Gradle property naming the ad-hoc test filter:
+     * {@code -Pallay.gametest.tests=<comma-separated patterns>}. Each pattern
+     * matches a discovered test by full FQN, simple class name, or a {@code *} /
+     * {@code ?} glob against either. Present + non-blank → overrides the in-source
+     * {@code @Only} / {@code @Disabled} markers (see {@link #selectTests}).
+     */
+    static final String TEST_FILTER_PROPERTY = "allay.gametest.tests";
 
     private final AllayProperties properties;
     private final LoaderProfile activeLoader;
@@ -128,6 +141,16 @@ public final class GameTestConfigurator implements Configurator {
 
         File reportRoot = new File(new File(project.getProjectDir(), "run"), "test-results");
 
+        // Ad-hoc, no-source-edit test selection. `-Pallay.gametest.tests=<patterns>`
+        // (comma-separated; each matches by full FQN, simple class name, or a
+        // `*`/`?` glob against either) overrides the in-source @Only / @Disabled
+        // markers entirely — see #selectTests. Read via gradleProperty so it is a
+        // tracked, config-cache-fingerprinted build input (same convention as
+        // `allay.loaderpatch.continueOnError`). Empty string when unset → no filter.
+        String testFilter = project.getProviders()
+                .gradleProperty(TEST_FILTER_PROPERTY)
+                .getOrElse("");
+
         project.afterEvaluate(p -> {
             boolean enabled = gametest.getEnabled().get();
             boolean createSourceSet = gametest.getCreateSourceSet().get();
@@ -145,7 +168,7 @@ public final class GameTestConfigurator implements Configurator {
                     "Launches the Minecraft client and runs every @ClientGameTest "
                             + "end-to-end (real window), then exits with a pass/fail status.",
                     new File(reportRoot, "clienttest"),
-                    scanResultFile, "clientGameTests", username, timeout,
+                    scanResultFile, "clientGameTests", username, timeout, testFilter,
                     enabled && gametest.getEnableClientTests().get(),
                     createSourceSet ? gametestSourceSet : null,
                     scanGameTests, gametestShadowJar);
@@ -154,7 +177,7 @@ public final class GameTestConfigurator implements Configurator {
                     "Runs every @ServerGameTest headless via a GameTestServer, "
                             + "then exits with a pass/fail status.",
                     new File(reportRoot, "gametest"),
-                    scanResultFile, "serverGameTests", username, timeout,
+                    scanResultFile, "serverGameTests", username, timeout, testFilter,
                     enabled && gametest.getEnableServerTests().get(),
                     createSourceSet ? gametestSourceSet : null,
                     scanGameTests, gametestShadowJar);
@@ -342,6 +365,7 @@ public final class GameTestConfigurator implements Configurator {
             String scanField,
             String username,
             int timeoutSeconds,
+            String filterSpec,
             boolean active,
             SourceSet gametestSourceSet,
             TaskProvider<ScanGameTestsTask> scanGameTests,
@@ -398,23 +422,32 @@ public final class GameTestConfigurator implements Configurator {
             }
             task.getJvmArgumentProviders().add(new GameTestJvmArgs(
                     scanResultFile, scanField, mode, reportDir.getAbsolutePath(),
-                    username, timeoutSeconds));
+                    username, timeoutSeconds, filterSpec));
             task.dependsOn(scanGameTests);
             task.doFirst("createTestReportDir", t -> {
                 if (!reportDir.exists() && !reportDir.mkdirs()) {
                     throw new RuntimeException("Could not create test-report dir: " + reportDir);
                 }
             });
+            // Surface what the @Only/@Disabled/-P filtering actually resolved to,
+            // BEFORE the (slow) launch — so a typo'd -P pattern or a forgotten
+            // @Only doesn't silently run the wrong set. doFirst runs before
+            // JavaExec queries GameTestJvmArgs, and both read the same tests.json,
+            // so the logged list matches what is launched.
+            task.doFirst("logGameTestSelection", t -> logSelection(
+                    t.getLogger(), taskName, scanResultFile.get(), scanField, filterSpec));
         });
     }
 
     /**
      * Emits the {@code -Dtrove.gametest.*} JVM system properties that
-     * trove-gametest reads at startup. The test-class FQNs come from the
-     * {@code processAnnotations} scan JSON ({@code clientGameTests} /
-     * {@code serverGameTests}), read at task-execution time so the list always
-     * reflects the latest compile. An empty list still launches (trove-gametest
-     * treats zero tests as a trivially-passing run).
+     * trove-gametest reads at startup. The candidate test-class FQNs come from
+     * the gametest scan JSON ({@code clientGameTests} / {@code serverGameTests}),
+     * read at task-execution time so the list always reflects the latest compile,
+     * then narrowed by {@link #selectTests} — the in-source {@code @Only} /
+     * {@code @Disabled} markers, or an explicit {@code -Pallay.gametest.tests}
+     * override. An empty resolved list still launches (trove-gametest treats zero
+     * tests as a trivially-passing run).
      */
     static final class GameTestJvmArgs implements CommandLineArgumentProvider, Serializable {
         private final Provider<File> scanResultFile;
@@ -423,20 +456,27 @@ public final class GameTestConfigurator implements Configurator {
         private final String reportDir;
         private final String username;
         private final int timeoutSeconds;
+        private final String filterSpec;
 
         GameTestJvmArgs(Provider<File> scanResultFile, String scanField, String mode,
-                        String reportDir, String username, int timeoutSeconds) {
+                        String reportDir, String username, int timeoutSeconds, String filterSpec) {
             this.scanResultFile = scanResultFile;
             this.scanField = scanField;
             this.mode = mode;
             this.reportDir = reportDir;
             this.username = username;
             this.timeoutSeconds = timeoutSeconds;
+            this.filterSpec = filterSpec;
         }
 
         @Override
         public Iterable<String> asArguments() {
-            List<String> tests = readTests(scanResultFile.get(), scanField);
+            File scanJson = scanResultFile.get();
+            List<String> tests = selectTests(
+                    readField(scanJson, scanField),
+                    readField(scanJson, "onlyGameTests"),
+                    readField(scanJson, "disabledGameTests"),
+                    filterSpec);
             return List.of(
                     "-Dtrove.gametest.run=true",
                     "-Dtrove.gametest.mode=" + mode,
@@ -446,30 +486,175 @@ public final class GameTestConfigurator implements Configurator {
                     "-Dtrove.gametest.timeout=" + timeoutSeconds,
                     "-Dtrove.gametest.exitWhenDone=true");
         }
+    }
 
-        private static List<String> readTests(File scanJson, String field) {
-            List<String> tests = new ArrayList<>();
-            if (scanJson == null || !scanJson.isFile()) {
-                return tests;
+    /**
+     * Resolve the ordered FQN run-list for one side from the scan lists.
+     * Precedence:
+     * <ol>
+     *   <li>An explicit {@code -Pallay.gametest.tests} {@code filterSpec} wins:
+     *       keep every {@code all} FQN matching any pattern (by full FQN, simple
+     *       class name, or {@code *}/{@code ?} glob against either). It
+     *       deliberately ignores {@code @Only} / {@code @Disabled} so you can
+     *       force-run even a disabled test by naming it.</li>
+     *   <li>Otherwise drop every {@code @Disabled} class; then, if any
+     *       {@code @Only} class is present ON THIS SIDE, restrict to those.
+     *       ({@code @Disabled} wins over {@code @Only} on the same class, since
+     *       the drop happens first.)</li>
+     * </ol>
+     * The result preserves {@code all}'s scan order. {@code only} / {@code disabled}
+     * are side-agnostic; only their intersection with {@code all} affects this side.
+     */
+    static List<String> selectTests(List<String> all, List<String> only,
+                                    List<String> disabled, String filterSpec) {
+        if (filterSpec != null && !filterSpec.isBlank()) {
+            List<String> patterns = parsePatterns(filterSpec);
+            List<String> selected = new ArrayList<>();
+            for (String fqn : all) {
+                if (matchesAny(fqn, patterns)) {
+                    selected.add(fqn);
+                }
             }
-            try {
-                JsonElement root = JsonParser.parseString(Files.readString(scanJson.toPath()));
-                if (!root.isJsonObject()) {
-                    return tests;
-                }
-                JsonObject obj = root.getAsJsonObject();
-                JsonElement arr = obj.get(field);
-                if (arr == null || !arr.isJsonArray()) {
-                    return tests;
-                }
-                for (JsonElement el : (JsonArray) arr) {
-                    tests.add(el.getAsString());
-                }
-            } catch (IOException e) {
-                throw new RuntimeException(
-                        "Could not read annotation scan output for game tests from " + scanJson, e);
-            }
-            return tests;
+            return selected;
         }
+        Set<String> disabledSet = new HashSet<>(disabled);
+        Set<String> onlySet = new HashSet<>(only);
+        boolean focusActive = all.stream().anyMatch(onlySet::contains);
+        List<String> selected = new ArrayList<>();
+        for (String fqn : all) {
+            if (disabledSet.contains(fqn)) {
+                continue;
+            }
+            if (focusActive && !onlySet.contains(fqn)) {
+                continue;
+            }
+            selected.add(fqn);
+        }
+        return selected;
+    }
+
+    /** Split a {@code -Pallay.gametest.tests} value into trimmed, non-empty patterns. */
+    static List<String> parsePatterns(String filterSpec) {
+        List<String> patterns = new ArrayList<>();
+        for (String raw : filterSpec.split(",")) {
+            String pattern = raw.trim();
+            if (!pattern.isEmpty()) {
+                patterns.add(pattern);
+            }
+        }
+        return patterns;
+    }
+
+    private static boolean matchesAny(String fqn, List<String> patterns) {
+        for (String pattern : patterns) {
+            if (matches(fqn, pattern)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A pattern matches a test FQN if it equals — or, when it contains a
+     * {@code *} / {@code ?} glob, matches — either the full FQN or its simple
+     * class name. Case-sensitive.
+     */
+    static boolean matches(String fqn, String pattern) {
+        String simple = simpleName(fqn);
+        if (pattern.indexOf('*') < 0 && pattern.indexOf('?') < 0) {
+            return pattern.equals(fqn) || pattern.equals(simple);
+        }
+        Pattern regex = globToPattern(pattern);
+        return regex.matcher(fqn).matches() || regex.matcher(simple).matches();
+    }
+
+    private static Pattern globToPattern(String glob) {
+        StringBuilder sb = new StringBuilder(glob.length() + 8);
+        for (int i = 0; i < glob.length(); i++) {
+            char c = glob.charAt(i);
+            switch (c) {
+                case '*' -> sb.append(".*");
+                case '?' -> sb.append('.');
+                // Escape regex metacharacters so a literal '.' in an FQN pattern
+                // stays literal rather than matching any character.
+                case '.', '\\', '+', '(', ')', '[', ']', '{', '}', '^', '$', '|' ->
+                        sb.append('\\').append(c);
+                default -> sb.append(c);
+            }
+        }
+        return Pattern.compile(sb.toString());
+    }
+
+    private static String simpleName(String fqn) {
+        int dot = fqn.lastIndexOf('.');
+        return dot < 0 ? fqn : fqn.substring(dot + 1);
+    }
+
+    private static String simpleNames(List<String> fqns) {
+        return fqns.stream().map(GameTestConfigurator::simpleName).collect(Collectors.joining(", "));
+    }
+
+    /**
+     * Logs (at task time, before the launch) what the focus / skip / {@code -P}
+     * filtering resolved to for one side, and warns when an explicit {@code -P}
+     * filter matched nothing. A no-op when nothing is filtering (plain full run),
+     * so an unfiltered run stays quiet.
+     */
+    private static void logSelection(Logger log, String taskName, File scanJson,
+                                     String scanField, String filterSpec) {
+        List<String> all = readField(scanJson, scanField);
+        List<String> only = readField(scanJson, "onlyGameTests");
+        List<String> disabled = readField(scanJson, "disabledGameTests");
+        List<String> selected = selectTests(all, only, disabled, filterSpec);
+
+        if (filterSpec != null && !filterSpec.isBlank()) {
+            if (selected.isEmpty()) {
+                log.warn("[allay] {} -P{}={} matched none of: {}. Running zero tests.",
+                        taskName, TEST_FILTER_PROPERTY, filterSpec, simpleNames(all));
+            } else {
+                log.lifecycle("[allay] {}: -P{}={} → running {} of {}: {}",
+                        taskName, TEST_FILTER_PROPERTY, filterSpec, selected.size(),
+                        all.size(), simpleNames(selected));
+            }
+            return;
+        }
+        Set<String> onlySet = new HashSet<>(only);
+        Set<String> disabledSet = new HashSet<>(disabled);
+        long focus = all.stream().filter(onlySet::contains).count();
+        long skip = all.stream().filter(disabledSet::contains).count();
+        if (focus > 0 || skip > 0) {
+            log.lifecycle("[allay] {}: running {} of {} (@Only {}, @Disabled {}): {}",
+                    taskName, selected.size(), all.size(), focus, skip, simpleNames(selected));
+        }
+    }
+
+    /**
+     * Reads a named JSON string-array field from the gametest scan output.
+     * Returns an empty list when the file is missing or the field is absent /
+     * not an array — an empty {@code tests.json} is a valid "no tests" state.
+     */
+    static List<String> readField(File scanJson, String field) {
+        List<String> values = new ArrayList<>();
+        if (scanJson == null || !scanJson.isFile()) {
+            return values;
+        }
+        try {
+            JsonElement root = JsonParser.parseString(Files.readString(scanJson.toPath()));
+            if (!root.isJsonObject()) {
+                return values;
+            }
+            JsonObject obj = root.getAsJsonObject();
+            JsonElement arr = obj.get(field);
+            if (arr == null || !arr.isJsonArray()) {
+                return values;
+            }
+            for (JsonElement el : (JsonArray) arr) {
+                values.add(el.getAsString());
+            }
+        } catch (IOException e) {
+            throw new RuntimeException(
+                    "Could not read annotation scan output for game tests from " + scanJson, e);
+        }
+        return values;
     }
 }

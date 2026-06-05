@@ -46,6 +46,23 @@ public final class AnnotationDescriptors {
      */
     public static final String SERVER_GAME_TEST = "Lme/roundaround/allay/api/ServerGameTest;";
 
+    /**
+     * {@code me.roundaround.allay.api.Only} on a game-test TYPE — focuses the
+     * run on the marked test(s). Recorded in {@link ScanResult#onlyGameTests()}
+     * and applied by {@code GameTestConfigurator} when it builds the
+     * {@code trove.gametest.tests} list; never written to the mod manifest and
+     * stripped from any shipped JAR by {@link ApiAnnotationStripper}.
+     */
+    public static final String ONLY = "Lme/roundaround/allay/api/Only;";
+
+    /**
+     * {@code me.roundaround.allay.api.Disabled} on a game-test TYPE — skips the
+     * marked test. Recorded in {@link ScanResult#disabledGameTests()} and applied
+     * by {@code GameTestConfigurator}; never written to the mod manifest and
+     * stripped from any shipped JAR by {@link ApiAnnotationStripper}.
+     */
+    public static final String DISABLED = "Lme/roundaround/allay/api/Disabled;";
+
     /** SpongePowered's {@code @Mixin} — the loader's own mixin annotation. */
     public static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";
 

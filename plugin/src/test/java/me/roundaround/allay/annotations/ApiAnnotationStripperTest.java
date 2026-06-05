@@ -81,6 +81,25 @@ class ApiAnnotationStripperTest {
     }
 
     @Test
+    void stripsGameTestMarkersIncludingOnlyAndDisabled() {
+        // A focused-and-skipped client test holder carries @ClientGameTest plus
+        // both @Only and @Disabled — all three are build-time-only and must be
+        // gone from a shipped JAR (same contract as @DataGen).
+        byte[] original = TestClassFactory.gameTestClass("com.example.FooTest", true, true, true);
+        Set<String> before = annotationsOf(original);
+        assertTrue(before.contains(AnnotationDescriptors.CLIENT_GAME_TEST));
+        assertTrue(before.contains(AnnotationDescriptors.ONLY));
+        assertTrue(before.contains(AnnotationDescriptors.DISABLED));
+
+        byte[] stripped = ApiAnnotationStripper.stripClassBytes(original);
+        Set<String> after = annotationsOf(stripped);
+        assertFalse(after.contains(AnnotationDescriptors.CLIENT_GAME_TEST),
+                "@ClientGameTest should be stripped");
+        assertFalse(after.contains(AnnotationDescriptors.ONLY), "@Only should be stripped");
+        assertFalse(after.contains(AnnotationDescriptors.DISABLED), "@Disabled should be stripped");
+    }
+
+    @Test
     void stripsEntrypointAtTypeMethodAndFieldLevels() {
         byte[] type = TestClassFactory.classWithTypeEntrypoint("com.example.Main", "main");
         byte[] method = TestClassFactory.classWithMethodEntrypoint("com.example.Client", "onInit", "client");

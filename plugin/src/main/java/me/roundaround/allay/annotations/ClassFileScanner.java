@@ -86,6 +86,22 @@ public final class ClassFileScanner {
      */
     private final Set<String> serverGameTests = new LinkedHashSet<>();
 
+    /**
+     * Class FQNs marked with {@code @Only} — game tests the run should focus on.
+     * Side-agnostic: which run ({@code runClientTest} / {@code runGameTest}) it
+     * scopes is decided by membership in {@link #clientGameTests} /
+     * {@link #serverGameTests}. Recorded in the scan output, applied by
+     * {@code GameTestConfigurator}; build-time only.
+     */
+    private final Set<String> onlyGameTests = new LinkedHashSet<>();
+
+    /**
+     * Class FQNs marked with {@code @Disabled} — game tests the run should skip.
+     * Same side-agnostic record as {@link #onlyGameTests}; {@code @Disabled} wins
+     * over {@code @Only} on the same class. Build-time only.
+     */
+    private final Set<String> disabledGameTests = new LinkedHashSet<>();
+
     /** mixin class FQN → interface FQNs it implements. */
     private final Map<String, List<String>> mixinImplements = new LinkedHashMap<>();
 
@@ -284,7 +300,9 @@ public final class ClassFileScanner {
                 Collections.unmodifiableMap(new LinkedHashMap<>(modAnnotations)),
                 List.copyOf(datagenProviders),
                 List.copyOf(clientGameTests),
-                List.copyOf(serverGameTests));
+                List.copyOf(serverGameTests),
+                List.copyOf(onlyGameTests),
+                List.copyOf(disabledGameTests));
     }
 
     private void recordEntrypoint(String type, String reference) {
@@ -453,6 +471,14 @@ public final class ClassFileScanner {
                 }
                 case AnnotationDescriptors.SERVER_GAME_TEST -> {
                     serverGameTests.add(classFqn);
+                    yield null;
+                }
+                case AnnotationDescriptors.ONLY -> {
+                    onlyGameTests.add(classFqn);
+                    yield null;
+                }
+                case AnnotationDescriptors.DISABLED -> {
+                    disabledGameTests.add(classFqn);
                     yield null;
                 }
                 case AnnotationDescriptors.NEOFORGE_MOD,
