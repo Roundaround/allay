@@ -2621,8 +2621,9 @@ run-launch machinery (§5.16) rather than re-implementing classpath assembly:
 
 #### 5.22.1. Discovery annotations
 
-Two `@Retention(CLASS)` markers in Allay's API jar, scanned exactly like `@DataGen`
-(§5.6) and stripped from any shipped JAR by `ApiAnnotationStripper`:
+Two `@Retention(CLASS)` markers in Allay's API jar (package
+`me.roundaround.allay.api.gametest`), scanned exactly like `@DataGen` (§5.6) and
+stripped from any shipped JAR by `ApiAnnotationStripper`:
 
 - `@ClientGameTest` — on a TYPE. Recorded in `ScanResult#clientGameTests`. The class
   must have a public no-arg constructor and implement trove-gametest's
@@ -2637,8 +2638,8 @@ Neither is ever written to a mod manifest. The FQNs reach the launchers by
 `Class.forName`, never by runtime reflection on the annotation — identical to the
 `@DataGen` → `runData` contract.
 
-Two further `@Retention(CLASS)` markers, scanned and stripped the same way, narrow
-*which* discovered tests actually run (see §5.22.6):
+Two further `@Retention(CLASS)` markers in the same `gametest` package, scanned and
+stripped the same way, narrow *which* discovered tests actually run (see §5.22.6):
 
 - `@Only` — on a game-test TYPE. Focuses the run: when any `@Only` is present on a
   side, only the focused tests on that side run. Recorded in

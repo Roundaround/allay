@@ -1,4 +1,4 @@
-package me.roundaround.allay.api;
+package me.roundaround.allay.api.gametest;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;

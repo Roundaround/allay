@@ -29,39 +29,39 @@ public final class AnnotationDescriptors {
     public static final String DATAGEN = "Lme/roundaround/allay/api/DataGen;";
 
     /**
-     * {@code me.roundaround.allay.api.ClientGameTest} on TYPEs — marks an
+     * {@code me.roundaround.allay.api.gametest.ClientGameTest} on TYPEs — marks an
      * end-to-end client game test. Recorded in
      * {@link ScanResult#clientGameTests()} for the {@code runClientTest}
      * launcher; never written to the mod manifest and stripped from any shipped
      * JAR by {@link ApiAnnotationStripper}.
      */
-    public static final String CLIENT_GAME_TEST = "Lme/roundaround/allay/api/ClientGameTest;";
+    public static final String CLIENT_GAME_TEST = "Lme/roundaround/allay/api/gametest/ClientGameTest;";
 
     /**
-     * {@code me.roundaround.allay.api.ServerGameTest} on TYPEs — marks a holder
+     * {@code me.roundaround.allay.api.gametest.ServerGameTest} on TYPEs — marks a holder
      * of headless server game tests. Recorded in
      * {@link ScanResult#serverGameTests()} for the {@code runGameTest} launcher;
      * never written to the mod manifest and stripped from any shipped JAR by
      * {@link ApiAnnotationStripper}.
      */
-    public static final String SERVER_GAME_TEST = "Lme/roundaround/allay/api/ServerGameTest;";
+    public static final String SERVER_GAME_TEST = "Lme/roundaround/allay/api/gametest/ServerGameTest;";
 
     /**
-     * {@code me.roundaround.allay.api.Only} on a game-test TYPE — focuses the
+     * {@code me.roundaround.allay.api.gametest.Only} on a game-test TYPE — focuses the
      * run on the marked test(s). Recorded in {@link ScanResult#onlyGameTests()}
      * and applied by {@code GameTestConfigurator} when it builds the
      * {@code trove.gametest.tests} list; never written to the mod manifest and
      * stripped from any shipped JAR by {@link ApiAnnotationStripper}.
      */
-    public static final String ONLY = "Lme/roundaround/allay/api/Only;";
+    public static final String ONLY = "Lme/roundaround/allay/api/gametest/Only;";
 
     /**
-     * {@code me.roundaround.allay.api.Disabled} on a game-test TYPE — skips the
+     * {@code me.roundaround.allay.api.gametest.Disabled} on a game-test TYPE — skips the
      * marked test. Recorded in {@link ScanResult#disabledGameTests()} and applied
      * by {@code GameTestConfigurator}; never written to the mod manifest and
      * stripped from any shipped JAR by {@link ApiAnnotationStripper}.
      */
-    public static final String DISABLED = "Lme/roundaround/allay/api/Disabled;";
+    public static final String DISABLED = "Lme/roundaround/allay/api/gametest/Disabled;";
 
     /** SpongePowered's {@code @Mixin} — the loader's own mixin annotation. */
     public static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";

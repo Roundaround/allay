@@ -16,8 +16,8 @@ import org.gradle.api.provider.Property;
  *
  * <p>Selecting <em>which</em> tests a run executes is deliberately NOT a DSL
  * field — it is per-run, not per-build. Mark a test class
- * {@code me.roundaround.allay.api.Only} / {@code Disabled} in source, or pass
- * {@code -Pallay.gametest.tests=<patterns>} on the command line; see
+ * {@code me.roundaround.allay.api.gametest.Only} / {@code Disabled} in source, or
+ * pass {@code -Pallay.gametest.tests=<patterns>} on the command line; see
  * {@code GameTestConfigurator#selectTests} and SPEC §5.22.6.
  *
  * <p>Managed-type pattern: every field is an abstract {@code Property} getter
