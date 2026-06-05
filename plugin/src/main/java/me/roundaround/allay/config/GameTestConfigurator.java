@@ -39,8 +39,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Wires the two game-test launch tasks {@code runClientTest} and
- * {@code runGameTest}. {@link RunConfigConfigurator} already registered both as
+ * Wires the two game-test launch tasks {@code runClientGameTests} and
+ * {@code runServerGameTests}. {@link RunConfigConfigurator} already registered both as
  * plain {@code runClient}/{@code runServer}-shaped {@link JavaExec} tasks (same
  * classpath, same loader launch, mod loaded). This configurator layers the
  * test concern on top, in {@code afterEvaluate}, so the launch machinery stays
@@ -73,8 +73,8 @@ import java.util.stream.Collectors;
  */
 public final class GameTestConfigurator implements Configurator {
 
-    static final String RUN_CLIENT_TEST_TASK = "runClientTest";
-    static final String RUN_GAME_TEST_TASK = "runGameTest";
+    static final String RUN_CLIENT_GAME_TESTS_TASK = "runClientGameTests";
+    static final String RUN_SERVER_GAME_TESTS_TASK = "runServerGameTests";
     static final String SCAN_GAME_TESTS_TASK = "scanGameTests";
 
     /** Source set holding the consumer's {@code @ClientGameTest}/{@code @ServerGameTest} classes. */
@@ -164,7 +164,7 @@ public final class GameTestConfigurator implements Configurator {
                 attachCommonGameTestSources(p, gametestSourceSet);
             }
 
-            configureTestTask(p, RUN_CLIENT_TEST_TASK, "client",
+            configureTestTask(p, RUN_CLIENT_GAME_TESTS_TASK, "client",
                     "Launches the Minecraft client and runs every @ClientGameTest "
                             + "end-to-end (real window), then exits with a pass/fail status.",
                     new File(reportRoot, "clienttest"),
@@ -173,7 +173,7 @@ public final class GameTestConfigurator implements Configurator {
                     createSourceSet ? gametestSourceSet : null,
                     scanGameTests, gametestShadowJar);
 
-            configureTestTask(p, RUN_GAME_TEST_TASK, "server",
+            configureTestTask(p, RUN_SERVER_GAME_TESTS_TASK, "server",
                     "Runs every @ServerGameTest headless via a GameTestServer, "
                             + "then exits with a pass/fail status.",
                     new File(reportRoot, "gametest"),

@@ -8,9 +8,9 @@ import java.lang.annotation.Target;
 /**
  * Focuses the game-test run on the annotated test class — the build-time analog
  * of Jasmine's {@code it.only}. When ANY {@code @ClientGameTest} on the run's
- * side carries {@code @Only}, {@code runClientTest} runs ONLY the focused client
+ * side carries {@code @Only}, {@code runClientGameTests} runs ONLY the focused client
  * tests and skips the rest; likewise {@code @Only} on a {@code @ServerGameTest}
- * focuses {@code runGameTest}. Focus is scoped per side — the two run tasks are
+ * focuses {@code runServerGameTests}. Focus is scoped per side — the two run tasks are
  * independent — so focusing a client test does not affect the server run and
  * vice-versa.
  *

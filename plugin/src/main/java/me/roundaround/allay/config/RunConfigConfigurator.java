@@ -239,12 +239,12 @@ public final class RunConfigConfigurator implements Configurator {
         // dependsOn(processAnnotations) that supplies their FQNs). Registered
         // here because this configurator owns the run-launch machinery; see
         // GameTestConfigurator for the wiring.
-        registerJavaExecTask(project, "runClientTest", RunConfigSpec.Kind.CLIENT,
+        registerJavaExecTask(project, "runClientGameTests", RunConfigSpec.Kind.CLIENT,
                 runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
                 sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
                 /*authenticated*/ false, credentialsFile, /*noMod*/ false);
 
-        registerJavaExecTask(project, "runGameTest", RunConfigSpec.Kind.SERVER,
+        registerJavaExecTask(project, "runServerGameTests", RunConfigSpec.Kind.SERVER,
                 runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
                 sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
                 /*authenticated*/ false, credentialsFile, /*noMod*/ false);

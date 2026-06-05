@@ -4,7 +4,7 @@ import org.gradle.api.provider.Property;
 
 /**
  * Toggles for the game-test feature. Backs the {@code allay { gametest { … } }}
- * sub-block; the {@code runClientTest} / {@code runGameTest} tasks that
+ * sub-block; the {@code runClientGameTests} / {@code runServerGameTests} tasks that
  * {@link me.roundaround.allay.config.RunConfigConfigurator} registers and
  * {@link me.roundaround.allay.config.GameTestConfigurator} wires drive
  * trove-gametest against every {@code @ClientGameTest} / {@code @ServerGameTest}
@@ -29,9 +29,9 @@ import org.gradle.api.provider.Property;
  *   <li>{@link #getEnabled() enabled} — convention {@code true}. When false,
  *       {@code GameTestConfigurator} disables BOTH test tasks.</li>
  *   <li>{@link #getEnableClientTests() enableClientTests} — convention
- *       {@code true}. Gates {@code runClientTest} (the real-window e2e path).</li>
+ *       {@code true}. Gates {@code runClientGameTests} (the real-window e2e path).</li>
  *   <li>{@link #getEnableServerTests() enableServerTests} — convention
- *       {@code true}. Gates {@code runGameTest} (the headless server path).</li>
+ *       {@code true}. Gates {@code runServerGameTests} (the headless server path).</li>
  *   <li>{@link #getCreateSourceSet() createSourceSet} — convention {@code true}.
  *       When set, Allay adds a {@code gametest} source set (and a
  *       {@code gametestImplementation} configuration extending the main runtime)

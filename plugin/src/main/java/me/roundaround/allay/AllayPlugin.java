@@ -187,7 +187,7 @@ public class AllayPlugin implements Plugin<Project> {
                 // but the named() lookup is deferred into the registration
                 // closure, so the apply-order is fine.
                 new DatagenConfigurator(properties, activeLoader),
-                // Game-test tasks: re-groups the runClientTest / runGameTest
+                // Game-test tasks: re-groups the runClientGameTests / runServerGameTests
                 // tasks RunConfigConfigurator registered and wires their
                 // -Dtrove.gametest.* system properties from the @ClientGameTest
                 // / @ServerGameTest scan. Registered right after

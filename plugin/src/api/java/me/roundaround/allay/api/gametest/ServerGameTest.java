@@ -8,7 +8,7 @@ import java.lang.annotation.Target;
 /**
  * Marks a class as a holder of headless server game tests. Discovered by
  * Allay's build-time bytecode scan (recorded in {@code ScanResult#serverGameTests})
- * and handed to the {@code runGameTest} launcher via a program argument; it is
+ * and handed to the {@code runServerGameTests} launcher via a program argument; it is
  * NEVER emitted into the runtime mod manifest. The annotated class is registered
  * with vanilla's {@code GameTestRegistry} by the trove-gametest
  * {@code ServerTestLauncher}, which then runs every method the holder declares

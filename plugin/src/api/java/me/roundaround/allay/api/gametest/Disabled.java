@@ -8,9 +8,9 @@ import java.lang.annotation.Target;
 /**
  * Skips the annotated game-test class — the build-time analog of JUnit's
  * {@code @Disabled} / Jasmine's {@code xit}. A {@code @ClientGameTest} marked
- * {@code @Disabled} is dropped from {@code runClientTest}; a
+ * {@code @Disabled} is dropped from {@code runClientGameTests}; a
  * {@code @ServerGameTest} marked {@code @Disabled} is dropped from
- * {@code runGameTest}. Use it to park a flaky or expensive test in source
+ * {@code runServerGameTests}. Use it to park a flaky or expensive test in source
  * (reviewable in diffs, unlike deleting it) while keeping the rest of the suite
  * running.
  *

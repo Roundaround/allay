@@ -31,7 +31,7 @@ public final class AnnotationDescriptors {
     /**
      * {@code me.roundaround.allay.api.gametest.ClientGameTest} on TYPEs — marks an
      * end-to-end client game test. Recorded in
-     * {@link ScanResult#clientGameTests()} for the {@code runClientTest}
+     * {@link ScanResult#clientGameTests()} for the {@code runClientGameTests}
      * launcher; never written to the mod manifest and stripped from any shipped
      * JAR by {@link ApiAnnotationStripper}.
      */
@@ -40,7 +40,7 @@ public final class AnnotationDescriptors {
     /**
      * {@code me.roundaround.allay.api.gametest.ServerGameTest} on TYPEs — marks a holder
      * of headless server game tests. Recorded in
-     * {@link ScanResult#serverGameTests()} for the {@code runGameTest} launcher;
+     * {@link ScanResult#serverGameTests()} for the {@code runServerGameTests} launcher;
      * never written to the mod manifest and stripped from any shipped JAR by
      * {@link ApiAnnotationStripper}.
      */

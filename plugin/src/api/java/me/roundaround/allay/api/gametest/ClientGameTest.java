@@ -8,7 +8,7 @@ import java.lang.annotation.Target;
 /**
  * Marks a class as an end-to-end client game test. Discovered by Allay's
  * build-time bytecode scan (recorded in {@code ScanResult#clientGameTests}) and
- * handed to the {@code runClientTest} launcher via a system property; it is
+ * handed to the {@code runClientGameTests} launcher via a system property; it is
  * NEVER emitted into the runtime mod manifest. The annotated class must have a
  * public no-arg constructor and implement
  * {@code me.roundaround.trove.gametest.ClientGameTest} (provided by the

@@ -72,7 +72,7 @@ public final class ClassFileScanner {
 
     /**
      * Class FQNs marked with {@code @ClientGameTest} — end-to-end client game
-     * tests handed to the {@code runClientTest} launcher. Recorded in the scan
+     * tests handed to the {@code runClientGameTests} launcher. Recorded in the scan
      * output but never folded into entrypoints / mixins / the manifest;
      * build-time only.
      */
@@ -80,7 +80,7 @@ public final class ClassFileScanner {
 
     /**
      * Class FQNs marked with {@code @ServerGameTest} — headless server game-test
-     * holders handed to the {@code runGameTest} launcher. Recorded in the scan
+     * holders handed to the {@code runServerGameTests} launcher. Recorded in the scan
      * output but never folded into entrypoints / mixins / the manifest;
      * build-time only.
      */
@@ -88,7 +88,7 @@ public final class ClassFileScanner {
 
     /**
      * Class FQNs marked with {@code @Only} — game tests the run should focus on.
-     * Side-agnostic: which run ({@code runClientTest} / {@code runGameTest}) it
+     * Side-agnostic: which run ({@code runClientGameTests} / {@code runServerGameTests}) it
      * scopes is decided by membership in {@link #clientGameTests} /
      * {@link #serverGameTests}. Recorded in the scan output, applied by
      * {@code GameTestConfigurator}; build-time only.

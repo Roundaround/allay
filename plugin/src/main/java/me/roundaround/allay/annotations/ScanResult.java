@@ -41,11 +41,11 @@ import java.util.Set;
  *                          deliberately ignore this field). Empty when the
  *                          consumer declares no data-generation providers.
  * @param clientGameTests   FQNs of classes marked with {@code @ClientGameTest},
- *                          in scan order. Handed to the {@code runClientTest}
+ *                          in scan order. Handed to the {@code runClientGameTests}
  *                          launcher; never written to the mod manifest. Empty
  *                          when the consumer declares no client game tests.
  * @param serverGameTests   FQNs of classes marked with {@code @ServerGameTest},
- *                          in scan order. Handed to the {@code runGameTest}
+ *                          in scan order. Handed to the {@code runServerGameTests}
  *                          launcher; never written to the mod manifest. Empty
  *                          when the consumer declares no server game tests.
  * @param onlyGameTests     FQNs of game-test classes additionally marked with

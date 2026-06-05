@@ -54,8 +54,8 @@ public final class AllayTaskGroups {
     public static final String DATAGEN = "allay datagen";
 
     /**
-     * Game-test tasks ({@code runClientTest} — end-to-end client tests in a real
-     * window; {@code runGameTest} — headless server {@code @GameTest}s). Both
+     * Game-test tasks ({@code runClientGameTests} — end-to-end client tests in a real
+     * window; {@code runServerGameTests} — headless server {@code @GameTest}s). Both
      * reuse the {@code runClient} / {@code runServer} launch and let trove-gametest
      * hijack startup via {@code -Dtrove.gametest.*} system properties.
      */
