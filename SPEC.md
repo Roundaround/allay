@@ -1803,6 +1803,33 @@ Each run config is composed of:
   (separated by the platform path separator). The token resolves at task-
   execution time so configuration cache entries store unresolved templates.
 
+#### Dev-run mod delivery — Option B (uniform shaded)
+
+For the **Gradle `JavaExec` run tasks** (`runClient` / `runServer` and the
+`runClientTest` / `runGameTest` siblings), the consumer mod is delivered the same way
+on **all three loaders**: the built mod JAR is staged into `<runDir>/mods/`, where each
+loader's production mods-folder locator discovers it in dev (Forge + NeoForge
+`ModsFolderLocator`, fabric-loader `DirectoryModCandidateFinder` — all scan
+`<gameDir>/mods` with no dev-mode gate). Bundling consumers stage the relocated
+`shadowJar`; non-bundling ones stage the plain `jar`. This replaces an earlier
+asymmetry where only Forge staged the real (relocated) jar while Fabric/NeoForge ran
+loose **unrelocated** classes via `-Dfabric.classPathGroups` / `-Dfml.modFolders`.
+Consequences:
+
+- Every loader's dev run now exercises the same shading / relocation the **shipped**
+  jar uses — a relocation, mixin-remap, or AT bug surfaces in dev on any loader, not
+  just silently in production.
+- On Fabric the run classpath additionally drops `libBundle` (by version-stripped base
+  name): those raw, unrelocated library jars are shaded *inside* the staged jar, so
+  leaving them on the classpath would re-register each as a peer mod and double-apply
+  its mixins.
+- The game-test harness reaches the run as its own relocated, staged test mod
+  (§5.22.5) rather than loose on the classpath.
+
+The IDE run-config forms below still describe the loose source-output classpath; the
+canonical, run-and-tested path is the `JavaExec` form (aligning the IDE forms to
+Option B staging is a follow-up — the maintainer launches via `./gradlew runClient`).
+
 #### Output formats
 
 Run configurations are written in formats appropriate to each IDE / launcher:
@@ -2619,21 +2646,25 @@ the `libBundle` libraries) and a `gametestImplementation` / `gametestRuntimeOnly
 configuration pair chained off `implementation` / `runtimeOnly`. For multi-loader
 consumers a shared `{commonSourcesDir}/src/gametest/java` tree is folded in, the
 loader-neutral analog of §-common-sources for `main`. The test framework
-(`trove-gametest`) is declared on `gametestImplementation` — **never** `libBundle` —
-so it is never shaded into the shipped mod jar.
+(the per-loader `trove-{loader}-gametest`, AL-051) is declared on
+`gametestImplementation` — **never** `libBundle` — so it is never shaded into the
+*shipped* mod jar; it is instead shaded into a separate, test-only jar (§5.22.5).
 
 The gametest source set's compiled output is fed into `processAnnotations` (so the
-test FQNs land in `out.json`) and onto the `runClientTest` / `runGameTest` launch
-classpath. Test classes must carry **no** `@Mixin` / `@Entrypoint` (those would leak
-into the consumer's manifest) — they are plain classes loaded by FQN.
+test FQNs land in `out.json`). At run time the test classes reach the game inside
+the relocated `gametestShadowJar` (§5.22.5), not loose on the classpath. Test
+classes must carry **no** `@Mixin` / `@Entrypoint` (those would leak into a
+manifest) — they are plain classes loaded by FQN, and they live in the consumer's
+own package so relocation never touches them (their scanned FQNs stay valid).
 
 #### 5.22.3. The two tasks
 
 Both are the **identical** `JavaExec` launch as `runClient` / `runServer` (same
 classpath, same loader launch profile, mod loaded) registered by
 `RunConfigConfigurator`; `GameTestConfigurator` only layers the test concern on in
-`afterEvaluate`: re-groups them under `allay test`, adds the gametest output to the
-classpath, depends on `processAnnotations`, and contributes a `Serializable`
+`afterEvaluate`: re-groups them under `allay test`, stages the relocated
+`gametestShadowJar` into `run/mods/` alongside the consumer's mod jar (§5.22.5),
+depends on `processAnnotations`, and contributes a `Serializable`
 `CommandLineArgumentProvider` that reads `out.json` at task time and emits the
 `-Dtrove.gametest.*` system-property contract:
 
@@ -2668,20 +2699,40 @@ allay {
 Field set echoes Fabric Loom's `GameTestSettings`. Under an umbrella the block is
 inherited by per-loader subprojects via the usual `inheritFrom` convention.
 
-#### 5.22.5. Runtime counterpart (trove-gametest)
+#### 5.22.5. Runtime counterpart + the relocated test jar (AL-051)
 
 The in-game driver/utility API and the test runners live in the `trove-gametest`
 module (the client `ClientTestContext` + world/look/move/mine/fly/UI helpers, and the
-`ServerTestLauncher` over `GameTestServer`). Startup is kicked off by a **guarded
-reflective hook in trove-core's per-loader bootstrap**: when `trove.gametest.run` is
-set, trove-core reflectively invokes the trove-gametest launcher. This keeps
-trove-gametest itself loader-neutral (no per-loader entrypoint of its own) while still
-installing the start hook on every loader; the hook is inert (sysprop never set) in
-production. Because Fabric / NeoForge dev launches put the **unrelocated** `libBundle`
-jars on the classpath, trove-gametest and trove-core are the same unrelocated classes
-there and the reflective handshake resolves cleanly; the Forge dev launch stages the
-relocated shadowJar instead, so Forge client tests are a known follow-up (the
-relocated trove-core's reflective FQN no longer matches the unrelocated launcher).
+`ServerTestLauncher` over `GameTestServer`). Under **Option B (uniform shaded)** the
+consumer + its bundled Trove run **relocated** on every loader (§5.16: all loaders
+stage the mod jar into `run/mods/`), so the harness can no longer be reached by a
+reflective hop from trove-core into an unrelocated launcher. Instead:
+
+- **trove-gametest is a per-loader, self-starting test mod** (Trove TR-026). The
+  loader-neutral runner classes are shared via `modules/gametest/common/`; each
+  `trove-{loader}-gametest` carries a manifest (`fabric.mod.json` /
+  `neoforge.mods.toml` / `mods.toml`, modId `trovegametest`) + a thin entrypoint
+  (Fabric `ModInitializer`; NeoForge/Forge `@Mod`) that calls
+  `GameTestLauncher.bootstrap()` at mod construction. `bootstrap()` self-guards on
+  `-Dtrove.gametest.run` and is idempotent, so the mod is inert on a plain
+  `runClient`. The old reflective `GameTestBootstrap` (trove-common) is deleted.
+
+- **Allay builds a `gametestShadowJar`** (`GameTestConfigurator`): a Shadow jar of the
+  gametest source set + a narrow internal config holding only the consumer's
+  *directly*-declared gametest deps (`trove-{loader}-gametest`, not the inherited
+  `implementation` / `libBundle` — so trove-common is **not** re-bundled; a second
+  relocated copy would split `ClientLifecycle`'s static dispatch state). It relocates
+  trove into the consumer namespace with the **same** `relocatedPrefix`
+  (`<groupId>.<modId>.<libShortName>`) the shipped jar uses, and rewrites the loader
+  manifest's entrypoint FQN. Staged into the same `run/mods/` as the consumer jar, it
+  is discovered as its own `trovegametest` mod and resolves against the consumer's
+  relocated trove-core / trove-common. The consumer's own `@*GameTest` classes are in
+  the consumer package, so relocation leaves them (and their scanned FQNs) untouched.
+
+This makes the game-test path uniform across all three loaders (fixing the
+Forge-specific breakage and its NeoForge/Fabric generalization under Option B). The
+end-to-end runtime matrix (real dev launch × 3 loaders) is a display-host /
+maintainer step.
 
 ---
 
@@ -2718,7 +2769,7 @@ A `—` in the Group column means the task has no group set, so it falls into th
 | `runClientNoMod` | `allay run` | JavaExec | Same as `runClient` but with the consumer's source-set output (containing the FMJ / `@Mod` class) omitted from the classpath. Useful for A/B "is this the mod's fault?" repros and for verifying config-screen / KeyMapping registration behavior survives without the consumer mod. Skips the `assemble` dependency since no consumer JAR is needed. |
 | `runServerNoMod` | `allay run` | JavaExec | Server-side sibling of `runClientNoMod`. |
 | `runData` | `allay datagen` | JavaExec | Runs vanilla data generation (loader-neutral) for every `@DataGen` provider via trove-datagen's `DatagenLauncher` (§5.21). Classpath is the raw client JAR + Mojang libs + consumer classes + unrelocated `libBundle`; no loader or launch profile. Depends on `compileJava`, `processAnnotations`, and the root `fetchGameJars` / `resolveGameLibraries`. Disabled (stays registered, no-ops) when `datagen.enabled` is false. |
-| `runClientTest` | `allay test` | JavaExec | End-to-end client test: the `runClient` launch plus the `-Dtrove.gametest.*` system properties (§5.22) that tell trove-gametest to run every `@ClientGameTest` in a real window then exit with a pass/fail status. Adds the `gametest` source-set output to the classpath; depends on `processAnnotations`. Disabled when `gametest.enabled` / `gametest.enableClientTests` is false. |
+| `runClientTest` | `allay test` | JavaExec | End-to-end client test: the `runClient` launch plus the `-Dtrove.gametest.*` system properties (§5.22) that tell trove-gametest to run every `@ClientGameTest` in a real window then exit with a pass/fail status. Stages the relocated `gametestShadowJar` (§5.22.5) into `run/mods/`; depends on `processAnnotations` + `gametestShadowJar`. Disabled when `gametest.enabled` / `gametest.enableClientTests` is false. |
 | `runGameTest` | `allay test` | JavaExec | Headless server test: the `runServer` launch plus the same system-property contract for every `@ServerGameTest`, run via vanilla `GameTestServer` (§5.22). Disabled when `gametest.enabled` / `gametest.enableServerTests` is false. |
 | `processAnnotations` | — | DefaultTask | Scans compiled classes (project + targeted game classes + bundled library JARs) for plugin and loader annotations, writes structured findings to `build/allay/annotations/out.json`. Depends on `compileJava`. Skipped if all annotation features disabled. |
 | `updateInterfaceInjections` | `allay setup` | DefaultTask | Scans source files for `@InjectedInterface`/`@Mixin` and writes `loom:injected_interfaces` into the source `fabric.mod.json`. Invalidates the patched-game-JAR cache afterwards. Skipped if injected-interface feature disabled. |
