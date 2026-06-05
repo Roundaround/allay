@@ -306,7 +306,7 @@ public final class LibraryBundleConfigurator implements Configurator {
             Collection<LibraryIdentity> identities = uniqueIdentities(artifactsProvider.get());
             for (LibraryIdentity identity : identities) {
                 String original = identity.packagePrefix();
-                String relocated = groupId + "." + modId + "." + identity.id();
+                String relocated = relocatedPrefix(groupId, modId, identity);
                 task.relocate(original, relocated);
                 task.exclude("assets/" + identity.assetNamespace() + "/lang/**");
             }
@@ -341,6 +341,21 @@ public final class LibraryBundleConfigurator implements Configurator {
                 throw new UncheckedIOException("Failed to strip Allay API annotations from shadow JAR", e);
             }
         });
+    }
+
+    /**
+     * The per-consumer relocation target prefix for a bundled library:
+     * {@code <groupId>.<modId>.<libraryShortName>} (e.g.
+     * {@code me.roundaround.morestats.trove}). Single-sourced here so the
+     * shadowJar bytecode relocation and the resource rewrite
+     * ({@link #rewriteLibraryResources}) never drift from each other — and so
+     * any out-of-band relocation that must MATCH the shipped jar can reuse the
+     * exact formula. Notably {@code GameTestConfigurator}'s relocated test jar
+     * (AL-051) relocates trove-gametest into this same namespace so its
+     * references resolve against the consumer's relocated trove-core.
+     */
+    public static String relocatedPrefix(String groupId, String modId, LibraryIdentity identity) {
+        return groupId + "." + modId + "." + identity.id();
     }
 
     /**
@@ -452,7 +467,7 @@ public final class LibraryBundleConfigurator implements Configurator {
             // manifest + interface-injection sidecar, once per library.
             for (LibraryIdentity identity : identities) {
                 String originalPackage = identity.packagePrefix();
-                String relocatedPackage = consumerGroupId + "." + consumerModId + "." + identity.id();
+                String relocatedPackage = relocatedPrefix(consumerGroupId, consumerModId, identity);
                 try (Stream<Path> entries = Files.list(fs.getPath("/"))) {
                     entries.filter(p -> p.getFileName().toString().endsWith(".mixins.json"))
                             .forEach(p -> rewriteFileContent(p, originalPackage, relocatedPackage));

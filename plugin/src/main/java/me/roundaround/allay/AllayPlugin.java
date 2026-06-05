@@ -194,7 +194,7 @@ public class AllayPlugin implements Plugin<Project> {
                 // DatagenConfigurator (same afterEvaluate-on-processAnnotations
                 // shape); skipped in umbrella / disabled / loader-neutral modes
                 // along with the rest of this list.
-                new GameTestConfigurator(properties),
+                new GameTestConfigurator(properties, activeLoader),
                 new ConstantsConfigurator(properties, activeLoader),
                 new AnnotationsConfigurator(properties),
                 // LibraryBundleConfigurator must run BEFORE ResourcesConfigurator: both

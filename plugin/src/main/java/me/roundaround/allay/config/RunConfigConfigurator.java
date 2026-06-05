@@ -387,23 +387,31 @@ public final class RunConfigConfigurator implements Configurator {
                     // deps that aren't part of the loader's install
                     // (notably fabric-api, ModMenu, Cloth Config, etc.
                     // added on `implementation` by CompilationConfigurator
-                    // when their property opt-ins are set). libBundle is
-                    // also on runtimeClasspath but the
-                    // `-Dfabric.classPathGroups` provider below groups
-                    // its entries under the consumer's mod context so
-                    // fabric-loader does not register them as peer mods.
-                    // Unlike NeoForge / Forge, Fabric has no joined-mode
-                    // detection to trip on the launcher Maven coord.
+                    // when their property opt-ins are set).
                     //
-                    // Drop runtimeClasspath entries that the production
-                    // install dir already provides (fabric-loader,
-                    // sponge-mixin, intermediary, asm-9.x, mixinextras
-                    // — any of which can be pulled in transitively by
-                    // fabric-api / other consumer deps at a possibly
-                    // different version than the install dir's). The
-                    // install dir is authoritative; without dedup,
-                    // fabric-loader's startup tripwires fail with
-                    // "duplicate <library> classes found on classpath".
+                    // Drop two classes of entries:
+                    //
+                    // 1. Anything the production install dir already provides
+                    //    (fabric-loader, sponge-mixin, intermediary, asm-9.x,
+                    //    mixinextras — any of which can be pulled in
+                    //    transitively by fabric-api / other consumer deps at a
+                    //    possibly different version than the install dir's).
+                    //    The install dir is authoritative; without dedup,
+                    //    fabric-loader's startup tripwires fail with
+                    //    "duplicate <library> classes found on classpath".
+                    //
+                    // 2. libBundle (AL-051 / Option B). libBundle is on
+                    //    runtimeClasspath via its extendsFrom wiring, but under
+                    //    uniform shaded staging the consumer mod — with the
+                    //    bundled libraries shaded + RELOCATED inside — is
+                    //    delivered as the shadowJar staged into <runDir>/mods/.
+                    //    The raw, UNRELOCATED libBundle jars must therefore NOT
+                    //    also ride the classpath: fabric-loader would discover
+                    //    each one's fabric.mod.json as a peer mod AND apply its
+                    //    (unrelocated) mixins a second time alongside the
+                    //    relocated copy. Excluding them here is what the old
+                    //    `-Dfabric.classPathGroups` grouping used to paper over
+                    //    when the consumer ran loose/unrelocated.
                     //
                     // Match by *version-stripped artifact base name*, NOT by
                     // exact filename: the duplicate the install dir is meant
@@ -415,114 +423,104 @@ public final class RunConfigConfigurator implements Configurator {
                     // segment, so an exact-filename match never catches them
                     // and both jars land on the classpath. The install dir
                     // holds only loader-internal singletons (fabric-loader,
-                    // sponge-mixin, the asm-* family), so suppressing any
-                    // runtime version of a base name the install provides is
-                    // both safe and exactly the intended behavior.
+                    // sponge-mixin, the asm-* family) and libBundle holds only
+                    // the bundled libraries, so suppressing any runtime version
+                    // of a base name either provides is both safe and exactly
+                    // the intended behavior.
                     // CC-safe dedup: capturing a Configuration in the .map
                     // lambda below would fail config-cache serialization with
                     // "cannot serialize a lambda that captures or accepts a
                     // parameter of type org.gradle.api.artifacts.Configuration".
-                    // Route the runtimeClasspath contents through its
-                    // getElements() Provider so the zipped BiFunction only
-                    // sees CC-safe types (List<File>, Set<FileSystemLocation>).
+                    // Route both the install classpath and libBundle through
+                    // their getElements()/Provider so the zipped functions only
+                    // see CC-safe types (List<File>, Set<FileSystemLocation>).
                     Configuration runtimeClasspath =
                             project.getConfigurations().getByName("runtimeClasspath");
-                    Provider<List<File>> runtimeClasspathDedupedProvider = launchClasspath.zip(
-                            runtimeClasspath.getElements(),
-                            (installFiles, runtimeElements) -> {
-                                java.util.Set<String> installBaseNames = installFiles.stream()
+                    Configuration libBundleCfg =
+                            project.getConfigurations().findByName("libBundle");
+                    Provider<java.util.Set<FileSystemLocation>> libBundleElements =
+                            libBundleCfg != null
+                                    ? libBundleCfg.getElements()
+                                    : project.provider(() -> java.util.Set.of());
+                    Provider<java.util.Set<String>> excludedBaseNames = launchClasspath.zip(
+                            libBundleElements,
+                            (installFiles, libElems) -> {
+                                java.util.Set<String> names = installFiles.stream()
                                         .map(f -> artifactBaseName(f.getName()))
-                                        .collect(java.util.stream.Collectors.toSet());
-                                return runtimeElements.stream()
-                                        .map(FileSystemLocation::getAsFile)
-                                        .filter(f -> !installBaseNames.contains(
-                                                artifactBaseName(f.getName())))
-                                        .toList();
+                                        .collect(java.util.stream.Collectors.toCollection(
+                                                java.util.HashSet::new));
+                                libElems.forEach(loc ->
+                                        names.add(artifactBaseName(loc.getAsFile().getName())));
+                                return names;
                             });
+                    Provider<List<File>> runtimeClasspathDedupedProvider = excludedBaseNames.zip(
+                            runtimeClasspath.getElements(),
+                            (excluded, runtimeElements) -> runtimeElements.stream()
+                                    .map(FileSystemLocation::getAsFile)
+                                    .filter(f -> !excluded.contains(artifactBaseName(f.getName())))
+                                    .toList());
                     task.classpath(project.files(runtimeClasspathDedupedProvider));
                 }
                 Configuration libBundle = project.getConfigurations().findByName("libBundle");
                 if (!noMod) {
-                    if (activeLoader == LoaderProfile.NEOFORGE) {
-                        // NeoForge: route the consumer source-set output +
-                        // libBundle jars through `-Dfml.modFolders`. Same
-                        // modId across entries merges into one composite
-                        // virtual jar inside FML's classloader — the
-                        // dev-mode equivalent of one shaded mod jar. Faster
-                        // iteration than building a real jar each cycle.
-                        SourceSetOutput sourceOutput =
-                                project.getExtensions().getByType(JavaPluginExtension.class)
-                                        .getSourceSets()
-                                        .getByName(SourceSet.MAIN_SOURCE_SET_NAME)
-                                        .getOutput();
-                        String modId = properties.modId.get();
-                        FileCollection libBundleJars = libBundle != null
-                                ? libBundle
-                                : project.files();
-                        task.getJvmArgumentProviders().add(new ModFoldersArgs(
-                                modId,
-                                sourceOutput.getClassesDirs(),
-                                sourceOutput.getResourcesDir(),
-                                libBundleJars));
-                    } else if (activeLoader == LoaderProfile.FABRIC) {
-                        // Fabric: the consumer source-set output + libBundle
-                        // jars need to be on the JVM classpath AND
-                        // announced via `-Dfabric.classPathGroups` as a
-                        // single group so fabric-loader treats them as one
-                        // mod context (the consumer). Without the group,
-                        // fabric-loader scans each libBundle JAR's
-                        // fabric.mod.json and lists the libraries as peer
-                        // mods in ModMenu next to the consumer.
-                        SourceSetOutput sourceOutput =
-                                project.getExtensions().getByType(JavaPluginExtension.class)
-                                        .getSourceSets()
-                                        .getByName(SourceSet.MAIN_SOURCE_SET_NAME)
-                                        .getOutput();
-                        FileCollection libBundleJars = libBundle != null
-                                ? libBundle
-                                : project.files();
-                        task.classpath(sourceOutput.getClassesDirs());
-                        task.classpath(project.files(sourceOutput.getResourcesDir()));
-                        task.classpath(libBundleJars);
-                        task.getJvmArgumentProviders().add(new FabricClassPathGroupsArgs(
-                                sourceOutput.getClassesDirs(),
-                                sourceOutput.getResourcesDir(),
-                                libBundleJars));
-                    } else {
-                        // Forge: no fml.modFolders equivalent for the
-                        // production `forge_client` launch target. Stage
-                        // the consumer's shadowJar (libBundle deps already
-                        // shaded inside) into <runDir>/mods/ so Forge's
-                        // ModsFolderLocator discovers it the same way it
-                        // does in production. assemble (already a task
-                        // dependency) builds shadowJar; a doFirst here
-                        // copies the artifact into mods/.
+                    // Option B (AL-051 / Allay SPEC §5.16): all three loaders
+                    // deliver the consumer mod the same way — stage the built
+                    // mod JAR into <runDir>/mods/, where each loader's
+                    // production mods-folder locator discovers it (Forge +
+                    // NeoForge ModsFolderLocator and fabric-loader's
+                    // DirectoryModCandidateFinder all scan <gameDir>/mods in
+                    // dev, with no dev-mode gate). This replaces the old
+                    // asymmetry where Fabric/NeoForge ran loose, UNRELOCATED
+                    // classes via `-Dfabric.classPathGroups` / `-Dfml.modFolders`
+                    // while only Forge ran the real relocated jar — so every
+                    // loader's dev run now exercises the same shading /
+                    // relocation the shipped jar uses, and the trove-gametest
+                    // harness resolves uniformly against the relocated bundle.
+                    //
+                    // When the consumer bundles libraries (libBundle non-empty)
+                    // the staged jar is the relocated `shadowJar`; otherwise it
+                    // is the plain `jar` (a non-bundling consumer has nothing to
+                    // relocate, and shadowJar is disabled for it by
+                    // LibraryBundleConfigurator). Either way the staged jar
+                    // carries the loader manifest processResources produced, so
+                    // the loader discovers it as the single consumer mod. The
+                    // Fabric classpath block above drops libBundle so its raw,
+                    // unrelocated jars don't ALSO get discovered as peer mods.
+                    boolean bundling = LibraryBundleConfigurator.hasLibraryDeps(project);
+                    // Capture only the archive Provider<File> (resolved at task
+                    // time), never the Task — the config cache rejects Task
+                    // subtypes as serializable closure state.
+                    Provider<java.io.File> stagedModArchive;
+                    if (bundling) {
                         TaskProvider<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar> shadowJarTask =
                                 project.getTasks().named("shadowJar",
                                         com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar.class);
                         task.dependsOn(shadowJarTask);
-                        // Capture the shadowJar's archive file as a
-                        // Provider<RegularFile> + resolve it at task time
-                        // — the closure can't capture the Task reference
-                        // (the config cache rejects subtypes of Task as
-                        // serializable values).
-                        Provider<java.io.File> shadowJarArchive = shadowJarTask
+                        stagedModArchive = shadowJarTask
                                 .flatMap(com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar::getArchiveFile)
                                 .map(rf -> rf.getAsFile());
-                        java.io.File modsDir = new java.io.File(runDir, "mods");
-                        task.doFirst("stageConsumerModJar", t -> {
-                            java.io.File built = shadowJarArchive.get();
-                            java.io.File staged = new java.io.File(modsDir, built.getName());
-                            ensureExists(modsDir);
-                            try {
-                                java.nio.file.Files.copy(built.toPath(), staged.toPath(),
-                                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                            } catch (java.io.IOException e) {
-                                throw new RuntimeException(
-                                        "Could not stage shadowJar to " + staged, e);
-                            }
-                        });
+                    } else {
+                        TaskProvider<org.gradle.api.tasks.bundling.Jar> jarTask =
+                                project.getTasks().named("jar",
+                                        org.gradle.api.tasks.bundling.Jar.class);
+                        task.dependsOn(jarTask);
+                        stagedModArchive = jarTask
+                                .flatMap(org.gradle.api.tasks.bundling.Jar::getArchiveFile)
+                                .map(rf -> rf.getAsFile());
                     }
+                    java.io.File modsDir = new java.io.File(runDir, "mods");
+                    task.doFirst("stageConsumerModJar", t -> {
+                        java.io.File built = stagedModArchive.get();
+                        java.io.File staged = new java.io.File(modsDir, built.getName());
+                        ensureExists(modsDir);
+                        try {
+                            java.nio.file.Files.copy(built.toPath(), staged.toPath(),
+                                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        } catch (java.io.IOException e) {
+                            throw new RuntimeException(
+                                    "Could not stage consumer mod jar to " + staged, e);
+                        }
+                    });
                 } else if (libBundle != null) {
                     // noMod: consumer's mod isn't loaded, so libBundle
                     // routing is irrelevant — fall through to system
@@ -1075,111 +1073,6 @@ public final class RunConfigConfigurator implements Configurator {
     private static void ensureExists(File dir) {
         if (!dir.exists() && !dir.mkdirs()) {
             throw new RuntimeException("Could not create run directory: " + dir);
-        }
-    }
-
-    /**
-     * Resolves the consumer source-set output paths at task-execution
-     * time and emits the {@code -Dfml.modFolders=<modId>%%<classes>%<resources>}
-     * JVM arg that NeoForge's {@code InDevFolderLocator} reads to
-     * discover the consumer mod from loose dirs instead of mods/.
-     * Deferred to a provider so the paths don't need to be queryable at
-     * config time (querying {@code SourceSetOutput.classesDirs} eagerly
-     * trips Gradle's "before task ':compileJava' has completed"
-     * guard).
-     */
-    private static final class ModFoldersArgs implements CommandLineArgumentProvider {
-        private final String modId;
-        private final FileCollection classesDirs;
-        private final File resourcesDir;
-        private final FileCollection libraryJars;
-
-        ModFoldersArgs(String modId, FileCollection classesDirs, File resourcesDir,
-                       FileCollection libraryJars) {
-            this.modId = modId;
-            this.classesDirs = classesDirs;
-            this.resourcesDir = resourcesDir;
-            this.libraryJars = libraryJars;
-        }
-
-        @Override
-        public Iterable<String> asArguments() {
-            // FML splits the value by File.pathSeparator into per-path
-            // entries, each shaped `<modId>%%<absPath>`. Multiple entries
-            // sharing the same modId merge into one virtual jar internally.
-            // List each classes dir + the resources dir + every libBundle
-            // jar as separate `<modId>%%<path>` entries so FML's
-            // classloader loads them all together — the production
-            // equivalent of one shaded mod jar.
-            java.util.LinkedHashSet<File> paths = new java.util.LinkedHashSet<>();
-            for (File classesDir : classesDirs) {
-                paths.add(classesDir);
-            }
-            if (resourcesDir != null) {
-                paths.add(resourcesDir);
-            }
-            for (File libJar : libraryJars) {
-                paths.add(libJar);
-            }
-            java.util.List<String> entries = new java.util.ArrayList<>(paths.size());
-            for (File p : paths) {
-                entries.add(modId + "%%" + p.getAbsolutePath());
-            }
-            return List.of("-Dfml.modFolders=" + String.join(File.pathSeparator, entries));
-        }
-    }
-
-    /**
-     * Fabric's analogue of {@link ModFoldersArgs}. Emits
-     * {@code -Dfabric.classPathGroups=<paths>} where {@code <paths>} is
-     * a {@link File#pathSeparator}-joined list of classpath entries that
-     * fabric-loader should treat as a single mod context.
-     *
-     * <p>fabric-loader's {@code ClasspathModCandidateFinder} scans each
-     * JVM classpath entry for {@code fabric.mod.json}. Without grouping,
-     * every libBundle JAR (e.g. trove-fabric-core) registers as its own
-     * peer mod next to the consumer. The classpath-groups property
-     * collapses all listed entries into one candidate — fabric-loader
-     * picks up the first {@code fabric.mod.json} it finds (the
-     * consumer's, via the resources dir) and folds the remaining
-     * entries' classes into that mod's classloader scope without
-     * triggering a second mod registration.
-     *
-     * <p>Defer to a provider so the source-set classes dirs don't need
-     * to be queryable at config time (eager
-     * {@code SourceSetOutput.classesDirs} access trips Gradle's
-     * "before task ':compileJava' has completed" guard).
-     */
-    private static final class FabricClassPathGroupsArgs implements CommandLineArgumentProvider {
-        private final FileCollection classesDirs;
-        private final File resourcesDir;
-        private final FileCollection libraryJars;
-
-        FabricClassPathGroupsArgs(FileCollection classesDirs, File resourcesDir,
-                                  FileCollection libraryJars) {
-            this.classesDirs = classesDirs;
-            this.resourcesDir = resourcesDir;
-            this.libraryJars = libraryJars;
-        }
-
-        @Override
-        public Iterable<String> asArguments() {
-            java.util.LinkedHashSet<File> paths = new java.util.LinkedHashSet<>();
-            for (File classesDir : classesDirs) {
-                paths.add(classesDir);
-            }
-            if (resourcesDir != null) {
-                paths.add(resourcesDir);
-            }
-            for (File libJar : libraryJars) {
-                paths.add(libJar);
-            }
-            java.util.List<String> entries = new java.util.ArrayList<>(paths.size());
-            for (File p : paths) {
-                entries.add(p.getAbsolutePath());
-            }
-            return List.of("-Dfabric.classPathGroups="
-                    + String.join(File.pathSeparator, entries));
         }
     }
 
