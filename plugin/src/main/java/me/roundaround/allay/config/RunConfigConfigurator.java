@@ -239,15 +239,39 @@ public final class RunConfigConfigurator implements Configurator {
         // dependsOn(processAnnotations) that supplies their FQNs). Registered
         // here because this configurator owns the run-launch machinery; see
         // GameTestConfigurator for the wiring.
-        registerJavaExecTask(project, "runClientGameTests", RunConfigSpec.Kind.CLIENT,
-                runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
-                sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
-                /*authenticated*/ false, credentialsFile, /*noMod*/ false);
+        //
+        // Skipped in library mode: a libraryMode() project IS the game-test
+        // harness library (or another shared library) — it hosts no @GameTest
+        // classes and has no consumer to provide the relocated trove-common its
+        // harness entrypoint needs at runtime, so the launch could only crash
+        // (NoClassDefFoundError) on an empty gametestShadowJar. The whole
+        // gametest pipeline (these tasks + GameTestConfigurator's scan / shadow
+        // jar / wiring) is a consumer concern. runClient / runServer above are
+        // kept so the library project itself stays launchable (see
+        // restoreLibraryRunnability).
+        //
+        // Deferred to afterEvaluate because libraryMode() is a DSL call in the
+        // consumer's `allay { }` block, which Gradle evaluates AFTER this
+        // plugin-apply runs — so isLibraryMode() reads its default (false) at
+        // apply time and is only reliable here. Registering tasks in
+        // afterEvaluate is fine: it completes before Gradle computes the task
+        // graph. GameTestConfigurator's afterEvaluate (registered later in the
+        // configurator list, so it runs after this one) then wires these tasks,
+        // and likewise no-ops in library mode.
+        project.afterEvaluate(p -> {
+            if (p.getExtensions().getByType(AllayExtension.class).isLibraryMode()) {
+                return;
+            }
+            registerJavaExecTask(p, "runClientGameTests", RunConfigSpec.Kind.CLIENT,
+                    runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
+                    sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
+                    /*authenticated*/ false, credentialsFile, /*noMod*/ false);
 
-        registerJavaExecTask(project, "runServerGameTests", RunConfigSpec.Kind.SERVER,
-                runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
-                sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
-                /*authenticated*/ false, credentialsFile, /*noMod*/ false);
+            registerJavaExecTask(p, "runServerGameTests", RunConfigSpec.Kind.SERVER,
+                    runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
+                    sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
+                    /*authenticated*/ false, credentialsFile, /*noMod*/ false);
+        });
 
         // Account-management tasks. Stateless w.r.t. the project; they
         // operate on the global credentials cache. Registered on every
@@ -376,13 +400,23 @@ public final class RunConfigConfigurator implements Configurator {
                 // (no MC patching), so add the joined client+server JAR
                 // explicitly. NeoForge / Forge get the patched MC via
                 // their launch profile.
+                //
+                // AL-055: use the SAME stitch-merged jar Fabric compiles and
+                // decompiles against (joined-fabric.jar, @Environment), not the
+                // installertools merge (joined.jar, @OnlyIn) the NeoForge
+                // baseline produces. The class sets are identical, but Fabric's
+                // loader does side-stripping off @Environment and ignores
+                // @OnlyIn — running against the @OnlyIn jar means no class on the
+                // runtime classpath carries the annotations the loader expects,
+                // diverging from what the consumer was compiled against. Keep all
+                // three Fabric stages (compile / decompile / runtime) on one jar.
                 if (activeLoader == LoaderProfile.FABRIC) {
-                    TaskProvider<me.roundaround.allay.game.MergeMinecraftJarsTask> mergeJarsTask =
+                    TaskProvider<me.roundaround.allay.game.MergeMinecraftJarsFabricTask> mergeJarsTask =
                             project.getRootProject().getTasks().named(
-                                    "mergeMinecraftJars",
-                                    me.roundaround.allay.game.MergeMinecraftJarsTask.class);
+                                    "mergeMinecraftJarsFabric",
+                                    me.roundaround.allay.game.MergeMinecraftJarsFabricTask.class);
                     task.classpath(project.files(mergeJarsTask.flatMap(
-                            me.roundaround.allay.game.MergeMinecraftJarsTask::getJoinedJar)));
+                            me.roundaround.allay.game.MergeMinecraftJarsFabricTask::getJoinedJar)));
                     // Add Gradle's runtimeClasspath for consumer-declared
                     // deps that aren't part of the loader's install
                     // (notably fabric-api, ModMenu, Cloth Config, etc.

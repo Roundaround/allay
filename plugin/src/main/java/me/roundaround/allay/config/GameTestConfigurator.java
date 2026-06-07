@@ -165,6 +165,41 @@ public final class GameTestConfigurator implements Configurator {
                 .getOrElse("");
 
         project.afterEvaluate(p -> {
+            // libraryMode() is a DSL call in the consumer's `allay { }` block,
+            // evaluated AFTER this plugin-apply, so it can only be read here. A
+            // libraryMode() project IS the gametest harness library (e.g.
+            // trove-{loader}-gametest): it hosts no @GameTest classes and has no
+            // consumer to supply the relocated trove-common its entrypoint binds
+            // against at runtime. RunConfigConfigurator already declines to
+            // register the runClientGameTests / runServerGameTests tasks in this
+            // mode; disable + un-group the scan and shadow-jar tasks too (they
+            // would only scan an empty source set / build an empty relocated jar)
+            // and skip the run-task wiring entirely. The gametest pipeline is a
+            // consumer concern.
+            if (extension.isLibraryMode()) {
+                scanGameTests.configure(t -> {
+                    t.setEnabled(false);
+                    t.setGroup(null);
+                });
+                gametestShadowJar.configure(t -> {
+                    t.setEnabled(false);
+                    t.setGroup(null);
+                });
+                // The gametest source set exists only so a CONSUMER can declare
+                // gametestImplementation deps; a library has none. Un-group its
+                // compile/resources/classes plumbing so it stops cluttering the
+                // library project's `tasks` listing (it is created eagerly at
+                // apply time, before libraryMode() is known, so it can only be
+                // tidied here).
+                for (String taskName : List.of(
+                        gametestSourceSet.getCompileJavaTaskName(),
+                        gametestSourceSet.getProcessResourcesTaskName(),
+                        gametestSourceSet.getClassesTaskName())) {
+                    p.getTasks().named(taskName).configure(t -> t.setGroup(null));
+                }
+                return;
+            }
+
             boolean enabled = gametest.getEnabled().get();
             boolean createSourceSet = gametest.getCreateSourceSet().get();
             String username = gametest.getUsername().get();
