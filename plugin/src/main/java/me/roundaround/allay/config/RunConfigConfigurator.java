@@ -487,40 +487,36 @@ public final class RunConfigConfigurator implements Configurator {
                     // Fabric classpath block above drops libBundle so its raw,
                     // unrelocated jars don't ALSO get discovered as peer mods.
                     boolean bundling = LibraryBundleConfigurator.hasLibraryDeps(project);
-                    // Capture only the archive Provider<File> (resolved at task
-                    // time), never the Task — the config cache rejects Task
-                    // subtypes as serializable closure state.
-                    Provider<java.io.File> stagedModArchive;
-                    if (bundling) {
-                        TaskProvider<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar> shadowJarTask =
-                                project.getTasks().named("shadowJar",
-                                        com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar.class);
-                        task.dependsOn(shadowJarTask);
-                        stagedModArchive = shadowJarTask
-                                .flatMap(com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar::getArchiveFile)
-                                .map(rf -> rf.getAsFile());
-                    } else {
-                        TaskProvider<org.gradle.api.tasks.bundling.Jar> jarTask =
-                                project.getTasks().named("jar",
-                                        org.gradle.api.tasks.bundling.Jar.class);
-                        task.dependsOn(jarTask);
-                        stagedModArchive = jarTask
-                                .flatMap(org.gradle.api.tasks.bundling.Jar::getArchiveFile)
-                                .map(rf -> rf.getAsFile());
-                    }
+                    // Capture only the archive Provider<File> + its CC-safe
+                    // String archive components (resolved at task time), never the
+                    // Task — the config cache rejects Task subtypes as serializable
+                    // closure state. The version/classifier/extension pin down which
+                    // OTHER jars in run/mods are prior versions of this one, so a
+                    // version bump prunes its stale jar instead of booting both
+                    // (see RunModsStaging).
+                    TaskProvider<? extends org.gradle.api.tasks.bundling.AbstractArchiveTask> archiveTask =
+                            bundling
+                                    ? project.getTasks().named("shadowJar",
+                                            com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar.class)
+                                    : project.getTasks().named("jar",
+                                            org.gradle.api.tasks.bundling.Jar.class);
+                    task.dependsOn(archiveTask);
+                    Provider<java.io.File> stagedModArchive = archiveTask
+                            .flatMap(org.gradle.api.tasks.bundling.AbstractArchiveTask::getArchiveFile)
+                            .map(rf -> rf.getAsFile());
+                    Provider<String> stagedVersion = archiveTask
+                            .flatMap(org.gradle.api.tasks.bundling.AbstractArchiveTask::getArchiveVersion)
+                            .orElse("");
+                    Provider<String> stagedClassifier = archiveTask
+                            .flatMap(org.gradle.api.tasks.bundling.AbstractArchiveTask::getArchiveClassifier)
+                            .orElse("");
+                    Provider<String> stagedExtension = archiveTask
+                            .flatMap(org.gradle.api.tasks.bundling.AbstractArchiveTask::getArchiveExtension)
+                            .orElse("jar");
                     java.io.File modsDir = new java.io.File(runDir, "mods");
-                    task.doFirst("stageConsumerModJar", t -> {
-                        java.io.File built = stagedModArchive.get();
-                        java.io.File staged = new java.io.File(modsDir, built.getName());
-                        ensureExists(modsDir);
-                        try {
-                            java.nio.file.Files.copy(built.toPath(), staged.toPath(),
-                                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                        } catch (java.io.IOException e) {
-                            throw new RuntimeException(
-                                    "Could not stage consumer mod jar to " + staged, e);
-                        }
-                    });
+                    task.doFirst("stageConsumerModJar", t -> RunModsStaging.stage(
+                            modsDir, stagedModArchive.get(), stagedVersion.get(),
+                            stagedClassifier.get(), stagedExtension.get(), t.getLogger()));
                 } else if (libBundle != null) {
                     // noMod: consumer's mod isn't loaded, so libBundle
                     // routing is irrelevant — fall through to system

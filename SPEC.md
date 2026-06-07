@@ -1814,7 +1814,14 @@ loader's production mods-folder locator discovers it in dev (Forge + NeoForge
 `shadowJar`; non-bundling ones stage the plain `jar`. This replaces an earlier
 asymmetry where only Forge staged the real (relocated) jar while Fabric/NeoForge ran
 loose **unrelocated** classes via `-Dfabric.classPathGroups` / `-Dfml.modFolders`.
-Consequences:
+Because the mod version is part of the archive filename, each staging step first
+**prunes any prior-version jar of the same artifact** from `<runDir>/mods/` (matched
+by archive stem + classifier, version segment differing) before copying the fresh
+jar in — otherwise a version bump leaves the old jar beside the new one and every
+loader's locator boots both as duplicate copies of the mod. The consumer jar
+(no classifier) and the `gametestShadowJar` (`-gametest` classifier) share a base
+name but live side by side, so the prune keys on the classifier and each removes
+only its own stale versions (`RunModsStaging`). Consequences:
 
 - Every loader's dev run now exercises the same shading / relocation the **shipped**
   jar uses — a relocation, mixin-remap, or AT bug surfaces in dev on any loader, not

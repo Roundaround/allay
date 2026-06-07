@@ -402,6 +402,16 @@ public final class GameTestConfigurator implements Configurator {
         Provider<File> gametestArchive = gametestShadowJar
                 .flatMap(ShadowJar::getArchiveFile)
                 .map(rf -> rf.getAsFile());
+        // Archive components (CC-safe Strings) so a version bump prunes the prior
+        // gametest jar instead of leaving both in run/mods. The classifier is
+        // "gametest" (set in registerGameTestShadowJar), which keeps this cleanup
+        // from touching the sibling consumer jar staged into the same dir.
+        Provider<String> gametestVersion = gametestShadowJar
+                .flatMap(ShadowJar::getArchiveVersion).orElse("");
+        Provider<String> gametestClassifier = gametestShadowJar
+                .flatMap(ShadowJar::getArchiveClassifier).orElse("");
+        Provider<String> gametestExtension = gametestShadowJar
+                .flatMap(ShadowJar::getArchiveExtension).orElse("jar");
 
         taskProvider.configure(task -> {
             task.setGroup(AllayTaskGroups.TEST);
@@ -429,19 +439,9 @@ public final class GameTestConfigurator implements Configurator {
             // which only the test tasks set.)
             if (gametestSourceSet != null) {
                 task.dependsOn(gametestShadowJar);
-                task.doFirst("stageGameTestModJar", t -> {
-                    File built = gametestArchive.get();
-                    File staged = new File(modsDir, built.getName());
-                    if (!modsDir.exists() && !modsDir.mkdirs()) {
-                        throw new RuntimeException("Could not create run/mods dir: " + modsDir);
-                    }
-                    try {
-                        Files.copy(built.toPath(), staged.toPath(),
-                                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    } catch (IOException e) {
-                        throw new RuntimeException("Could not stage gametest mod jar to " + staged, e);
-                    }
-                });
+                task.doFirst("stageGameTestModJar", t -> RunModsStaging.stage(
+                        modsDir, gametestArchive.get(), gametestVersion.get(),
+                        gametestClassifier.get(), gametestExtension.get(), t.getLogger()));
             }
             task.getJvmArgumentProviders().add(new GameTestJvmArgs(
                     scanResultFile, scanField, mode, reportDir.getAbsolutePath(),
