@@ -4,6 +4,7 @@ import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.game.FetchGameJarsTask;
 import me.roundaround.allay.game.GameCachePaths;
+import me.roundaround.allay.game.MergeMinecraftJarsFabricTask;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.sources.GenGameSourcesTask;
@@ -150,6 +151,12 @@ public final class SourcesConfigurator implements Configurator {
                 TaskProvider<MergeMinecraftJarsTask> mergeJars =
                         tasks.named("mergeMinecraftJars", MergeMinecraftJarsTask.class);
                 task.getClientJar().set(mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));
+            } else if (profile == DecompileProfile.FABRIC) {
+                // AL-055: decompile Fabric's own stitch-merged jar (@Environment),
+                // so the IDE sources match the compile jar and match Fabric Loom.
+                TaskProvider<MergeMinecraftJarsFabricTask> mergeJarsFabric =
+                        tasks.named("mergeMinecraftJarsFabric", MergeMinecraftJarsFabricTask.class);
+                task.getClientJar().set(mergeJarsFabric.flatMap(MergeMinecraftJarsFabricTask::getJoinedJar));
             } else {
                 TaskProvider<FetchGameJarsTask> fetchJars =
                         tasks.named("fetchGameJars", FetchGameJarsTask.class);

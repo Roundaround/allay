@@ -2,6 +2,7 @@ package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayTaskGroups;
+import me.roundaround.allay.game.MergeMinecraftJarsFabricTask;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.gamepatch.PatchGameJarForInjectionTask;
 import me.roundaround.allay.install.InstallLoaderHeadlessTask;
@@ -66,6 +67,8 @@ public final class PatchGameJarConfigurator implements Configurator {
 
         TaskProvider<MergeMinecraftJarsTask> mergeJars = project.getRootProject().getTasks()
                 .named("mergeMinecraftJars", MergeMinecraftJarsTask.class);
+        TaskProvider<MergeMinecraftJarsFabricTask> mergeJarsFabric = project.getRootProject().getTasks()
+                .named("mergeMinecraftJarsFabric", MergeMinecraftJarsFabricTask.class);
 
         // NeoForge / Forge: installProductionLoaderClient produces a
         // binpatched MC jar (built from the joined JAR + loader binary
@@ -87,6 +90,12 @@ public final class PatchGameJarConfigurator implements Configurator {
                                 properties.resolvedLoaderVersion().get(),
                                 properties.minecraftVersion.get());
                         task.getRawClientJar().set(install.getInstallDirectory().file(relPath));
+                    } else if (loader == LoaderProfile.FABRIC) {
+                        // AL-055: Fabric compiles against its own stitch-merged jar
+                        // (@Environment, matching Loom) — never the NeoForge
+                        // installertools merge (whose @OnlyIn is unresolvable here).
+                        task.getRawClientJar().set(
+                                mergeJarsFabric.flatMap(MergeMinecraftJarsFabricTask::getJoinedJar));
                     } else {
                         task.getRawClientJar().set(
                                 mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));

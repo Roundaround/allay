@@ -206,13 +206,20 @@ public enum LoaderProfile {
     public DecompileProfile decompileProfile() {
         return switch (this) {
             case NEOFORGE -> DecompileProfile.NEOFORM;
-            case FABRIC, FORGE -> DecompileProfile.VANILLA;
+            // Fabric decompiles its OWN stitch-merged jar (client+server with
+            // @Environment, matching Fabric Loom) with plain Vineflower — never
+            // the NeoForge installertools merge (AL-055). Forge stays on VANILLA
+            // (plain Vineflower over the raw client jar; its patch context lines
+            // carry `final` params and no @OnlyIn).
+            case FABRIC -> DecompileProfile.FABRIC;
+            case FORGE -> DecompileProfile.VANILLA;
         };
     }
 
     public enum DecompileProfile {
         NEOFORM("neoform", "Neoform"),
-        VANILLA("vanilla", "Vanilla");
+        VANILLA("vanilla", "Vanilla"),
+        FABRIC("fabric", "Fabric");
 
         private final String id;
         private final String pascalCase;

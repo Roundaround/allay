@@ -74,6 +74,18 @@ public final class GameCachePaths {
         return root.resolve("versions").resolve(id).resolve("joined.jar");
     }
 
+    /**
+     * Fabric's merged client+server JAR produced by
+     * {@link me.roundaround.allay.game.MergeMinecraftJarsFabricTask} via
+     * Fabric's stitch JarMerger. Carries {@code @net.fabricmc.api.Environment}
+     * on side-specific members (matching Fabric Loom) instead of NeoForge's
+     * {@code @OnlyIn} — so the Fabric compile/decompile path stays independent
+     * of the NeoForge installertools merge (AL-055).
+     */
+    public Path joinedFabricJar(String id) {
+        return root.resolve("versions").resolve(id).resolve("joined-fabric.jar");
+    }
+
     public Path assetIndex(String indexId) {
         return root.resolve("assets/indexes").resolve(indexId + ".json");
     }

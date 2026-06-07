@@ -10,6 +10,7 @@ import me.roundaround.allay.game.FetchGameJarsTask;
 import me.roundaround.allay.game.FetchVersionManifestTask;
 import me.roundaround.allay.game.FetchVersionMetadataTask;
 import me.roundaround.allay.game.GameCachePaths;
+import me.roundaround.allay.game.MergeMinecraftJarsFabricTask;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.game.ResolveGameLibrariesTask;
 import me.roundaround.allay.game.RuleEvaluator;
@@ -82,6 +83,34 @@ public final class GameArtifactConfigurator implements Configurator {
      */
     private static final String INSTALLERTOOLS_COORDINATES =
             "net.neoforged.installertools:installertools:4.0.16:fatjar";
+
+    /** Configuration that resolves Fabric's stitch JarMerger + its runtime deps (AL-055). */
+    private static final String STITCH_CONFIGURATION = "stitch";
+
+    /**
+     * Stitch coordinate — the same JarMerger Fabric Loom uses to produce its
+     * {@code @Environment}-annotated merged jar. 0.6.2 is the current release.
+     * Its own ASM is too old for MC 26.1's class-file version, so the
+     * configuration pins ASM explicitly below.
+     */
+    private static final String STITCH_COORDINATES = "net.fabricmc:stitch:0.6.2";
+
+    /**
+     * ASM modules forced onto the stitch classpath. Stitch 0.6.2 bundles an
+     * ASM that predates the JDK 25 class-file version MC 26.1 compiles to;
+     * 9.9 reads it. {@code asm-util} is required by stitch's {@code Main}
+     * static init ({@code TraceClassVisitor}).
+     */
+    private static final List<String> STITCH_ASM_COORDINATES = List.of(
+            "org.ow2.asm:asm:9.9",
+            "org.ow2.asm:asm-tree:9.9",
+            "org.ow2.asm:asm-commons:9.9",
+            "org.ow2.asm:asm-util:9.9",
+            "org.ow2.asm:asm-analysis:9.9");
+
+    static final String FABRIC_REPOSITORY_NAME = "AllayFabricMaven";
+    private static final String FABRIC_REPOSITORY_URL = "https://maven.fabricmc.net/";
+    private static final String STITCH_DEPS_REPOSITORY_NAME = "AllayStitchDepsMaven";
 
     private final AllayProperties properties;
     private final LoaderProfile activeLoader;
@@ -169,6 +198,23 @@ public final class GameArtifactConfigurator implements Configurator {
                     task.getInstallertoolsClasspath().from(
                             root.getConfigurations().getByName(INSTALLERTOOLS_CONFIGURATION));
                     task.getJoinedJar().fileValue(paths.joinedJar(version).toFile());
+                });
+
+        // AL-055: Fabric's own merge (stitch JarMerger → @Environment),
+        // registered alongside the installertools merge so a Fabric subproject
+        // compiles and decompiles against a jar independent of NeoForge's
+        // @OnlyIn. Registered unconditionally (lazy); only realized when a
+        // Fabric subproject's patch / decompile task consumes its output.
+        ensureStitchConfiguration(root);
+        ensureRegistered(
+                root, "mergeMinecraftJarsFabric",
+                MergeMinecraftJarsFabricTask.class, task -> {
+                    task.getClientJar().set(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile));
+                    task.getServerBundlerJar().set(fetchGameJars.flatMap(FetchGameJarsTask::getServerJarFile));
+                    task.getStitchClasspath().from(
+                            root.getConfigurations().getByName(STITCH_CONFIGURATION));
+                    task.getMinecraftVersion().set(version);
+                    task.getJoinedJar().fileValue(paths.joinedFabricJar(version).toFile());
                 });
 
         TaskProvider<FetchAssetIndexTask> fetchAssetIndex = ensureRegistered(
@@ -340,6 +386,53 @@ public final class GameArtifactConfigurator implements Configurator {
                             + "own runtime classpath and the consumer's compile classpath.");
         });
         root.getDependencies().add(INSTALLERTOOLS_CONFIGURATION, INSTALLERTOOLS_COORDINATES);
+    }
+
+    /**
+     * Idempotent registration of the root-project {@code stitch} Configuration
+     * that {@link MergeMinecraftJarsFabricTask} resolves Fabric's JarMerger
+     * from (AL-055). Stitch lives on Fabric's Maven; ASM + guava come from
+     * Central. Transitive resolution is off so stitch's own (too-old) ASM
+     * can't win over the pinned 9.9 the MC 26.1 class-file version needs.
+     */
+    private static void ensureStitchConfiguration(Project root) {
+        ensureFabricRepo(root);
+        if (root.getRepositories().findByName(STITCH_DEPS_REPOSITORY_NAME) == null) {
+            root.getRepositories().mavenCentral(r -> {
+                r.setName(STITCH_DEPS_REPOSITORY_NAME);
+                // includeGroupAndSubgroups, not includeGroup: ASM's parent POM is
+                // `org.ow2:ow2`, so a group-exact `org.ow2.asm` filter can't read
+                // the parent and resolution fails. The subgroup form covers both.
+                r.content(c -> c.includeGroupAndSubgroups("org.ow2"));
+            });
+        }
+        if (root.getConfigurations().findByName(STITCH_CONFIGURATION) != null) {
+            return;
+        }
+        root.getConfigurations().create(STITCH_CONFIGURATION, cfg -> {
+            cfg.setCanBeConsumed(false);
+            cfg.setCanBeResolved(true);
+            cfg.setTransitive(false);
+            cfg.setDescription(
+                    "Fabric stitch JarMerger classpath for `mergeMinecraftJarsFabric` "
+                            + "(stitch + pinned ASM 9.9). Resolves at task time so the tool's "
+                            + "deps stay off the plugin and consumer classpaths.");
+        });
+        root.getDependencies().add(STITCH_CONFIGURATION, STITCH_COORDINATES);
+        for (String asm : STITCH_ASM_COORDINATES) {
+            root.getDependencies().add(STITCH_CONFIGURATION, asm);
+        }
+    }
+
+    static void ensureFabricRepo(Project root) {
+        if (root.getRepositories().findByName(FABRIC_REPOSITORY_NAME) != null) {
+            return;
+        }
+        root.getRepositories().maven(r -> {
+            r.setName(FABRIC_REPOSITORY_NAME);
+            r.setUrl(FABRIC_REPOSITORY_URL);
+            r.content(c -> c.includeGroup("net.fabricmc"));
+        });
     }
 
     /**
