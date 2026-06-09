@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * SPEC §6 reconfiguration table — the two items not already covered by
+ * Reconfiguration table — the two items not already covered by
  * other configurators:
  *
  * <ul>

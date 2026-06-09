@@ -7,7 +7,7 @@ import java.util.Map;
 
 /**
  * Loader-agnostic, configuration-cache-safe description of one run
- * configuration (SPEC §5.16). The same record drives both:
+ * configuration. The same record drives both:
  *
  * <ul>
  *   <li>The canonical {@code JavaExec} task ({@code runClient},

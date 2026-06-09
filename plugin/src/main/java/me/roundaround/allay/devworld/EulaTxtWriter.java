@@ -7,7 +7,7 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 /**
- * Writes {@code eula.txt} (SPEC §5.11) — a Java {@link Properties} file
+ * Writes {@code eula.txt} — a Java {@link Properties} file
  * with {@code eula=true} and a header pointing at Microsoft's EULA URL.
  *
  * <p>{@code Properties.store(...)} is intentional rather than a

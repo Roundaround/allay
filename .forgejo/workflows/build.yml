@@ -25,9 +25,9 @@ jobs:
         run: ./gradlew build --configuration-cache --warning-mode=fail
 
   examples-config-cache-smoke:
-    # Phase 18 (SPEC §6): every example project must apply the plugin cleanly
-    # under --configuration-cache --warning-mode=fail, AND a second invocation
-    # must reuse the cache (Calculating → Reusing transition).
+    # Every example project must apply the plugin cleanly under
+    # --configuration-cache --warning-mode=fail, AND a second invocation must
+    # reuse the cache (Calculating → Reusing transition).
     needs: plugin-build
     runs-on: ubuntu-latest
     steps:

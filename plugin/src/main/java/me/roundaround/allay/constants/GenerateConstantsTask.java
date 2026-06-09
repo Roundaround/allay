@@ -17,14 +17,14 @@ import java.nio.file.Path;
 import java.util.Map;
 
 /**
- * Generates a Java constants class into the consumer's source tree
- * (SPEC §5.7). The configurator wires the output directory into the main
+ * Generates a Java constants class into the consumer's source tree.
+ * The configurator wires the output directory into the main
  * source set via {@code srcDir(taskProvider)} so the generated sources
  * participate in the standard {@code compileJava} pipeline.
  *
  * <p>Output FQN:
  * {@code {groupId}.{modId-with-dashes-as-dots}.generated.{className}}.
- * AL-035: the simple {@code className} is configurable via
+ * The simple {@code className} is configurable via
  * {@link #getClassName()} (default {@code "Constants"}). Per-loader
  * subprojects under an umbrella default to
  * {@code "{LoaderPascalCase}Constants"} (e.g. {@code "FabricConstants"})
@@ -61,7 +61,7 @@ public abstract class GenerateConstantsTask extends DefaultTask {
     @Input public abstract Property<Boolean> getGenerateConstantsClass();
 
     /**
-     * AL-035 naming-clash guard. Set on a per-loader subproject's
+     * Naming-clash guard. Set on a per-loader subproject's
      * {@code generateConstants} when the parent project is an Allay
      * umbrella — captures the umbrella's effective {@code className} as a
      * lazy Provider so the check happens at task time, not at config
@@ -121,7 +121,7 @@ public abstract class GenerateConstantsTask extends DefaultTask {
         appendStringField(src, "FULL_VERSION", getFullVersion().get());
         appendStringField(src, "GRADLE_PLUGIN_VERSION", getGradlePluginVersion().get());
         if (getIncludeLoaderFields().get()) {
-            // AL-035: umbrella mode omits LOADER / LOADER_VERSION — the umbrella
+            // Umbrella mode omits LOADER / LOADER_VERSION — the umbrella
             // is loader-agnostic by construction (no `loader_version` property).
             // Per-loader subprojects still emit both.
             appendStringField(src, "LOADER", getLoader().get());
@@ -139,7 +139,7 @@ public abstract class GenerateConstantsTask extends DefaultTask {
     }
 
     private String packageName() {
-        // SPEC §5.7: {groupId}.{modId-with-dashes-as-dots}.generated
+        // Package: {groupId}.{modId-with-dashes-as-dots}.generated
         return getGroupId().get() + "." + getModId().get().replace('-', '.') + ".generated";
     }
 

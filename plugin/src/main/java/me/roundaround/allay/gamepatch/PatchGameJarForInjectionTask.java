@@ -35,7 +35,7 @@ import java.util.jar.JarOutputStream;
 import java.util.stream.Stream;
 
 /**
- * AL-015: walks the raw Mojang client JAR and emits a patched JAR with
+ * Walks the raw Mojang client JAR and emits a patched JAR with
  * the consumer's interface-injection + class-tweaker directives applied
  * to {@code .class} entries. The patched JAR is what Allay places on
  * the consumer's {@code compileOnly} classpath so consumer code can
@@ -46,7 +46,7 @@ import java.util.stream.Stream;
  * <p>Output path:
  * {@code {projectDir}/.gradle/allay/game/versions/{minecraftVersion}/client.jar}
  * — Loom-convention sibling of {@code genPatchedGameSources}'s
- * {@code client-sources.jar} (SPEC §5.18.2), per-project because the
+ * {@code client-sources.jar}, per-project because the
  * patches reflect this consumer mod's source tree.
  *
  * <h2>What the patch plan covers</h2>
@@ -72,7 +72,7 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
     public PatchGameJarForInjectionTask() {
         setDescription(
                 "Patch the Mojang client JAR with this project's @InjectedInterface declarations "
-                        + "and .classtweaker directives (AL-015). Output is the compile-time view "
+                        + "and .classtweaker directives. Output is the compile-time view "
                         + "Allay puts on the consumer's compileOnly classpath.");
     }
 
@@ -86,8 +86,8 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
     /**
      * Java source roots to scan for {@code @InjectedInterface} +
      * {@code @Mixin} declarations. Same input shape as
-     * {@code updateInterfaceInjections} (SPEC §5.13) and
-     * {@code genPatchedGameSources} (AL-012).
+     * {@code updateInterfaceInjections} and
+     * {@code genPatchedGameSources}.
      */
     @InputFiles
     @PathSensitive(PathSensitivity.RELATIVE)
@@ -153,8 +153,8 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
     }
 
     /**
-     * Same scan + parse pipeline {@code genPatchedGameSources} uses
-     * (AL-012). Failures in either input fail the task loudly — a
+     * Same scan + parse pipeline {@code genPatchedGameSources} uses.
+     * Failures in either input fail the task loudly — a
      * half-patched JAR with subtly different signatures would be
      * pernicious to debug.
      */
@@ -192,7 +192,7 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
     /**
      * Copy a {@link JarEntry}'s metadata without size/CRC — the writer
      * recomputes them, so we let it. Same approach
-     * {@code GenPatchedGameSourcesTask} takes (AL-012).
+     * {@code GenPatchedGameSourcesTask} takes.
      */
     private static JarEntry copyEntry(JarEntry src) {
         JarEntry out = new JarEntry(src.getName());

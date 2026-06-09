@@ -13,7 +13,7 @@ import java.nio.file.Path;
  * Deletes the cached Microsoft credentials so the next
  * {@code :runClientAuthenticated} fails loud with a "{@code :allayLogin}
  * first" prompt. Useful when handing the machine to someone else, or
- * to force a re-auth after permission scopes change (SPEC §5.12).
+ * to force a re-auth after permission scopes change.
  *
  * <p>Marked {@code notCompatibleWithConfigurationCache} because it
  * mutates a global file outside the project tree.

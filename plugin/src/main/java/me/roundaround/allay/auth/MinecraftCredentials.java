@@ -9,7 +9,7 @@ import java.time.Instant;
  * by {@link CredentialsStore}, read by {@link AuthenticatedRunArgsProvider}
  * at task-execution time to populate {@code --username} / {@code --uuid}
  * / {@code --accessToken} / {@code --userType msa} on the launcher
- * command line (SPEC §5.12).
+ * command line.
  *
  * <p>Field semantics:
  *

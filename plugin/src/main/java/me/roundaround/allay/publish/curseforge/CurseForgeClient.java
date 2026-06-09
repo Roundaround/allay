@@ -108,8 +108,7 @@ public final class CurseForgeClient {
      * Workflow 2 (best-effort): update an already-published file's
      * {@code gameVersions} list. Returns true on success, false on any
      * error — the caller logs the project URL + new version set on
-     * failure rather than aborting the build (SPEC §5.14 workflow 2,
-     * CurseForge clause).
+     * failure rather than aborting the build (CurseForge best-effort clause).
      */
     public boolean tryUpdateFileGameVersions(int projectId, int fileId, List<Integer> gameVersionIds) {
         try {

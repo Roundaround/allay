@@ -4,12 +4,12 @@ import me.roundaround.allay.dsl.AllayExtension;
 import org.gradle.api.Project;
 
 /**
- * Registers the {@code allay { … }} DSL extension on the project (SPEC
- * §2.2 / §4). The extension itself constructs every sub-block via
+ * Registers the {@code allay { … }} DSL extension on the project. The
+ * extension itself constructs every sub-block via
  * {@link org.gradle.api.model.ObjectFactory ObjectFactory} so this
  * configurator stays I/O-free at configuration time.
  *
- * <p>AL-001 DSL hoist: when this configurator runs against a subproject
+ * <p>DSL hoist: when this configurator runs against a subproject
  * whose parent project also has an {@code AllayExtension} registered
  * (the umbrella-project pattern), the new extension is wired to inherit
  * every managed Property's value from the parent's extension. The

@@ -19,7 +19,7 @@ import java.nio.file.Path;
 
 /**
  * Downloads the per-version metadata JSON pointed at by the cached version
- * manifest, with SHA-1 verification (SPEC §5.15 step 2).
+ * manifest, with SHA-1 verification (step 2).
  *
  * <p>Inputs:
  * <ul>

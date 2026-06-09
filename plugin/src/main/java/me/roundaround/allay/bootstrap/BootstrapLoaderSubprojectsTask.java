@@ -18,7 +18,7 @@ import java.util.stream.Collectors;
 
 /**
  * Scaffolds the per-loader subproject directories of a multi-loader mod
- * build (TASKS.md "Loader matrix" — multi-loader mods are multi-subproject
+ * build (multi-loader mods are multi-subproject
  * Gradle builds with one Allay subproject per loader). For each of
  * {@code fabric/}, {@code neoforge/}, {@code forge/} that doesn't already
  * exist under {@link #getParentDirectory()}, writes a minimal

@@ -32,7 +32,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * Orchestrates SPEC §5.5: lang merging + mixin config generation +
+ * Orchestrates lang merging + mixin config generation +
  * mod-manifest patching. Output lives under {@code {buildDir}/allay/resources/}
  * and is folded into {@code processResources} with INCLUDE duplicate
  * strategy (wired by {@code ResourcesConfigurator}).
@@ -162,7 +162,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     public abstract Property<String> getLoaderId();
 
     /**
-     * AL-001: DSL-supplied mod description from {@code allay.description}.
+     * DSL-supplied mod description from {@code allay.description}.
      * Per-loader patchers seed the manifest's description field with this
      * when the consumer's authored manifest doesn't already carry one.
      * Optional — empty string means "DSL didn't set a value", matching
@@ -173,7 +173,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     public abstract Property<String> getModDescription();
 
     /**
-     * AL-001: DSL-supplied mod authors from {@code allay.authors}.
+     * DSL-supplied mod authors from {@code allay.authors}.
      * Fabric emits as a JSON array; NeoForge / Forge join with
      * {@code ", "} (their schemas use a single string). Empty list means
      * "DSL didn't set a value", matching how the patcher treats null.
@@ -182,7 +182,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     public abstract ListProperty<String> getModAuthors();
 
     /**
-     * AL-001: DSL-supplied source-repository URL from
+     * DSL-supplied source-repository URL from
      * {@code allay.repository}. Fabric writes it under
      * {@code contact.sources}; NeoForge / Forge write it as
      * {@code [[mods]].sourceURL}. Optional — empty string means
@@ -220,10 +220,10 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     public abstract Property<String> getModManifestPath();
 
     /**
-     * Where to find the consumer's authored Class Tweaker source
-     * (SPEC §5.17.1), relative to {@code src/main/resources/}. Always
+     * Where to find the consumer's authored Class Tweaker source,
+     * relative to {@code src/main/resources/}. Always
      * {@code {modId}.classtweaker} regardless of active loader — the
-     * Class Tweaker format is the universal source per SPEC §5.17.
+     * Class Tweaker format is the universal source.
      *
      * <p>When the file at this path exists, the task either copies it
      * through (Fabric — see {@link #getNativeOutputPath()}) or parses +
@@ -233,7 +233,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     public abstract Property<String> getClassTweakerSourcePath();
 
     /**
-     * Where to write the loader's native class-tweaking file (SPEC §5.17),
+     * Where to write the loader's native class-tweaking file,
      * relative to the populate output directory's root and to the JAR's
      * root: {@code {modId}.classtweaker} for Fabric, where source and
      * output are the same file; {@code META-INF/accesstransformer.cfg}
@@ -268,7 +268,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
         // directory inside outputDir. Project entries come BEFORE library entries in the
         // sources list — but LangFileMerger does a putAll loop where later entries OVERWRITE
         // earlier ones on key collisions (so we add library FIRST, project SECOND, and
-        // project keys win on collision per SPEC §5.4 step 4 "consumer overrides library").
+        // project keys win on collision ("consumer overrides library").
         Path langOutDir = outputDir.resolve("assets").resolve(modId).resolve("lang");
         Path libraryLangExtract = outputDir.resolve(".library-lang-extract");
         // Wipe before re-extracting so a stale entry from a previous run with different
@@ -294,7 +294,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
         // the source-merged common/ dir in multi-loader builds. The primary
         // resourcesDir's entries already came in above; addAll-ing here in
         // declaration order means later roots override earlier ones on key
-        // collisions (which match the SPEC §5.4 "consumer overrides
+        // collisions (which match the "consumer overrides
         // library" tie-breaking direction).
         for (java.io.File extra : getAdditionalResourcesDirs().getFiles()) {
             if (extra.isDirectory()) {
@@ -334,7 +334,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
         List<String> mixinConfigFilenames = new ArrayList<>(MixinConfigGenerator.generate(
                 modId, scanResult.mixins(), resourcesDir, outputDir));
 
-        // Step 3b: extract + rewrite library mixin configs (SPEC §5.4 step 5).
+        // Step 3b: extract + rewrite library mixin configs.
         // Once per library: parse the active loader's manifest to find the
         // mixin config references, read each one, rewrite its `package` field
         // from the library's own prefix to the post-Shadow-relocation target
@@ -356,7 +356,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
             mixinConfigFilenames.addAll(libraryMixinFilenames);
         }
 
-        // Step 1b: class tweakers / access transformers (SPEC §5.17).
+        // Step 1b: class tweakers / access transformers.
         // Consumer authors `{modId}.classtweaker` in src/main/resources/;
         // depending on loader we either copy through verbatim
         // (Fabric — source IS the runtime artifact) or parse + translate
@@ -402,7 +402,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
 
         String manifestRelative = getModManifestPath().get();
         String sourceManifest = readSourceManifest(resourcesDir, manifestRelative);
-        // SPEC §5.17 step 3: pass the OUTPUT path to the patcher ONLY
+        // Pass the OUTPUT path to the patcher ONLY
         // when emitNativeClassTweakerOutput actually wrote a file at
         // it. When the consumer didn't author a class tweaker, the
         // patcher gets null and skips the manifest hook.
@@ -496,7 +496,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
 
     /**
      * Return the output path the manifest patcher should declare in
-     * the loader's manifest hook (SPEC §5.17 step 3). Non-null only
+     * the loader's manifest hook. Non-null only
      * when {@link #emitNativeClassTweakerOutput} actually wrote a file
      * at the output path — that's the same precondition: source file
      * was authored under {@code src/main/resources/}. Returns the
@@ -547,7 +547,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
     }
 
     /**
-     * SPEC §5.17 steps 1, 2, and 5: read the consumer's class tweaker
+     * Read the consumer's class tweaker
      * source (always {@code {modId}.classtweaker} under
      * {@code src/main/resources/}), parse library class tweakers from
      * each bundled JAR's {@code {libNamespace}.classtweaker} entry,
@@ -561,14 +561,13 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
      *       output file emitted, no manifest hook patched in.</li>
      *   <li><b>Consumer source only, no library sources, source path
      *       equals output path (Fabric)</b>: copy the consumer file
-     *       through verbatim. Preserves original comments and whitespace
-     *       per SPEC §5.17.2.</li>
+     *       through verbatim. Preserves original comments and whitespace.</li>
      *   <li><b>Consumer source only, no library sources, source ≠
      *       output (NeoForge / Forge)</b>: parse + translate to AT.</li>
      *   <li><b>Library sources present</b> (with or without consumer
      *       source): parse the consumer source if any, union with the
-     *       library models (consumer wins on canonical-key collisions
-     *       per SPEC §5.17.5), then emit the merged model as either
+     *       library models (consumer wins on canonical-key collisions),
+     *       then emit the merged model as either
      *       canonical class-tweaker text (Fabric) or AT (NeoForge /
      *       Forge). Verbatim formatting is lost in this case — the file
      *       is regenerated from the parsed model.</li>
@@ -576,7 +575,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
      *
      * <p>Library originals are stripped from Shadow output by the
      * scoped exclude in {@code LibraryBundleConfigurator} (same shape
-     * as the {@code *.mixins.json} exclude, SPEC §5.4 step 5).
+     * as the {@code *.mixins.json} exclude).
      */
     private void emitNativeClassTweakerOutput(Path resourcesDir, Path outputDir) throws IOException {
         String sourcePath = getClassTweakerSourcePath().getOrElse("");
@@ -640,7 +639,7 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
                     me.roundaround.allay.classtweaker.ClassTweakerWriter.write(merged));
         } else {
             // NeoForge / Forge: emit AT (Fabric-only directives in the
-            // merged model are silently dropped per SPEC §5.17.7).
+            // merged model are silently dropped (Fabric-only directives have no AT analog).
             Files.writeString(target,
                     me.roundaround.allay.classtweaker.AccessTransformerWriter.write(merged));
         }

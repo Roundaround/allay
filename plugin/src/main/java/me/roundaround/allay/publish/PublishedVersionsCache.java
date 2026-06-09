@@ -13,8 +13,8 @@ import java.util.Map;
 
 /**
  * Persists the (platform, fullVersion) → published-version-id map at
- * {@code {projectCache}/release/published-versions.json} (SPEC §5.14
- * step 4 of workflow 1). The cache lets workflow 2 (compatibility
+ * {@code {projectCache}/release/published-versions.json}. The cache
+ * lets workflow 2 (compatibility
  * update) and workflow 3 (description refresh) reference an
  * already-published artifact without re-querying the platform's
  * versions list.

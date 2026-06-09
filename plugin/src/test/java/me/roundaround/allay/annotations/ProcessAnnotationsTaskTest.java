@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * AL-018 task-level test: library bundle JARs contribute their
+ * Task-level test: library bundle JARs contribute their
  * {@code @InjectedInterface} entries to the merged scan result, but
  * their {@code @Mixin} / {@code @Entrypoint} / {@code @Mod}
  * declarations do NOT leak into the consumer's mixin map / entrypoint

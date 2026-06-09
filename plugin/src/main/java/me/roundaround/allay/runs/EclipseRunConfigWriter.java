@@ -10,7 +10,7 @@ import java.util.Map;
 /**
  * Emits an Eclipse JDT {@code .launch} file into
  * {@code {projectDir}/.eclipse/launches/{sanitized}.launch}
- * (SPEC §5.16). Buildship-classpath-aware — Eclipse sources runtime
+ * Buildship-classpath-aware — Eclipse sources runtime
  * deps from the Buildship project model rather than from an enumerated
  * list inside the launch file.
  *
@@ -117,7 +117,7 @@ public final class EclipseRunConfigWriter implements IdeRunConfigWriter {
     /**
      * Emit an Eclipse Buildship launch config that invokes
      * {@code ./gradlew :{taskName}} from the project. Used by the
-     * authenticated client launch (SPEC §5.12) so token refresh
+     * authenticated client launch so token refresh
      * happens at Gradle-task time rather than at IDE-launch time.
      */
     static String renderGradleTask(RunConfigSpec spec) {

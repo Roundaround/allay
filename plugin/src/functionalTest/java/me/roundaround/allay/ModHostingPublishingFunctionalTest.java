@@ -13,7 +13,7 @@ import java.io.Writer;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * SPEC §5.14 — mod-hosting publishing wiring. The actual upload + patch
+ * Mod-hosting publishing wiring. The actual upload + patch
  * HTTP behavior is exhaustively covered by the per-platform client unit
  * tests against a localhost HttpServer; this functional suite asserts
  * the configurator-side wiring contract: tasks registered, dependency
@@ -59,7 +59,7 @@ class ModHostingPublishingFunctionalTest {
 
     @Test
     void publishToModrinthSkipsSilentlyWhenProjectIdUnset() throws IOException {
-        // No allay { modrinth { projectId = ... } } → silent skip per SPEC §5.14.
+        // No allay { modrinth { projectId = ... } } → silent skip.
         writeBuild("");
         String out = run("publishToModrinth").getOutput();
         assertTrue(out.contains("BUILD SUCCESSFUL"),
@@ -77,7 +77,7 @@ class ModHostingPublishingFunctionalTest {
                     }
                 }
                 """);
-        // No modrinth_token in gradle.properties — SPEC §5.14 says: fail with explicit message.
+        // No modrinth_token in gradle.properties — fail with explicit message.
         BuildResult result = GradleRunner.create()
                 .forwardOutput()
                 .withPluginClasspath()

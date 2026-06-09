@@ -21,7 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * AL-011: decompile the Mojang client JAR into a sources JAR via
+ * Decompiles the Mojang client JAR into a sources JAR via
  * Vineflower, written to Allay's per-Gradle-user-home game cache so the
  * output is shared across every Allay-using project on this machine.
  *
@@ -71,7 +71,7 @@ public abstract class GenGameSourcesTask extends DefaultTask {
     public GenGameSourcesTask() {
         setDescription(
                 "Decompile the Mojang client JAR via Vineflower into Allay's shared game sources cache "
-                        + "({gameCache}/sources/{version}/client.jar). AL-011.");
+                        + "({gameCache}/sources/{version}/client.jar).");
     }
 
     /**

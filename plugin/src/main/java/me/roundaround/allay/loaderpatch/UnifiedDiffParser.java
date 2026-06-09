@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 
 /**
  * Parse a NeoForge or Forge unified-diff patch (one file per patch)
- * into a {@link UnifiedDiffPatch}. SPEC §5.20.
+ * into a {@link UnifiedDiffPatch}.
  *
  * <h2>Accepted dialects</h2>
  *

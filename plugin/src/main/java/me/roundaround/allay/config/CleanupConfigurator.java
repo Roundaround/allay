@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Per-project cleanup tasks (SPEC §6 task table).
+ * Per-project cleanup tasks.
  *
  * <ul>
  *   <li>{@code cleanAllayCache} — wipes the per-project Allay cache

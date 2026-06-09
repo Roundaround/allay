@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 
 /**
  * Lightweight regex-based scanner for the source-tree pass that powers
- * {@code updateInterfaceInjections} (SPEC §5.13). Intentionally NOT a
+ * {@code updateInterfaceInjections}. Intentionally NOT a
  * proper Java parser — it just extracts the bits of structural info the
  * resolver needs:
  *
@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  * <p>The cost of going regex-only is that pathological source layouts can
  * fool it (e.g. a class spread across multiple lines with comments
  * splitting the {@code implements} keyword). That's the same trade-off
- * the predecessor made and the SPEC explicitly endorses ("simple regexes").
+ * the predecessor made ("simple regexes" approach).
  *
  * <p>Pure string in / record out — no I/O, so the unit tests can drive
  * every edge case from inline source snippets without filesystem fixtures.

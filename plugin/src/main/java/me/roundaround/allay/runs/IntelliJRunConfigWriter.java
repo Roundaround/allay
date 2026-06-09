@@ -9,8 +9,7 @@ import java.util.Map;
 
 /**
  * Emits an IntelliJ {@code Application} run configuration into
- * {@code {rootProjectDir}/.idea/runConfigurations/{sanitized}.xml}
- * (SPEC §5.16).
+ * {@code {rootProjectDir}/.idea/runConfigurations/{sanitized}.xml}.
  *
  * <p>The XML carries an {@value IdeRunConfigWriter#MARKER} comment so a
  * second {@code generateRunConfigs} run regenerates it; remove that
@@ -104,7 +103,7 @@ public final class IntelliJRunConfigWriter implements IdeRunConfigWriter {
      * Emit IntelliJ's {@code GradleRunConfiguration} XML — invokes
      * {@code ./gradlew :{taskName}} from the root project. Used by
      * the authenticated client launch so token refresh runs at task
-     * time rather than baked-in-at-config-time (SPEC §5.12).
+     * time rather than baked-in-at-config-time.
      */
     static String renderGradleTask(RunConfigSpec spec) {
         StringBuilder xml = new StringBuilder();

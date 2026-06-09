@@ -8,8 +8,8 @@ import org.gradle.api.Project;
 import java.io.File;
 
 /**
- * AL-010 half 2: registers {@code :allayResolveVersions} — the
- * maintainer-invoked task that fetches the latest stable versions
+ * Registers {@code :allayResolveVersions} — the maintainer-invoked
+ * task that fetches the latest stable versions
  * for the current MC version from the canonical mavens + Fabric meta
  * API and writes them to the per-user version cache.
  *

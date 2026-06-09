@@ -7,8 +7,7 @@ import java.util.TreeSet;
 
 /**
  * Joins the per-file scan results into the {@code interface FQN → set of
- * target class FQNs} map that gets written into the source mod manifest
- * (SPEC §5.13).
+ * target class FQNs} map that gets written into the source mod manifest.
  *
  * <p>The semantic the predecessor implements (and Allay preserves):
  * <ul>

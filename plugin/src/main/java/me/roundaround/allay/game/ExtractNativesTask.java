@@ -21,7 +21,7 @@ import java.util.zip.ZipInputStream;
 /**
  * Extracts platform-specific native libraries from the native JARs listed
  * by {@link ResolveGameLibrariesTask} into the per-version natives dir
- * (SPEC §5.15 step 7). The natives dir is then handed to the run config
+ * (step 7). The natives dir is then handed to the run config
  * generator as {@code -Djava.library.path}.
  *
  * <p>Skips {@code META-INF/} entries — they're never the {@code .so /

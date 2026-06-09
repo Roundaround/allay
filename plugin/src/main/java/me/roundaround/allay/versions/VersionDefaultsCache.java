@@ -13,7 +13,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 
 /**
- * AL-010 half 2: per-user disk cache for the curated version pairings
+ * Per-user disk cache for the curated version pairings
  * the {@code :allayResolveVersions} task writes. Layout under the
  * Gradle user home:
  *

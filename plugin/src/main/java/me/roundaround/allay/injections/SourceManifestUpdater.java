@@ -6,7 +6,7 @@ import java.util.TreeSet;
 
 /**
  * Per-loader writer that persists resolved injected-interface entries
- * into the source mod manifest (SPEC §5.13). Implementations vary by
+ * into the source mod manifest. Implementations vary by
  * loader because the manifest format does:
  *
  * <ul>

@@ -1,4 +1,4 @@
-// Sample library project. Demonstrates SPEC §4.5 / §11f library mode:
+// Sample library project. Demonstrates library mode:
 // `libraryMode()` flips the project into "this project IS the
 // library" mode, which disables populateModResources, generateConstants,
 // generateBundleInfo, and the relocating shadow JAR. The library publishes

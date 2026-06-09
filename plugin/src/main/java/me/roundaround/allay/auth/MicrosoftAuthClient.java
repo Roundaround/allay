@@ -20,7 +20,7 @@ import java.time.Instant;
 /**
  * OAuth 2.0 Device Authorization Grant flow for Microsoft accounts,
  * followed by the Xbox Live → XSTS → Mojang exchange chain that yields
- * a Minecraft session access token (SPEC §5.12).
+ * a Minecraft session access token.
  *
  * <h2>Flow summary</h2>
  *

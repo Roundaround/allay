@@ -3,14 +3,13 @@ package me.roundaround.allay.resources;
 import java.util.List;
 
 /**
- * Per-loader strategy for the mod-manifest patching step (SPEC §5.5
- * step 2). Implementations:
+ * Per-loader strategy for the mod-manifest patching step. Implementations:
  * <ul>
  *   <li>{@link FabricManifestPatcher} — {@code fabric.mod.json} (JSON via Gson).</li>
  *   <li>{@link TomlManifestPatcher} — NeoForge ({@code META-INF/neoforge.mods.toml})
  *       and Forge ({@code META-INF/mods.toml}); both use TOML via the in-house
- *       {@link me.roundaround.allay.util.toml.TomlDocument} (AL-029) and
- *       share the same patcher parameterized by loader id.</li>
+ *       {@link me.roundaround.allay.util.toml.TomlDocument} and share
+ *       the same patcher parameterized by loader id.</li>
  * </ul>
  *
  * <p>Returns a {@link PatchResult} carrying the patched manifest plus an
@@ -24,7 +23,7 @@ import java.util.List;
 public interface ManifestPatcher {
 
     /**
-     * Apply every step of SPEC §5.5 step 2 to the source manifest and
+     * Apply every manifest-patching step to the source manifest and
      * return the patched content + any sidecar files.
      *
      * @param sourceContent Original manifest content. May be {@code null}

@@ -20,7 +20,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Loader-agnostic mixin-config emission step from SPEC §5.5 step 3.
+ * Loader-agnostic mixin-config emission step.
  * SpongePowered Mixin works the same on every loader Allay supports, so
  * the generated {@code .mixins.json} files are identical regardless of
  * loader; only the manifest-side <em>reference</em> to each config file

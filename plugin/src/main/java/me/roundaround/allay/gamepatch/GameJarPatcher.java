@@ -18,7 +18,7 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * AL-015: applies the consumer's interface-injection + class-tweaker
+ * Applies the consumer's interface-injection + class-tweaker
  * directives to Minecraft client bytecode. The output is the
  * compile-time JAR Allay puts on the consumer's compileClasspath — same
  * pattern Fabric Loom uses, so consumer code can reference widened

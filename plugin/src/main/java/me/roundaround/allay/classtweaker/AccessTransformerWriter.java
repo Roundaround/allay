@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Translate a {@link ClassTweaker} model to Forge / NeoForge AT text
- * per SPEC §5.17.2. Pure function — no I/O, no Gradle inputs.
+ * Translate a {@link ClassTweaker} model to Forge / NeoForge AT text.
+ * Pure function — no I/O, no Gradle inputs.
  *
  * <h2>Translation rules</h2>
  *
@@ -21,7 +21,7 @@ import java.util.Map;
  *
  * <h2>Fabric-only directives are silently skipped</h2>
  *
- * Per SPEC §5.17.7, three directives have no AT analog and are dropped
+ * Three directives have no AT analog and are dropped
  * from AT output:
  *
  * <ul>
@@ -47,8 +47,8 @@ import java.util.Map;
  * {@code public-f} line. A target with ONLY {@code extendable} or
  * {@code mutable} (no paired {@code accessible}) also emits
  * {@code public-f} — widening the AT-side visibility to public even
- * though the class tweaker source didn't ask to. SPEC §5.17.2
- * documents both cases as unavoidable consequences of the AT format.
+ * though the class tweaker source didn't ask to. Both cases are
+ * unavoidable consequences of the AT format.
  */
 public final class AccessTransformerWriter {
 

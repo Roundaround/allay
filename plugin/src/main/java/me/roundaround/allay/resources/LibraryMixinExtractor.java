@@ -24,7 +24,7 @@ import java.util.stream.Stream;
  * relocation rule, renames each file with the consumer's {@code {modId}.}
  * prefix, and returns the new filenames so the active loader's
  * {@link ManifestPatcher} can add them to the consumer manifest's
- * mixin reference list (SPEC §5.4 step 5).
+ * mixin reference list.
  *
  * <p>Per-loader dispatch happens in {@link #readMixinFilenamesFromManifest}:
  * Fabric manifests are JSON ({@code mixins: [...]}); NeoForge/Forge
@@ -84,13 +84,13 @@ public final class LibraryMixinExtractor {
                 List<String> mixinFilenames;
                 Path manifestPath = jarFs.getPath(modManifestPath);
                 if (Files.isRegularFile(manifestPath)) {
-                    // Per-loader library JAR (the standard case before TR-003):
+                    // Per-loader library JAR (the standard case):
                     // the manifest's `mixins` array is the canonical list of
                     // mixin configs to extract.
                     String manifestContent = Files.readString(manifestPath);
                     mixinFilenames = readMixinFilenamesFromManifest(manifestContent, loaderId);
                 } else {
-                    // Loader-neutral library JAR (TR-017): no manifest at all,
+                    // Loader-neutral library JAR: no manifest at all,
                     // so fall back to scanning the JAR root for *.mixins.json
                     // files. Trove's loader-neutral modules ship a single
                     // mixin config at the root (e.g. `trove-gui.mixins.json`);
@@ -212,7 +212,7 @@ public final class LibraryMixinExtractor {
     }
 
     /**
-     * Manifest-free fallback for TR-017 loader-neutral library JARs:
+     * Manifest-free fallback for loader-neutral library JARs:
      * scan the JAR root for {@code *.mixins.json} files and return their
      * filenames in deterministic (lexicographic) order so consumer builds
      * are reproducible regardless of the underlying filesystem's iteration

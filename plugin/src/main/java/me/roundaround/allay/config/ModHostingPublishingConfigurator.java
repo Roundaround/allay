@@ -29,7 +29,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Mod-hosting publishing wiring (SPEC §5.14). Owned by this configurator:
+ * Mod-hosting publishing wiring. Owned by this configurator:
  *
  * <ul>
  *   <li>{@code publishToModrinth}, {@code publishToCurseForge} —
@@ -43,7 +43,7 @@ import java.util.Map;
  * </ul>
  *
  * <p>Tasks are always registered. Skip-when-projectId-unset behavior is
- * implemented inside the tasks themselves (per SPEC: silent skip when
+ * implemented inside the tasks themselves (silent skip when
  * the platform's projectId isn't set; loud fail when projectId is set
  * but the credential is missing).
  *
@@ -310,7 +310,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         try {
             return java.nio.file.Files.readString(file.toPath());
         } catch (java.io.IOException e) {
-            // Best-effort — empty changelog is the SPEC default.
+            // Best-effort — empty changelog is the default.
             return "";
         }
     }

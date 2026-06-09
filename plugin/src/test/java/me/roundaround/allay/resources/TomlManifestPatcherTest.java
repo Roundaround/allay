@@ -286,7 +286,7 @@ class TomlManifestPatcherTest {
 
     @Test
     void accessTransformersArrayEmittedWhenPathProvided() {
-        // SPEC §5.17 step 3 (NeoForge/Forge): a root-level
+        // NeoForge/Forge step 3: a root-level
         // [[accessTransformers]] file = "..." array (sibling of [[mods]],
         // not nested under it — that's the NeoForge/Forge schema shape).
         String out = neoforge.patch(null, ctx()
@@ -354,7 +354,7 @@ class TomlManifestPatcherTest {
 
     @Test
     void dslDescriptionSeedsModsEntryDescriptionWhenSourceLacksIt() {
-        // AL-001 follow-on: allay.description supplies [[mods]].description
+        // allay.description supplies [[mods]].description
         // when the consumer's neoforge.mods.toml doesn't carry one. Same
         // shape on Forge.
         String out = neoforge.patch(null, ctx()

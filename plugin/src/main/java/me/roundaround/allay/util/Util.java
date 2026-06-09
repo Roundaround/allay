@@ -73,7 +73,7 @@ public final class Util {
     /**
      * Replace the patch component of a semver-shaped version with a wildcard
      * suffix. Used to derive a forgiving {@code depends.minecraft} dep range
-     * from a specific {@code minecraft_version} (SPEC §5.5).
+     * from a specific {@code minecraft_version}.
      *
      * <ul>
      *   <li>{@code 1.21.2 → 1.21.*}</li>

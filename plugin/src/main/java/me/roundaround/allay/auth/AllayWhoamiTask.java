@@ -15,7 +15,7 @@ import java.util.Optional;
 /**
  * Prints the currently-cached Microsoft / Minecraft identity (or "not
  * logged in") plus the next refresh window. Quick diagnostic — does
- * not touch the network (SPEC §5.12).
+ * not touch the network.
  *
  * <p>Marked {@code notCompatibleWithConfigurationCache} so the cache
  * doesn't make the output stale.

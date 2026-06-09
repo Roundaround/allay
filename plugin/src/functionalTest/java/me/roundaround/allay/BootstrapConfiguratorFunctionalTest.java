@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@code bootstrapLoaderSubprojects} (TASKS.md "Loader matrix") — exercises
+ * {@code bootstrapLoaderSubprojects} — exercises
  * the developer-convenience scaffolding task that creates {@code fabric/},
  * {@code neoforge/}, {@code forge/} subdirs for a multi-loader mod build.
  * The task must:

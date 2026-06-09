@@ -115,7 +115,7 @@ class ClassFileScannerTest {
         ScanResult result = scan(classes);
         assertEquals(List.of("net.minecraft.client.gui.Gui"),
                 result.mixins().get("com.example.GuiInnerMixin").targets(),
-                "inner class target collapses to outer per SPEC §5.6");
+                "inner class target collapses to outer");
     }
 
     @Test
@@ -296,7 +296,7 @@ class ClassFileScannerTest {
                 "library mixins fold into the same scan result");
     }
 
-    // ----- AL-017: game-class env refinement -----
+    // ----- game-class env refinement -----
 
     @Test
     void buildWithGameLookupRefinesMixinEnvWhenAllTargetsAgree() throws IOException {
@@ -538,7 +538,7 @@ class ClassFileScannerTest {
 
     @Test
     void readsJava25ClassFile() throws IOException {
-        // Allay's documented default is java_version=25 (SPEC §3.2). The
+        // Allay's documented default is java_version=25. The
         // bundled ASM must read class files emitted by JDK 25 (major 69) —
         // anything else breaks every consumer running on the documented
         // configuration. Synthesize a minimal Java-25-major-version class

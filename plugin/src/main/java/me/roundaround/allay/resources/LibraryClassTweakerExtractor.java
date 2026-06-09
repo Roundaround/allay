@@ -14,7 +14,7 @@ import java.util.List;
 
 /**
  * Extracts and parses {@code {libNamespace}.classtweaker} entries from
- * each library bundle JAR (SPEC §5.17.5). Returns parsed
+ * each library bundle JAR. Returns parsed
  * {@link ClassTweaker} models so {@link PopulateModResourcesTask} can
  * feed them into {@link ClassTweaker#union(java.util.Collection)}
  * alongside the consumer's own class tweaker.

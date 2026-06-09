@@ -18,7 +18,7 @@ import java.nio.file.Path;
 
 /**
  * Downloads the asset index JSON pointed at by the version metadata's
- * {@code assetIndex} block (SPEC §5.15 step 5). Output lives at
+ * {@code assetIndex} block (step 5). Output lives at
  * {@code {gameCache}/assets/indexes/{indexId}.json}.
  *
  * <p>The output path is named by the asset index id, which isn't known

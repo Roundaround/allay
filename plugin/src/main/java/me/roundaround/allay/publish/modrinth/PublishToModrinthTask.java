@@ -31,13 +31,13 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Workflow 1 (initial upload) for Modrinth (SPEC §5.14). Uploads the
+ * Workflow 1 (initial upload) for Modrinth. Uploads the
  * primary JAR + optional sources JAR with version metadata pulled from
  * the {@code release} DSL block, then caches the returned version ID at
  * {@code {projectCache}/release/published-versions.json} so the workflow
  * 2 + 3 tasks can reference the published artifact.
  *
- * <p>Skip rules per SPEC: {@code projectId} unset → silent skip;
+ * <p>Skip rules: {@code projectId} unset → silent skip;
  * {@code projectId} set but {@code modrinth_token} unset → fail with a
  * clear "missing credential" message.
  *
@@ -50,7 +50,7 @@ public abstract class PublishToModrinthTask extends DefaultTask {
 
     public PublishToModrinthTask() {
         setGroup(AllayTaskGroups.PUBLISHING);
-        setDescription("Uploads the current build's JAR(s) to Modrinth as a new version (SPEC §5.14, workflow 1).");
+        setDescription("Uploads the current build's JAR(s) to Modrinth as a new version (workflow 1).");
     }
 
     /** Modrinth project slug or Base62 ID. {@link Optional} — task skips when unset. */

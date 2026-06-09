@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * End-to-end verification of SPEC §5.13: the updateInterfaceInjections
+ * End-to-end verification of the updateInterfaceInjections
  * task scans source files, resolves @InjectedInterface ↔ @Mixin pairings,
  * and writes the result into the source fabric.mod.json under
  * {@code custom.loom:injected_interfaces}.

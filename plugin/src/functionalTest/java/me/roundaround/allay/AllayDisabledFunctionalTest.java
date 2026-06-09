@@ -14,8 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies the {@code allay_disabled=true} chain-level gate. Use case
- * (SPEC §3.2): a multi-loader subproject — most often NeoForge or Forge —
+ * Verifies the {@code allay_disabled=true} chain-level gate. Use case: a
+ * multi-loader subproject — most often NeoForge or Forge —
  * temporarily shelved while its loader catches up to the parent project's
  * {@code minecraft_version}. The disabled subproject still appears in the
  * IDE and can be edited, but doesn't participate in builds and doesn't

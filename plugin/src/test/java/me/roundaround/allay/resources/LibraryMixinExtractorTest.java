@@ -291,7 +291,7 @@ class LibraryMixinExtractorTest {
     void jarWithoutLoaderManifestAndNoRootMixinsProducesNothing() throws IOException {
         // No fabric.mod.json (the requested manifest) AND no *.mixins.json
         // at the JAR root means there's nothing for either the per-loader
-        // path or the TR-017 manifest-free fallback to find.
+        // path or the manifest-free fallback to find.
         File libJar = tempDir.resolve("common-only.jar").toFile();
         writeJar(libJar, Map.of(
                 "META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n\n",
@@ -315,7 +315,7 @@ class LibraryMixinExtractorTest {
 
     @Test
     void loaderNeutralJarManifestFreeMixinDiscovery() throws IOException {
-        // TR-017: a loader-neutral library JAR (no fabric.mod.json /
+        // A loader-neutral library JAR (no fabric.mod.json /
         // neoforge.mods.toml / mods.toml) ships its mixin configs at the
         // JAR root and the extractor finds them via glob fallback. Sponge
         // Mixin's own JSON format is loader-agnostic, so the rewriting +

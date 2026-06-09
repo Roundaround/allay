@@ -4,10 +4,9 @@ import me.roundaround.allay.devworld.PrepareDevWorldTask;
 import org.gradle.api.Project;
 
 /**
- * Registers {@link PrepareDevWorldTask} (SPEC §5.11) with the conventional
+ * Registers {@link PrepareDevWorldTask} with the conventional
  * defaults: {@code {projectDir}/run/} as the working directory, all three
- * gating toggles on, the four {@code options.txt} value defaults from
- * SPEC.
+ * gating toggles on, and the four {@code options.txt} value defaults.
  *
  * <p>Consumers customize values via
  * {@code tasks.named<PrepareDevWorldTask>("prepareDevWorld") { ... }} —

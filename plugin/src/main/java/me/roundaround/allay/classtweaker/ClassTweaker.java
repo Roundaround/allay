@@ -8,10 +8,9 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Parsed Fabric Class Tweaker (SPEC §5.17). Pure data — parsing lives
- * in {@link ClassTweakerParser}, emission in {@link ClassTweakerWriter}
- * (verbatim CT output) and {@link AccessTransformerWriter} (AT output
- * per SPEC §5.17.2 translation table).
+ * Parsed Fabric Class Tweaker. Pure data — parsing lives in
+ * {@link ClassTweakerParser}, emission in {@link ClassTweakerWriter}
+ * (verbatim CT output) and {@link AccessTransformerWriter} (AT output).
  *
  * <p>Class Tweakers extend the legacy Fabric AccessWidener grammar with
  * two structural directives ({@link Directive#INJECT_INTERFACE} and
@@ -27,10 +26,9 @@ import java.util.Objects;
  * @param version   Format version. v1 is the current Fabric Class
  *                  Tweakers spec; the parser accepts only that.
  * @param namespace Mapping namespace. Allay only accepts
- *                  {@code "official"} per SPEC §5.17.1 — under SPEC §1.2
- *                  the file references the same Mojang names the runtime
- *                  sees, and {@code official} is the Class Tweaker
- *                  convention for that namespace.
+ *                  {@code "official"} — the file references the same
+ *                  Mojang names the runtime sees, and {@code official}
+ *                  is the Class Tweaker convention for that namespace.
  * @param entries   Directives in source order. Duplicates are permitted
  *                  at the type level (the parser preserves source layout);
  *                  {@link #union(Collection)} is the canonical dedupe.

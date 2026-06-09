@@ -13,7 +13,7 @@ import java.io.Writer;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * AL-001 DSL hoist. Pins the contract that an umbrella project's
+ * DSL hoist. Pins the contract that an umbrella project's
  * {@code allay { … }} block flows into every loader subproject's
  * extension via {@link org.gradle.api.provider.Property#convention}
  * wiring.
@@ -42,8 +42,8 @@ class UmbrellaDslInheritanceFunctionalTest {
                 include(":fabric")
                 include(":neoforge")
                 """);
-        // Root gradle.properties carries the shared identity (AL-001 property
-        // hoist). loader_version is INTENTIONALLY absent on root — that, plus
+        // Root gradle.properties carries the shared identity. loader_version is
+        // INTENTIONALLY absent on root — that, plus
         // the include() calls above, is what flips the root into umbrella mode.
         write(new File(projectDir, "gradle.properties"), """
                 group_id=com.example
@@ -53,8 +53,8 @@ class UmbrellaDslInheritanceFunctionalTest {
                 """);
         // Umbrella's allay {} block: shared modrinth.projectId + release.versionType +
         // release.sourcesJar. None of these are re-declared on either loader
-        // subproject below. (AL-002: library bundling no longer flows through
-        // the DSL — see the property-driven path tested separately.)
+        // subproject below. (Library bundling no longer flows through the DSL —
+        // see the property-driven path tested separately.)
         write(new File(projectDir, "build.gradle.kts"), """
                 plugins {
                     id("me.roundaround.allay")

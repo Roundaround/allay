@@ -8,18 +8,17 @@ import org.gradle.api.provider.Property;
 import javax.inject.Inject;
 
 /**
- * Top-level {@code allay { … }} DSL block (SPEC §4). Aggregates every
- * sub-extension, exposes the {@link #libraryMode()} flag, and
- * carries three identity-level mod-metadata properties
- * ({@link #getDescription() description}, {@link #getAuthors() authors},
- * {@link #getRepository() repository}) that the per-loader
- * {@link me.roundaround.allay.resources.ManifestPatcher} writes into the
- * loader's manifest (SPEC §5.5 step 2). Hoisting these to the umbrella
+ * Top-level {@code allay { … }} DSL block. Aggregates every sub-extension,
+ * exposes the {@link #libraryMode()} flag, and carries three identity-level
+ * mod-metadata properties ({@link #getDescription() description},
+ * {@link #getAuthors() authors}, {@link #getRepository() repository}) that
+ * the per-loader {@link me.roundaround.allay.resources.ManifestPatcher}
+ * writes into the loader's manifest. Hoisting these to the umbrella
  * eliminates the per-loader copy of identical strings that every
  * multi-loader consumer used to hand-author across
  * {@code fabric.mod.json} / {@code neoforge.mods.toml} / {@code mods.toml}.
  *
- * <p>AL-002 retired the {@code library { … }} sub-block entirely. Library
+ * <p>Allay retired the {@code library { … }} sub-block entirely. Library
  * bundling is now consumer-driven through standard Gradle dependency
  * declarations on the literal {@code libBundle} configuration (created by
  * {@link me.roundaround.allay.config.LibraryBundleConfigurator}); per-library
@@ -89,7 +88,7 @@ public abstract class AllayExtension {
 
     /**
      * Flips this project into "this project IS the shared library" mode
-     * (SPEC §4.5 / §5.4). Disables {@code populateModResources}, constants
+     * Disables {@code populateModResources}, constants
      * generation, and the relocating shadow JAR. Mutually exclusive with
      * library <em>bundling</em>: a project that <em>is</em> the library
      * doesn't bundle itself.
@@ -106,7 +105,7 @@ public abstract class AllayExtension {
      * Flips this project into "loader-neutral library" mode — a library
      * subproject that publishes a single loader-neutral JAR rather than
      * one JAR per Fabric / NeoForge / Forge axis. Used by Trove
-     * (TR-003) for modules whose bytecode is identical across loaders
+     * Used for modules whose bytecode is identical across loaders
      * AND whose deps don't pin a loader axis.
      *
      * <p>The actual mode-switch happens in {@code AllayPlugin.apply()}
@@ -314,7 +313,7 @@ public abstract class AllayExtension {
     }
 
     /**
-     * AL-001 DSL hoist. Make this extension's managed Properties default
+     * Make this extension's managed Properties default
      * to {@code parent}'s via {@link org.gradle.api.provider.Property#convention} —
      * the umbrella project declares a single shared {@code allay { … }}
      * block, and each loader subproject's extension inherits those values
@@ -327,8 +326,8 @@ public abstract class AllayExtension {
      * top-level identity Properties ({@link #getDescription()},
      * {@link #getAuthors()}, {@link #getRepository()}).
      * {@link ConstantsExtension}'s {@code values} Map is still
-     * non-managed and does NOT flow through this method — under AL-035
-     * the umbrella's user-values reach loader subprojects via a different
+     * non-managed and does NOT flow through this method — the umbrella's
+     * user-values reach loader subprojects via a different
      * route (the umbrella's {@code generateConstants} writes a shared
      * {@code Constants.java} that each loader subproject's main source
      * set picks up via {@code srcDir(umbrellaGenerate)}), so DSL-level
@@ -339,7 +338,7 @@ public abstract class AllayExtension {
      * ({@code "{LoaderPascalCase}Constants"}) so the two outputs never
      * collide in the shared {@code generated} package.
      *
-     * <p>AL-002 retired the {@code library { … }} sub-block; library
+     * <p>Allay retired the {@code library { … }} sub-block; library
      * bundling has no DSL or property surface. Consumers declare deps
      * on the {@code libBundle} configuration directly.
      *

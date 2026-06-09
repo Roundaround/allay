@@ -14,15 +14,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * AL-014: locks the umbrella-scale {@code allay_disabled=true} gate.
+ * Locks the umbrella-scale {@code allay_disabled=true} gate.
  *
  * <p>{@link AllayDisabledFunctionalTest} pins the gate at single-project
  * scope; this test runs the same contract under the three-loader umbrella
  * shape (single root, {@code fabric/} + {@code neoforge/} + {@code forge/}
  * children, two of three children disabled). The interaction worth pinning
- * is the cross between AL-001 umbrella mode (root carries the shared DSL,
- * has no {@code loader_version}, with subprojects) and the SPEC §3.2
- * "temporarily shelved loader" workflow (a loader whose
+ * is the cross between the umbrella mode (root carries the shared DSL,
+ * has no {@code loader_version}, with subprojects) and the "temporarily
+ * shelved loader" workflow (a loader whose
  * {@code loader_version} hasn't caught up yet flips its
  * {@code allay_disabled=true}).
  *

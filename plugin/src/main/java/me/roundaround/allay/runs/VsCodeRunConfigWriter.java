@@ -16,7 +16,7 @@ import java.util.Map;
 
 /**
  * Emits a VS Code {@code launch.json} entry into
- * {@code {rootProjectDir}/.vscode/launch.json} (SPEC §5.16).
+ * {@code {rootProjectDir}/.vscode/launch.json}.
  *
  * <p>Unlike the IntelliJ + Eclipse writers which target one file per
  * config, VS Code stores all configurations in a single

@@ -6,7 +6,7 @@ import org.gradle.api.Project;
 /**
  * Registers {@code bootstrapLoaderSubprojects} — a developer-convenience
  * task that scaffolds {@code fabric/}, {@code neoforge/}, {@code forge/}
- * subproject dirs for a multi-loader mod build (TASKS.md "Loader matrix").
+ * subproject dirs for a multi-loader mod build.
  *
  * <p>Wired in {@link me.roundaround.allay.AllayPlugin} BEFORE the
  * {@code allay_disabled} early return so the task is available even when

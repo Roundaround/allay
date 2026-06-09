@@ -12,7 +12,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * AL-012: rewrite Vineflower-decompiled source files to reflect the
+ * Rewrites Vineflower-decompiled source files to reflect the
  * consumer's interface injections + class tweaker directives, so IDE
  * navigation against the patched MC sources matches what the loader
  * actually exposes at runtime.

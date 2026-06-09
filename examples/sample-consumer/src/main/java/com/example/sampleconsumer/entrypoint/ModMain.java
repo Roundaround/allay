@@ -4,7 +4,7 @@ import me.roundaround.allay.api.Entrypoint;
 import net.fabricmc.api.ModInitializer;
 
 /**
- * Demo {@code @Entrypoint(MAIN)} (SPEC §7.1). The
+ * Demo {@code @Entrypoint(MAIN)}. The
  * {@code processAnnotations} scanner picks this up and emits an
  * {@code entrypoints.main} entry in the patched fabric.mod.json.
  *

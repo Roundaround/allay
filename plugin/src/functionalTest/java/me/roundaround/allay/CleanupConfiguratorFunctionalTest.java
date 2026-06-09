@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * SPEC §6 cleanup tasks. Verifies:
+ * Cleanup tasks. Verifies:
  *  - both new tasks are registered by Allay;
  *  - cleanAllayCache wipes {projectDir}/.gradle/allay/;
  *  - deleteCachedPlugin's delete-target list always includes Allay's own

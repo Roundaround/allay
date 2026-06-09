@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
  * {@link ManifestPatcher} interface without disturbing the dispatch in
  * {@link PopulateModResourcesTask}.
  *
- * <p>What's patched (per SPEC §5.5 step 2):
+ * <p>What's patched:
  * <ul>
  *   <li>Top-level {@code modLoader} (default {@code "javafml"}) and
  *       {@code loaderVersion} ({@code [{loader_version},)} range) when missing.</li>
@@ -390,7 +390,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
     }
 
     /**
-     * SPEC §5.17 step 3: declare the access-transformer file path in the
+     * Declare the access-transformer file path in the
      * manifest. The two TOML loaders diverge here at MC 26.1+:
      * <ul>
      *   <li><b>NeoForge</b> reads {@code accessTransformers} as an array of

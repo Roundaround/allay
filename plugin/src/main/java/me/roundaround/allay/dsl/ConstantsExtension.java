@@ -8,7 +8,7 @@ import java.util.Map;
 
 /**
  * User-defined constants that get baked into the generated
- * {@code Constants} class (SPEC §4.2 / §5.7). The always-included keys
+ * {@code Constants} class. The always-included keys
  * (GROUP_ID, MOD_ID, etc.) are populated by the constants generator at
  * task time, not stored here.
  *
@@ -23,7 +23,7 @@ import java.util.Map;
  * {@link #put(String, Object)} throws on anything else, so a typo at config
  * time fails fast instead of crashing in the code generator.
  *
- * <p>AL-035: the generated class's simple name is controlled by the
+ * <p>The generated class's simple name is controlled by the
  * managed {@link #getClassName() className} Property. The default convention
  * is set by {@code ConstantsConfigurator} at apply time based on whether
  * this extension lives on an umbrella project ({@code "Constants"}) or on

@@ -4,7 +4,7 @@ import java.util.List;
 
 /**
  * Evaluates Mojang's library inclusion rules against the current platform
- * (SPEC §5.15 step 4).
+ * (step 4).
  *
  * <p>Algorithm matches the launcher: when a library has any rules,
  * inclusion defaults to <em>denied</em>; iterate through rules in order

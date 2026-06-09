@@ -19,7 +19,7 @@ import org.gradle.language.jvm.tasks.ProcessResources;
 /**
  * Registers {@link PopulateModResourcesTask} and folds its output into
  * the standard {@code processResources} task with INCLUDE duplicate
- * strategy (SPEC §5.5). Disabled in library mode (SPEC §4.5) — the
+ * strategy. Disabled in library mode — the
  * library publishes its own hand-written resources.
  *
  * <p>The active loader's {@code modManifestPath()} drives where the
@@ -41,7 +41,7 @@ public final class ResourcesConfigurator implements Configurator {
         TaskProvider<ProcessAnnotationsTask> processAnnotations =
                 project.getTasks().named("processAnnotations", ProcessAnnotationsTask.class);
 
-        // AL-001 follow-on: AllayExtension exists by the time this configurator
+        // AllayExtension exists by the time this configurator
         // runs (ExtensionsConfigurator is invoked first in AllayPlugin.apply,
         // before the configurator chain). Capture once so the register block
         // below can pull description / authors / repository providers directly
@@ -89,7 +89,7 @@ public final class ResourcesConfigurator implements Configurator {
                     task.getModVersion().set(properties.modVersion);
                     task.getFullVersion().set(properties.fullVersion());
                     task.getMinecraftVersion().set(properties.minecraftVersion);
-                    // AL-010 sentinel resolution — wired via the resolved
+                    // Sentinel resolution — wired via the resolved
                     // Provider so a =latest value in gradle.properties is
                     // expanded against the curated table at task-input
                     // materialization (task execution) time.
@@ -98,7 +98,7 @@ public final class ResourcesConfigurator implements Configurator {
                     task.getFabricApiVersion().set(properties.resolvedFabricVersion());
                     task.getLoaderId().set(activeLoader.id());
                     task.getModManifestPath().set(activeLoader.modManifestPath());
-                    // AL-001 follow-on: hoisted identity-level properties.
+                    // Hoisted identity-level properties.
                     // Wired as Provider chains so the umbrella → loader-subproject
                     // convention path stays lazy; .set(Provider) on each side
                     // keeps the value resolution at task-execution time.
@@ -111,7 +111,7 @@ public final class ResourcesConfigurator implements Configurator {
                     task.getModIssues().set(extension.getIssues());
                     task.getModIcon().set(extension.getIcon());
                     task.getModLogoFile().set(extension.getLogoFile());
-                    // SPEC §5.17: Class Tweaker is the universal source
+                    // Class Tweaker is the universal source
                     // format. Source is always `{modId}.classtweaker`;
                     // output is the active loader's native path (same
                     // file for Fabric, AT path for NeoForge/Forge).
@@ -135,7 +135,7 @@ public final class ResourcesConfigurator implements Configurator {
             task.from(populate.flatMap(PopulateModResourcesTask::getOutputDirectory));
             task.setDuplicatesStrategy(DuplicatesStrategy.INCLUDE);
 
-            // SPEC §5.17.4: on NeoForge / Forge the consumer's
+            // On NeoForge / Forge the consumer's
             // `{modId}.classtweaker` is a build-time input only — the
             // loader reads `META-INF/accesstransformer.cfg` (which the
             // populate task generates) and would ignore the .classtweaker

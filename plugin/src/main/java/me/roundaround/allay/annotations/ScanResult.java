@@ -9,7 +9,7 @@ import java.util.Set;
 
 /**
  * The bytecode scanner's findings for one project + (later) game JAR +
- * library JAR pass (SPEC §5.6). Serialized as JSON to
+ * library JAR pass. Serialized as JSON to
  * {@code {buildDir}/allay/annotations/out.json} for {@code populateModResources}
  * to consume.
  *

@@ -27,8 +27,8 @@ import java.util.List;
  * <p>This parser does NOT preserve comments or original indentation —
  * those are dropped during the parse pass. The writer side
  * ({@link TomlWriter}) emits canonical formatting that preserves only
- * insertion order, which is the property AL-029 was opened against
- * (the predecessor's {@code night-config} re-ordered keys on write).
+ * insertion order (the predecessor's {@code night-config} re-ordered
+ * keys on write).
  */
 final class TomlParser {
 

@@ -1,6 +1,6 @@
 # Maintainer smoke-tests
 
-End-to-end validation steps for SPEC items that aren't gated by CI because they require real Mojang downloads, real platform credentials, or per-user filesystem state. Run these by hand before cutting a release.
+End-to-end validation steps that aren't gated by CI because they require real Mojang downloads, real platform credentials, or per-user filesystem state. Run these by hand before cutting a release.
 
 ## Prerequisites
 
@@ -10,7 +10,7 @@ End-to-end validation steps for SPEC items that aren't gated by CI because they 
 
 ## 1. Real-Mojang `assemble` smoke
 
-Phase 18 SPEC: "CI matrix runs `./gradlew build`, `./gradlew runClient` (smoke), `./gradlew publishToMavenLocal` against a sample consumer mod with `--configuration-cache --warning-mode=fail`." The CI workflow gates on `gradle help` rather than `gradle build` because `build` triggers Phase 5's `fetchVersionManifest` → `fetchVersionMetadata` → `fetchGameJars` → `fetchAssets` chain, which downloads ~100 MB from Mojang's CDN on a cold cache. Reliable in CI but slow + flaky.
+The CI workflow gates on `gradle help` rather than `gradle build` because `build` triggers `fetchVersionManifest` → `fetchVersionMetadata` → `fetchGameJars` → `fetchAssets`, which downloads ~100 MB from Mojang's CDN on a cold cache. Reliable in CI but slow + flaky.
 
 Run manually:
 
@@ -42,7 +42,7 @@ Expect: the JAR + sources JAR + POM + module metadata file.
 
 ## 4. Hash-mismatch test
 
-Phase 18 SPEC: "Corrupt a cached game JAR and confirm the build fails loudly."
+Corrupt a cached game JAR and confirm the build fails loudly.
 
 ```sh
 # Pre-populate the cache.
@@ -85,7 +85,7 @@ behavior is functional-tested in CI under
 
 ## 6. Class Tweaker runtime apply
 
-Phase 20 / SPEC §5.17: a consumer's `{modId}.classtweaker` widens the
+A consumer's `{modId}.classtweaker` widens the
 runtime visibility of the targets it lists. CI verifies the build-side
 pipeline (parser, AT translation, library merge, Shadow exclude, manifest
 patch) end-to-end, but verifying that the loader actually applies the

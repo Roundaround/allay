@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Pure rewriter for Minecraft's {@code options.txt} (SPEC §5.11). Knows
+ * Pure rewriter for Minecraft's {@code options.txt}. Knows
  * about exactly five keys — {@code overrideWidth}, {@code overrideHeight},
  * {@code soundCategory_master}, {@code soundCategory_music},
  * {@code narrator} — and rewrites their values to whatever the consumer

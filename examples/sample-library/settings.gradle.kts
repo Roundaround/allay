@@ -22,8 +22,8 @@ pluginManagement {
 
 // Note: NOT setting RepositoriesMode.PREFER_SETTINGS — Allay registers
 // project-level repositories (Roundaround Maven, the active loader's
-// official Maven, optionally Maven Local) per SPEC §5.2, and PREFER_SETTINGS
-// would emit warnings about each. Allay owns the repo set; settings just
-// hosts plugin resolution.
+// official Maven, optionally Maven Local), and PREFER_SETTINGS would emit
+// warnings about each. Allay owns the repo set; settings just hosts
+// plugin resolution.
 
 rootProject.name = "samplelib"

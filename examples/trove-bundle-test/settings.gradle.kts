@@ -1,4 +1,4 @@
-// Trove bundling validation consumer (Trove TASKS.md Phase 4 / B7).
+// Trove bundling validation consumer.
 // Pulls Trove from Maven Local; run from the repo root first:
 //   cd ../../allay && ./gradlew :plugin:publishToMavenLocal
 //   cd ../trove   && ./gradlew publishToMavenLocal

@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Wiring-only coverage for AL-015. Does not actually run the patcher
+ * Wiring-only coverage for {@code patchGameJarForInjection}. Does not actually run the patcher
  * (would need a real Mojang JAR + network access); only verifies the
  * task is registered, points at the expected per-project output path,
  * and that `compileOnly` carries the patched JAR while `runtimeOnly`

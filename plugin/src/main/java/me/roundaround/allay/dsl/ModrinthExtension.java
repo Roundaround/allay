@@ -8,13 +8,13 @@ import javax.inject.Inject;
 
 /**
  * Declares the consumer mod's Modrinth project identity and dependency
- * relations (SPEC §4.6). When {@link #getProjectId()} is set, the Modrinth
+ * relations. When {@link #getProjectId()} is set, the Modrinth
  * workflows are eligible for this project; otherwise they're silently
  * skipped.
  *
  * <p>The {@code projectId} accepts either a Modrinth slug
- * ({@code "fabric-api"}) or a numeric ID string — the upload code (Phase
- * 15) uses whichever the user provided, since Modrinth's API accepts both.
+ * ({@code "fabric-api"}) or a numeric ID string — the upload code uses
+ * whichever the user provided, since Modrinth's API accepts both.
  *
  * <p>{@link #getProjectId()} is created via {@code objects.property(...)}
  * rather than declared as an abstract managed getter because the
@@ -47,13 +47,12 @@ public abstract class ModrinthExtension {
     }
 
     /**
-     * AL-001 DSL hoist + AL-036 follow-on. Wires this extension's managed
-     * {@code projectId} Property and each of the four dependency-set
-     * Properties to default to {@code parent}'s values via
-     * {@link Property#convention}. The dependency-set conventions are
-     * additive — a subproject's {@code required(id)} appends to the
-     * inherited set rather than replacing it (see
-     * {@link PlatformDependencies#inheritFrom}).
+     * DSL hoist. Wires this extension's managed {@code projectId} Property
+     * and each of the four dependency-set Properties to default to
+     * {@code parent}'s values via {@link Property#convention}. The
+     * dependency-set conventions are additive — a subproject's
+     * {@code required(id)} appends to the inherited set rather than
+     * replacing it (see {@link PlatformDependencies#inheritFrom}).
      */
     public void inheritFrom(ModrinthExtension parent) {
         projectId.convention(parent.getProjectId());

@@ -5,8 +5,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Workflow 3 description-source pipeline (SPEC §5.14, workflow 3, steps
- * 2 + 3). Pure string in / pure string out. Composed of three passes:
+ * Workflow 3 description-source pipeline. Pure string in / pure string out.
+ * Composed of three passes:
  *
  * <ol>
  *   <li><strong>Trim markers.</strong> If any
@@ -58,7 +58,7 @@ public final class DescriptionRenderer {
 
     /**
      * Convenience: build the standard binding map from the project's
-     * properties. Mirrors the SPEC §5.14 list.
+     * properties.
      */
     public static Map<String, String> buildBindings(
             String groupId,

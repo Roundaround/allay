@@ -17,7 +17,7 @@ import java.time.Instant;
  * session, and persists the credentials to
  * {@code {gradleUserHome}/caches/allay/auth/credentials.json} for
  * every {@code :runClientAuthenticated} invocation on this machine
- * to reuse (SPEC §5.12).
+ * to reuse.
  *
  * <p>Marked {@code notCompatibleWithConfigurationCache} for two
  * reasons:

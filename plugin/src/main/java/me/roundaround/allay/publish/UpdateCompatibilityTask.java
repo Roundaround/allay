@@ -25,7 +25,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Workflow 2 (compatibility update) for SPEC §5.14. Patches an
+ * Workflow 2 (compatibility update). Patches an
  * already-published version's game-version compatibility list on each
  * in-scope platform. Independent from {@code assemble} — runs against
  * prior releases, not the current build.
@@ -43,7 +43,7 @@ import java.util.Set;
  *       platform; defaults to {@code all}.</li>
  * </ul>
  *
- * <p>Per-platform behavior (SPEC §5.14 workflow 2):
+ * <p>Per-platform behavior:
  *
  * <ul>
  *   <li>Modrinth: {@code PATCH /v2/version/{id}} with the merged set.
@@ -62,7 +62,7 @@ public abstract class UpdateCompatibilityTask extends DefaultTask {
 
     public UpdateCompatibilityTask() {
         setGroup(AllayTaskGroups.PUBLISHING);
-        setDescription("Updates an already-published version's game-version compatibility (SPEC §5.14, workflow 2).");
+        setDescription("Updates an already-published version's game-version compatibility (workflow 2).");
     }
 
     // ---- CLI options ----

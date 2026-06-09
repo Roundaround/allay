@@ -40,7 +40,7 @@ public final class PackMetadataWriter {
     /**
      * Resource pack format for MC 26.1, taken from the client jar's
      * internal {@code version.json}'s {@code pack_version.resource_major}.
-     * Allay's SPEC §1.1 scopes the plugin to MC 26.1+, so hardcoding the
+     * Allay targets MC 26.1+, so hardcoding the
      * current value matches the supported surface. Future MC releases
      * need a one-line bump here (and a lookup table when more than one
      * version is in flight).

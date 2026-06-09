@@ -91,7 +91,7 @@ class LoaderProfileTest {
 
     @Test
     void accessTransformsPathFollowsLoaderConvention() {
-        // SPEC §5.17: Fabric puts a per-mod .classtweaker at the JAR root
+        // Fabric puts a per-mod .classtweaker at the JAR root
         // (filename namespaced by modId so multiple mods coexist in
         // dev); NeoForge/Forge use a fixed META-INF/accesstransformer.cfg
         // and discover it via the [[accessTransformers]] TOML array.
@@ -175,7 +175,7 @@ class LoaderProfileTest {
 
     @Test
     void pascalCaseNameCarriesBrandCapitalization() {
-        // AL-035: per-loader Constants class defaults to
+        // Per-loader Constants class defaults to
         // `{LoaderPascalCase}Constants`. NeoForge's mid-string F is the
         // load-bearing case — deriving it from `id()` programmatically
         // would either lose the F or hard-code the special case anyway.

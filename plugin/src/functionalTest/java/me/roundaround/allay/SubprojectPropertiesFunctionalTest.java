@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Verifies AllayProperties resolves required + optional properties from
  * BOTH the root build's {@code gradle.properties} AND each subproject's
- * own {@code gradle.properties} file (SPEC §3 resolution order).
+ * own {@code gradle.properties} file (per the property resolution order).
  *
  * <p>Multi-subproject library layouts (e.g. one Allay subproject per
  * (module × loader) pair) need per-subproject {@code mod_id} /

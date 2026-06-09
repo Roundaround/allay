@@ -24,7 +24,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * AL-055: merge Mojang's client + server JARs the way <em>Fabric Loom</em>
+ * Merge Mojang's client + server JARs the way <em>Fabric Loom</em>
  * does — via Fabric's stitch {@code JarMerger} — producing a joined JAR
  * whose side-specific members carry {@code @net.fabricmc.api.Environment(
  * EnvType.CLIENT/SERVER)} instead of NeoForge's {@code @OnlyIn(Dist.…)}.
@@ -38,9 +38,9 @@ import java.util.zip.ZipFile;
  * compile against that same joined jar — leaking a NeoForge customization
  * into Fabric and making every {@code @OnlyIn(Dist.CLIENT)} an unresolvable
  * enum constant on the Fabric classpath (a wall of javac warnings, since
- * {@code Dist} isn't a Fabric dependency). Per SPEC §1.1, the per-loader
- * pipelines must diverge as soon as a step is loader-specific — the merge is
- * exactly such a step — so Fabric does its own, matching what Loom ships.
+ * {@code Dist} isn't a Fabric dependency). Per-loader pipelines must diverge
+ * as soon as a step is loader-specific — the merge is exactly such a step —
+ * so Fabric does its own, matching what Loom ships.
  *
  * <h2>Bundler extraction</h2>
  *
@@ -67,7 +67,7 @@ public abstract class MergeMinecraftJarsFabricTask extends DefaultTask {
         setDescription(
                 "Merge Mojang's client + server JARs via Fabric's stitch JarMerger, producing a "
                         + "joined JAR with @Environment(EnvType.*) side annotations (matching Fabric Loom) "
-                        + "rather than NeoForge's @OnlyIn. AL-055.");
+                        + "rather than NeoForge's @OnlyIn.");
     }
 
     /** Mojmapped client JAR — output of {@code fetchGameJars}. */

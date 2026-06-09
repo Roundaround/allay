@@ -3,12 +3,12 @@ package me.roundaround.allay.dsl;
 /**
  * The Maven {@code group:id} prefix of the bundled library, plus every
  * derived name the bundling pipeline emits — Shadow relocation source,
- * asset namespace, per-module artifact id (SPEC §4.0, §5.4, §5.9).
+ * asset namespace, per-module artifact id.
  *
  * <p>This is a single source of truth so changing {@code library_id}
  * propagates everywhere it should without searching for hardcoded strings.
  *
- * <p>AL-002: the bundle Gradle configuration is a fixed literal
+ * <p>The bundle Gradle configuration is a fixed literal
  * ({@link #BUNDLE_CONFIGURATION_NAME}) rather than a {@code {libId}Bundle}
  * derivation — exposed as a constant so build scripts can spell out
  * {@code "libBundle"("…")} without needing to know the library's id, and
@@ -19,7 +19,7 @@ public record LibraryIdentity(String group, String id) {
 
     /**
      * Fixed name of the Gradle configuration Shadow consumes for the
-     * bundled library (AL-002). Was {@code {libId}Bundle} historically;
+     * bundled library. Was {@code {libId}Bundle} historically;
      * the {@code "trove" → "troveBundle"} derivation tied the configuration
      * name to a single library identity, which made multi-library
      * bundling awkward and the build-script ergonomics depend on knowing
@@ -67,8 +67,8 @@ public record LibraryIdentity(String group, String id) {
      * BOM artifact coordinate the library publishes alongside its module
      * artifacts ({@code {group}:{libId}-bom:{version}+{minecraftVersion}}).
      * Allay adds this as a {@code platform(...)} dep on
-     * {@code {libId}Bundle} so consumer per-module deps stay version-less
-     * (SPEC §4.1, §5.4). The BOM is a POM-only artifact whose
+     * {@code {libId}Bundle} so consumer per-module deps stay version-less.
+     * The BOM is a POM-only artifact whose
      * {@code <dependencyManagement>} pins every {@code (loader, module)}
      * pair at the same release version.
      */

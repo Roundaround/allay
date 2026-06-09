@@ -61,7 +61,7 @@ class ResourcesConfiguratorFunctionalTest {
                 """);
         String out = run("printState").getOutput();
         assertTrue(out.contains("ENABLED: false"),
-                "libraryMode() disables populateModResources per SPEC §4.5: " + out);
+                "libraryMode() disables populateModResources: " + out);
     }
 
     @Test
@@ -112,7 +112,7 @@ class ResourcesConfiguratorFunctionalTest {
         write(new File(projectDir, "settings.gradle.kts"),
                 "rootProject.name = \"allay-lib-lang-test\"\n");
         // Don't opt into the real library — that would force resolution of the
-        // `libBundle` config (AL-002) against a Maven repo that doesn't have our fixture.
+        // `libBundle` config against a Maven repo that doesn't have our fixture.
         // Instead, leave the consumer in non-bundling mode and manually populate
         // the task's libraryBundleJars + libraryAssetNamespace inputs with the
         // fixture JAR. This exercises the same code path PopulateModResourcesTask
@@ -147,7 +147,7 @@ class ResourcesConfiguratorFunctionalTest {
                 "Merged lang file written under the consumer namespace: " + mergedLang);
 
         String content = java.nio.file.Files.readString(mergedLang.toPath());
-        // Project's value WINS on key collision (SPEC §5.4 step 4).
+        // Project's value WINS on key collision.
         assertTrue(content.contains("\"core.title\": \"From Consumer\""),
                 "Project key WINS on collision with library: " + content);
         // Library-only entries flow through.
@@ -193,7 +193,7 @@ class ResourcesConfiguratorFunctionalTest {
 
     @Test
     void fabricClassTweakerCopiedToOutputAtConsumerNamespacedPath() throws IOException {
-        // SPEC §5.17: Fabric expects {modId}.classtweaker at the JAR root
+        // Fabric expects {modId}.classtweaker at the JAR root
         // (Class Tweakers are Fabric's v2 successor to access wideners;
         // the file extension changed from .accesswidener to .classtweaker).
         // The consumer authors this file at
@@ -247,7 +247,7 @@ class ResourcesConfiguratorFunctionalTest {
 
     @Test
     void neoforgeClassTweakerTranslatedToAccessTransformerAtMetaInfPath() throws IOException {
-        // SPEC §5.17.2: NeoForge / Forge consumers author `{modId}.classtweaker`
+        // NeoForge / Forge consumers author `{modId}.classtweaker`
         // just like Fabric. The populate task parses the source class
         // tweaker, translates the AT-expressible subset to AT lines,
         // and writes the result to META-INF/accesstransformer.cfg.
@@ -314,7 +314,7 @@ class ResourcesConfiguratorFunctionalTest {
 
     @Test
     void neoforgeProcessResourcesExcludesSourceClassTweaker() throws IOException {
-        // SPEC §5.17.4: on NeoForge / Forge the consumer-authored
+        // On NeoForge / Forge the consumer-authored
         // `{modId}.classtweaker` is a build-time input only — the loader
         // reads AT, not the class tweaker. Allay excludes the source
         // file from processResources so it doesn't ship in the runtime
@@ -373,9 +373,9 @@ class ResourcesConfiguratorFunctionalTest {
     @Test
     void fabricProcessResourcesShipsSourceClassTweaker() throws IOException {
         // Counterpart to the NeoForge exclude check: on Fabric the
-        // consumer's .classtweaker IS the runtime artifact, so
-        // SPEC §5.17.4's exclude does NOT apply — the file flows
-        // through processResources as a normal resource.
+        // consumer's .classtweaker IS the runtime artifact, so the NeoForge
+        // exclude does NOT apply — the file flows through processResources
+        // as a normal resource.
         File scanFile = new File(projectDir, "stub-scan.json");
         write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{}}");
 
@@ -418,7 +418,7 @@ class ResourcesConfiguratorFunctionalTest {
 
     @Test
     void neoforgeFabricOnlyDirectivesSkippedFromAtOutput() throws IOException {
-        // SPEC §5.17.7: inject-interface and extend-enum have no AT analog;
+        // inject-interface and extend-enum have no AT analog;
         // they're silently dropped from the AT-side output. README
         // documents this as Fabric-only. End-to-end check that the
         // populate task respects the call-out.
@@ -479,7 +479,7 @@ class ResourcesConfiguratorFunctionalTest {
 
     @Test
     void fabricClassTweakerManifestFieldPointsAtClassTweakerFile() throws IOException {
-        // SPEC §5.17 step 3 (Fabric): when the consumer ships a
+        // On Fabric: when the consumer ships a
         // {modId}.classtweaker, populateModResources writes the file
         // through AND patches the fabric.mod.json's top-level
         // `accessWidener` field to point at it. The JSON field name
@@ -529,7 +529,7 @@ class ResourcesConfiguratorFunctionalTest {
 
     @Test
     void neoforgeAccessTransformerEntryEmittedInPatchedManifestFromClassTweakerSource() throws IOException {
-        // SPEC §5.17 step 3 (NeoForge/Forge): a root-level
+        // On NeoForge/Forge: a root-level
         // [[accessTransformers]] file = "..." entry pointing at the
         // META-INF/accesstransformer.cfg the populate task wrote from
         // the consumer's .classtweaker source.
@@ -620,11 +620,9 @@ class ResourcesConfiguratorFunctionalTest {
 
     @Test
     void fabricLibraryClassTweakerMergedWithConsumerOnOutputPath() throws IOException {
-        // SPEC §5.17.5 (Fabric): bundled library ships its own
-        // {libNamespace}.classtweaker; populate merges with consumer's
-        // class tweaker and writes the union back at the consumer's
-        // path. Consumer entries win on collisions per SPEC §5.4
-        // "consumer wins" direction.
+        // On Fabric: bundled library ships its own {libNamespace}.classtweaker;
+        // populate merges with consumer's class tweaker and writes the union
+        // back at the consumer's path. Consumer entries win on collisions.
         File libJar = new File(projectDir, "fixtures/samplelib-core-1.0.0+26.1.jar");
         libJar.getParentFile().mkdirs();
         try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
@@ -696,11 +694,10 @@ class ResourcesConfiguratorFunctionalTest {
 
     @Test
     void neoforgeLibraryClassTweakerMergedAndTranslatedToAt() throws IOException {
-        // SPEC §5.17.5 (NeoForge / Forge): merge consumer + library class
-        // tweakers, then translate the union to AT. The library's
-        // Fabric-only directives are still parsed (and would round-trip
-        // on Fabric) but get dropped from the AT-side output per
-        // SPEC §5.17.7.
+        // On NeoForge / Forge: merge consumer + library class tweakers, then
+        // translate the union to AT. The library's Fabric-only directives are
+        // still parsed (and would round-trip on Fabric) but get dropped from
+        // the AT-side output.
         File libJar = new File(projectDir, "fixtures/samplelib-core-1.0.0+26.1.jar");
         libJar.getParentFile().mkdirs();
         try (var os = java.nio.file.Files.newOutputStream(libJar.toPath());
@@ -765,7 +762,7 @@ class ResourcesConfiguratorFunctionalTest {
         // Library's accessible-class entry also translates.
         assertTrue(content.contains("public net.minecraft.world.level.Level"),
                 "Library access merged + translated: " + content);
-        // Library's inject-interface entry is dropped per SPEC §5.17.7.
+        // Library's inject-interface entry is dropped (no AT analog).
         assertFalse(content.contains("inject-interface"),
                 "Library inject-interface stripped from AT: " + content);
         assertFalse(content.contains("MyMarker"),
@@ -774,7 +771,7 @@ class ResourcesConfiguratorFunctionalTest {
 
     @Test
     void consumerEntriesWinOnCollisionWithLibraryEntries() throws IOException {
-        // SPEC §5.4 "consumer wins" tie-breaking: when both consumer and
+        // Consumer-wins tie-breaking: when both consumer and
         // library declare the same canonical entry, the consumer's wins.
         // We probe this via the transitive flag — library declares the
         // entry transitively, consumer declares it non-transitively;
@@ -848,7 +845,7 @@ class ResourcesConfiguratorFunctionalTest {
 
     @Test
     void libraryModeShipsClassTweakerSourceAndOmitsManifestField() throws IOException {
-        // SPEC §5.17.6: in library mode, the project authors a
+        // In library mode, the project authors a
         // {libNamespace}.classtweaker and it flows through to the
         // published JAR via the standard processResources path. The
         // library's own fabric.mod.json does NOT get an `accessWidener`

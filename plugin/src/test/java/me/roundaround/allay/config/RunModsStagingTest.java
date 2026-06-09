@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 
 /**
- * Unit coverage for {@link RunModsStaging} — the AL-051 run/mods staging that
+ * Unit coverage for {@link RunModsStaging} — the run/mods staging that
  * deletes a prior version's jar before copying in the freshly built one, so a
  * mod-version bump (the version is part of the archive filename) doesn't leave
  * two copies in {@code run/mods/} for the loader to boot as duplicates.

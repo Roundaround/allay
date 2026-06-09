@@ -183,7 +183,7 @@ class IntelliJRunConfigWriterTest {
 
     @Test
     void renderGradleTaskQualifiesTaskPathForSubproject() {
-        // AL-013 multi-subproject: gradleProjectPath = ":fabric" → the
+        // Multi-subproject: gradleProjectPath = ":fabric" → the
         // IDE invocation must be ":fabric:runClientNoMod" (not the
         // root-only ":runClientNoMod" which doesn't resolve when the
         // task lives on a subproject).

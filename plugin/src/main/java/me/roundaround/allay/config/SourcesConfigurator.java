@@ -23,10 +23,9 @@ import java.io.File;
 import java.nio.file.Path;
 
 /**
- * Wires AL-011 ({@code genGameSources{Profile}}) and AL-012
- * ({@code genPatchedGameSources}).
+ * Wires {@code genGameSources{Profile}} and {@code genPatchedGameSources}.
  *
- * <h2>AL-011: per-profile global cache</h2>
+ * <h2>Per-profile global cache</h2>
  *
  * The decompile step is isolated per {@link DecompileProfile} because
  * the NeoForm-compatible Vineflower configuration (plugin pack with
@@ -42,7 +41,7 @@ import java.nio.file.Path;
  * A multi-loader build runs at most two decompiles (one per profile);
  * NeoForge + Forge collapse to one.
  *
- * <h2>AL-012: project-local patched cache</h2>
+ * <h2>Project-local patched cache</h2>
  *
  * {@code genPatchedGameSources} is registered per-applying-project
  * (no hoist) because the patches are derived from THIS project's
@@ -110,7 +109,7 @@ public final class SourcesConfigurator implements Configurator {
             cfg.setCanBeResolved(true);
             cfg.setDescription(
                     "Vineflower decompiler classpath for genGameSources"
-                            + profile.pascalCase() + " (AL-011 " + profile.id() + " profile).");
+                            + profile.pascalCase() + " (" + profile.id() + " profile).");
         });
         root.getDependencies().add(configName, VINEFLOWER_COORDINATES);
         if (profile == DecompileProfile.NEOFORM) {
@@ -152,7 +151,7 @@ public final class SourcesConfigurator implements Configurator {
                         tasks.named("mergeMinecraftJars", MergeMinecraftJarsTask.class);
                 task.getClientJar().set(mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));
             } else if (profile == DecompileProfile.FABRIC) {
-                // AL-055: decompile Fabric's own stitch-merged jar (@Environment),
+                // Decompile Fabric's own stitch-merged jar (@Environment),
                 // so the IDE sources match the compile jar and match Fabric Loom.
                 TaskProvider<MergeMinecraftJarsFabricTask> mergeJarsFabric =
                         tasks.named("mergeMinecraftJarsFabric", MergeMinecraftJarsFabricTask.class);

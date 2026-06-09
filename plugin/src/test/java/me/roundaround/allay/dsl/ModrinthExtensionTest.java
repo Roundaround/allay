@@ -139,7 +139,7 @@ class ModrinthExtensionTest {
         child.inheritFrom(parent);
 
         // Explicit .set(...) overrides the convention entirely —
-        // standard Gradle Property semantics (SPEC §4.0 override rules).
+        // standard Gradle Property semantics (convention override rules).
         child.getDependencies().getRequired().set(Set.of("modmenu"));
 
         assertEquals(Set.of("modmenu"), child.getDependencies().getRequired().get(),

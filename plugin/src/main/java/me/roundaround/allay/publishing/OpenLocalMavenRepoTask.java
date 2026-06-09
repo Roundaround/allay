@@ -18,7 +18,7 @@ import java.nio.file.Paths;
 
 /**
  * Opens the consumer mod's Maven Local artifact directory in the OS's
- * default file explorer (SPEC §6). Useful after running
+ * default file explorer. Useful after running
  * {@code publishToMavenLocal} when the developer wants to inspect what
  * actually got published, or to grab the JAR for manual sideloading
  * into a test environment.

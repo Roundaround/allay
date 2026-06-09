@@ -39,7 +39,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * AL-012: take the raw decompiled MC sources from AL-011's shared cache
+ * Takes the raw decompiled MC sources from the shared cache
  * and produce a project-local patched copy that reflects the consumer's
  * interface injections and Class Tweaker directives.
  *
@@ -81,15 +81,15 @@ public abstract class GenPatchedGameSourcesTask extends DefaultTask {
 
     public GenPatchedGameSourcesTask() {
         setDescription(
-                "Patch AL-011's raw MC sources with this project's @InjectedInterface "
+                "Patch the raw MC sources with this project's @InjectedInterface "
                         + "declarations and Class Tweaker directives; write the result to the "
-                        + "project-local sources cache. AL-012.");
+                        + "project-local sources cache.");
         getStripDistMarkerAnnotations().convention(true);
     }
 
     /**
-     * The raw decompiled sources JAR from {@code genGameSources}
-     * (AL-011). Treated as immutable input — the patcher copies through
+     * The raw decompiled sources JAR from {@code genGameSources}.
+     * Treated as immutable input — the patcher copies through
      * every entry, modifying only the .java files that match a planned
      * edit.
      */
@@ -240,8 +240,8 @@ public abstract class GenPatchedGameSourcesTask extends DefaultTask {
         Path dir = getReportDir().get().getAsFile().toPath();
         Files.createDirectories(dir);
         StringBuilder sb = new StringBuilder();
-        sb.append("AL-012 patch plan summary\n");
-        sb.append("=========================\n\n");
+        sb.append("Patch plan summary\n");
+        sb.append("==================\n\n");
         sb.append("Patched .java entries: ").append(patchedEntries).append("\n");
         sb.append("Targeted classes:      ").append(plan.targetedClasses().size()).append("\n\n");
         sb.append("Interface injections (target → interfaces):\n");

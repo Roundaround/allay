@@ -25,7 +25,7 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * AL-010 half 2: fetcher for the canonical mavens + the Fabric meta API
+ * Fetcher for the canonical mavens + the Fabric meta API
  * that publish each ecosystem's latest stable version. The
  * {@code :allayResolveVersions} task drives this class to populate the
  * per-user version cache at

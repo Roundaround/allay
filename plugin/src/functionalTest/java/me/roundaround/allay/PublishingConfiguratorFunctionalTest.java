@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * SPEC §5.8 — Maven publishing wiring. The actual publish workflow is
+ * Maven publishing wiring. The actual publish workflow is
  * Gradle's, so we test the wiring contract: the publication is registered
  * with the right coordinates, the remote repo is registered with
  * password creds, the convenience aliases exist, and the
@@ -64,7 +64,7 @@ class PublishingConfiguratorFunctionalTest {
                 "publishLocal registered when creds are set (mavenLocal is always available): " + out);
         assertFalse(out.contains("publishRelease "),
                 "publishRelease NOT registered without selfHostedMavenUrl — the plugin "
-                        + "no longer ships with a single-tenant default URL (AL-006): " + out);
+                        + "no longer ships with a single-tenant default URL: " + out);
         assertTrue(out.contains("openMavenLocalRepo"),
                 "openMavenLocalRepo still registered: " + out);
     }
@@ -163,7 +163,7 @@ class PublishingConfiguratorFunctionalTest {
 
         String out = run("printRepos").getOutput();
         assertTrue(out.contains("REPOS: (none)"),
-                "No remote repo registered without selfHostedMavenUrl (AL-006): " + out);
+                "No remote repo registered without selfHostedMavenUrl: " + out);
     }
 
     @Test

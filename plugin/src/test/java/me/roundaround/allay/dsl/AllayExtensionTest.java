@@ -77,7 +77,7 @@ class AllayExtensionTest {
         assertFalse(ext.isLibraryMode(),
                 "library-mode flag defaults to false (consumer-mod path)");
         assertFalse(ext.isLoaderNeutralLibraryMode(),
-                "loader-neutral library-mode flag defaults to false (TR-003)");
+                "loader-neutral library-mode flag defaults to false");
 
         ext.libraryMode();
         assertTrue(ext.isLibraryMode(),
@@ -88,7 +88,7 @@ class AllayExtensionTest {
         AllayExtension neutralExt = newExtension();
         neutralExt.loaderNeutralLibraryMode();
         assertTrue(neutralExt.isLoaderNeutralLibraryMode(),
-                "loaderNeutralLibraryMode() sets the loader-neutral flag (TR-003)");
+                "loaderNeutralLibraryMode() sets the loader-neutral flag");
         assertFalse(neutralExt.isLibraryMode(),
                 "loaderNeutralLibraryMode() does NOT touch the per-loader library flag");
     }

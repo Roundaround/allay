@@ -13,7 +13,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 
 /**
- * AL-010 half 2: maintainer-invoked Gradle task that fetches the
+ * Maintainer-invoked Gradle task that fetches the
  * latest stable per-MC versions from the canonical mavens + the Fabric
  * meta API and writes them to the per-user version cache.
  *

@@ -18,8 +18,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * AL-015: registers {@code patchGameJarForInjection} and wires its
- * output onto the consumer's {@code compileOnly} classpath. Pairs with
+ * Registers {@code patchGameJarForInjection} and wires its output onto
+ * the consumer's {@code compileOnly} classpath. Pairs with
  * {@link GameArtifactConfigurator}'s split client-JAR wiring: the raw
  * Mojang JAR stays on {@code runtimeOnly} (loader applies tweaks at
  * class load), the patched JAR goes on {@code compileOnly} so the Java
@@ -91,7 +91,7 @@ public final class PatchGameJarConfigurator implements Configurator {
                                 properties.minecraftVersion.get());
                         task.getRawClientJar().set(install.getInstallDirectory().file(relPath));
                     } else if (loader == LoaderProfile.FABRIC) {
-                        // AL-055: Fabric compiles against its own stitch-merged jar
+                        // Fabric compiles against its own stitch-merged jar
                         // (@Environment, matching Loom) — never the NeoForge
                         // installertools merge (whose @OnlyIn is unresolvable here).
                         task.getRawClientJar().set(
@@ -105,7 +105,7 @@ public final class PatchGameJarConfigurator implements Configurator {
                 });
 
         // Auto-detect the consumer's `.classtweaker` source — same
-        // afterEvaluate resolution SourcesConfigurator uses for AL-012's
+        // afterEvaluate resolution SourcesConfigurator uses for
         // genPatchedGameSources. Registered at apply time so the
         // afterEvaluate runs before the project finalizes, and the
         // returned TaskProvider's configure block doesn't try to
@@ -138,7 +138,7 @@ public final class PatchGameJarConfigurator implements Configurator {
      * {@code @InjectedInterface} declarations, so excluding them is
      * also semantically correct.
      *
-     * <p>The root-project carve-out is for AL-035 umbrella mode: the
+     * <p>The root-project carve-out is for umbrella mode: the
      * umbrella's {@code generateConstants} task writes
      * {@code {umbrella}/build/generated/sources/java/constants-common} and
      * each loader subproject's main source set picks it up via srcDir. That

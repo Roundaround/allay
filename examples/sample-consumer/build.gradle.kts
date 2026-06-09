@@ -53,7 +53,7 @@ allay {
 }
 
 // Resolve the published Trove artifacts (trove-bom / trove-datagen) from
-// Maven Local. Allay registers its own repositories per SPEC §5.2 (with an
+// Maven Local. Allay registers its own repositories (with an
 // exclusive-content carve-out for the Allay plugin artifact only), so the
 // consumer adds Maven Local here for the Trove libraries it bundles.
 repositories {

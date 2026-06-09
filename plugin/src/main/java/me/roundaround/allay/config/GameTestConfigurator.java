@@ -70,7 +70,7 @@ import java.util.stream.Collectors;
  *       totals line), then fails the build itself on any failure — so the
  *       overview is the last thing the task prints rather than being pre-empted
  *       by JavaExec's default non-zero-exit handling. {@code runServerGameTests}
- *       keeps that default (its path is still scaffolding — TR-025).</li>
+ *       keeps that default (its path is still scaffolding).</li>
  *   <li>Disables a task when its half of the {@code allay { gametest { … } }}
  *       DSL is off (or game testing is disabled entirely).</li>
  * </ul>
@@ -124,7 +124,7 @@ public final class GameTestConfigurator implements Configurator {
         // createSourceSet defaults true; when a consumer sets it false the source
         // set stays present but inert. The test framework is a gametest-scope
         // dep, NEVER libBundle, so it is never shaded into the SHIPPED mod jar —
-        // under AL-051 it is instead shaded into a SEPARATE, test-only jar
+        // it is instead shaded into a SEPARATE, test-only jar
         // (gametestShadowJar) that is relocated + staged only for the test runs.
         SourceSet gametestSourceSet = createGameTestSourceSet(project);
 
@@ -144,10 +144,10 @@ public final class GameTestConfigurator implements Configurator {
                     task.dependsOn(gametestSourceSet.getClassesTaskName());
                 });
 
-        // AL-051: the relocated, test-only mod jar. Built from the gametest
-        // library (trove-{loader}-gametest) + the consumer's gametest test
-        // classes, relocated into the consumer's bundled-library namespace so
-        // its references resolve against the consumer's relocated trove-core at
+        // The relocated, test-only mod jar. Built from the gametest library
+        // (trove-{loader}-gametest) + the consumer's gametest test classes,
+        // relocated into the consumer's bundled-library namespace so its
+        // references resolve against the consumer's relocated trove-core at
         // runtime. configureTestTask stages it into run/mods/ for the test runs.
         TaskProvider<ShadowJar> gametestShadowJar =
                 registerGameTestShadowJar(project, gametestSourceSet);
@@ -234,7 +234,7 @@ public final class GameTestConfigurator implements Configurator {
     }
 
     /**
-     * Register the {@code gametestShadowJar} task (AL-051): a Shadow jar that
+     * Register the {@code gametestShadowJar} task: a Shadow jar that
      * bundles the game-test library (trove-{loader}-gametest) plus the
      * consumer's gametest test classes, relocated into the consumer's
      * bundled-library namespace ({@code <groupId>.<modId>.<libShortName>}) so it
@@ -261,7 +261,7 @@ public final class GameTestConfigurator implements Configurator {
             c.setCanBeResolved(true);
             c.setCanBeConsumed(false);
             c.setTransitive(true);
-            c.setDescription("Internal (AL-051): the relocatable game-test library "
+            c.setDescription("Internal: the relocatable game-test library "
                     + "(trove-{loader}-gametest) shaded into gametestShadowJar. The consumer's "
                     + "directly-declared gametest deps only — no inherited implementation / "
                     + "libBundle deps, so trove-common is never re-bundled.");
@@ -289,7 +289,7 @@ public final class GameTestConfigurator implements Configurator {
                     : project.provider(java.util.Set::of);
 
             task.setGroup(AllayTaskGroups.TEST);
-            task.setDescription("Builds the relocated, test-only game-test mod jar (AL-051): "
+            task.setDescription("Builds the relocated, test-only game-test mod jar: "
                     + "trove-gametest + the gametest source set, relocated into the consumer's "
                     + "bundled-library namespace.");
             // Shade ONLY the narrow gametest config + the consumer's gametest
@@ -429,7 +429,7 @@ public final class GameTestConfigurator implements Configurator {
             return;
         }
 
-        // AL-051: stage the relocated gametest mod jar into the SAME run/mods/
+        // Stage the relocated gametest mod jar into the SAME run/mods/
         // the consumer's main shadowJar is staged into (by RunConfigConfigurator).
         // Capture only the archive Provider<File> (resolved at task time), never
         // the Task, for config-cache safety.

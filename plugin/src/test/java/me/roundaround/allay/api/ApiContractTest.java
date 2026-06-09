@@ -18,9 +18,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Pins the wire-level shape of every public API annotation so that any
  * change — target set, retention, member name, member type, or declared
- * constants — fails the build. SPEC §7 requires ABI stability across
- * non-major plugin releases; a failure here means the change must coincide
- * with a major version bump.
+ * constants — fails the build. ABI stability across non-major plugin releases
+ * is required; a failure here means the change must coincide with a major
+ * version bump.
  */
 class ApiContractTest {
 

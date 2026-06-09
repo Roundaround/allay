@@ -15,8 +15,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Wiring-only coverage for {@code genGameSources} (AL-011) and
- * {@code genPatchedGameSources} (AL-012). Doesn't actually invoke
+ * Wiring-only coverage for {@code genGameSources} and
+ * {@code genPatchedGameSources}. Doesn't actually invoke
  * Vineflower (that would need a real client.jar download and pull
  * Maven Central in); only verifies the task graph is shaped correctly
  * and the hoist / per-project split matches what
@@ -136,12 +136,10 @@ class SourcesConfiguratorFunctionalTest {
 
     @Test
     void patchedSourcesOutputFollowsLoomConvention() throws IOException {
-        // SPEC §5.18.2 — output filename mirrors Loom's
-        // `<jarbase>-sources.jar` convention so IntelliJ's
-        // "Choose Sources..." dialog defaults to it. Output lives in
-        // the per-project game-cache shadow so AL-015's eventual
-        // patched bytecode JAR (`client.jar`) can land alongside as a
-        // true single-directory sibling.
+        // Output filename mirrors Loom's `<jarbase>-sources.jar` convention so
+        // IntelliJ's "Choose Sources..." dialog defaults to it. Output lives in
+        // the per-project game-cache shadow so the eventual patched bytecode
+        // JAR (`client.jar`) can land alongside as a true single-directory sibling.
         writeBuild("""
                 tasks.register("printPatchedOutput") {
                     val provider = tasks.named("genPatchedGameSources",

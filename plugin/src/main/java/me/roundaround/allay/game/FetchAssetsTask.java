@@ -22,7 +22,7 @@ import java.util.Map;
 
 /**
  * Downloads every asset object referenced by the asset index in parallel
- * via Gradle's Worker API (SPEC §5.15 step 6). Each object is content-
+ * via Gradle's Worker API (step 6). Each object is content-
  * addressed by its SHA-1 and lands at
  * {@code {gameCache}/assets/objects/{prefix}/{hash}}.
  *

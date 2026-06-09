@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * AL-010 half 2: per-source fetcher tests against a localhost HTTP
+ * Per-source fetcher tests against a localhost HTTP
  * server seeded with fixture responses. The {@link VersionFetcher}
  * accepts a per-test {@link VersionFetcher.Endpoints} record, so each
  * test can point the five source URLs at its own fixture without any

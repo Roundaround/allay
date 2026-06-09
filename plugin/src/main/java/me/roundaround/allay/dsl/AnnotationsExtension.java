@@ -7,11 +7,10 @@ import org.gradle.api.provider.Property;
 import javax.inject.Inject;
 
 /**
- * Toggles for the annotation-driven auto-registration features
- * (SPEC §4.4). All three sub-features and the parent flag default to
- * enabled.
+ * Toggles for the annotation-driven auto-registration features.
+ * All three sub-features and the parent flag default to enabled.
  *
- * <p>Propagation rules from the spec:
+ * <p>Propagation rules:
  * <ul>
  *   <li><b>Parent → children:</b> disabling the parent disables every
  *       child's effective state regardless of the child's own flag.</li>
@@ -94,10 +93,10 @@ public abstract class AnnotationsExtension {
     }
 
     /**
-     * AL-036 DSL hoist. Wires this extension's managed Properties — both
-     * the parent {@code enabled} flag and each {@link SubFeature}'s
+     * DSL hoist. Wires this extension's managed Properties — both the
+     * parent {@code enabled} flag and each {@link SubFeature}'s
      * {@code enabled} flag — to default to {@code parent}'s values via
-     * {@link Property#convention}. The two propagation rules from §4.4
+     * {@link Property#convention}. The two propagation rules
      * (parent disabled → all children effectively false; all children
      * disabled → parent effectively false) continue to hold against the
      * inherited convention values: {@link #isEnabled()} and its
@@ -128,7 +127,7 @@ public abstract class AnnotationsExtension {
         public abstract Property<Boolean> getEnabled();
 
         /**
-         * AL-036 DSL hoist. Replaces this SubFeature's own
+         * DSL hoist. Replaces this SubFeature's own
          * {@code convention(true)} — when the parent hasn't been
          * overridden either, parent's own {@code convention(true)}
          * is what gets propagated, so the documented default still

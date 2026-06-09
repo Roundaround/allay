@@ -4,7 +4,7 @@ import me.roundaround.allay.AllayProperties;
 import org.gradle.api.Project;
 
 /**
- * Applies the stock Gradle plugins Allay layers on top of (SPEC §2.1):
+ * Applies the stock Gradle plugins Allay layers on top of:
  * {@code java-library} unconditionally, {@code maven-publish} only when
  * Maven credentials are configured. The shading plugin
  * ({@code com.gradleup.shadow}) is deferred to the library-bundling phase

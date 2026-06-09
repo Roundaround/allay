@@ -18,7 +18,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
 /**
- * step 1 (SPEC §5.20.1): extract the {@code patches/**}{@code /*.java.patch}
+ * Extracts the {@code patches/**}{@code /*.java.patch}
  * tree from a resolved NeoForge or Forge userdev JAR.
  *
  * <h2>Output layout</h2>
@@ -61,7 +61,7 @@ public abstract class ExtractLoaderPatchesTask extends DefaultTask {
         setDescription(
                 "Extract the patches/**/*.java.patch tree from the resolved NeoForge or Forge "
                         + "userdev JAR into <gradleUserHome>/caches/allay/loader/{loader}/{loaderVer}/patches/. "
-                        + "SPEC §5.20.1.");
+                        + "Extract patches/**/*.java.patch from the userdev JAR.");
     }
 
     /**

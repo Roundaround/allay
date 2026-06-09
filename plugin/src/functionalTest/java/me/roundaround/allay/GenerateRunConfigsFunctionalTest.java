@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * End-to-end coverage for the {@code generateRunConfigs} task wired in
- * {@code RunConfigConfigurator} (SPEC §5.16). Drives the task via
+ * {@code RunConfigConfigurator}. Drives the task via
  * Gradle TestKit and inspects the emitted IDE files. The first test
  * downloads real Mojang artifacts (~100MB) into the static shared
  * {@link #gradleUserHome}; subsequent tests reuse the warm cache.
@@ -125,7 +125,7 @@ class GenerateRunConfigsFunctionalTest {
         assertTrue(new File(runConfigsDir, "server.xml").exists(),
                 "canonical server.xml emitted");
         assertFalse(new File(runConfigsDir, "clientWithDevLogin.xml").exists(),
-                "DevLogin sibling retired in favor of :runClientAuthenticated (AL-032)");
+                "DevLogin sibling retired in favor of :runClientAuthenticated");
 
         // The authenticated sibling is sanitized "client (authenticated)"
         // → "client__authenticated_".xml (sanitizeFileName replaces
@@ -181,13 +181,12 @@ class GenerateRunConfigsFunctionalTest {
 
     @Test
     void emitsNoModSpecsAsGradleRunConfigurationsInIdeaAndEclipse() throws IOException {
-        // AL-013: runClient[Server]NoMod must launch with the consumer's
-        // mod NOT on the classpath. The JavaExec side already omits the
-        // source-set output, but an Application-style IDE config would
-        // have the IDE rebuild classpath from the module's mainSourceSet
-        // at IDE-launch time and pull the mod back in. The fix: emit
-        // them as GRADLE_TASK so the IDE invokes the Gradle task
-        // (already correct) rather than building its own JVM launch.
+        // runClient[Server]NoMod must launch with the consumer's mod NOT on the
+        // classpath. The JavaExec side already omits the source-set output, but
+        // an Application-style IDE config would have the IDE rebuild classpath
+        // from the module's mainSourceSet at IDE-launch time and pull the mod
+        // back in. The fix: emit them as GRADLE_TASK so the IDE invokes the
+        // Gradle task (already correct) rather than building its own JVM launch.
         new File(projectDir, ".idea").mkdirs();
         new File(projectDir, ".project").createNewFile();
         primeStubs("0.16.0", "fabric");

@@ -22,13 +22,13 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- *  (SPEC §5.20): apply NeoForge / Forge source-level
+ * Apply NeoForge / Forge source-level
  * access-transformer files to a decompiled MC source tree via
  * NeoForge's Java Source Transformer (JST).
  *
  * <h2>Why source-level (not bytecode-level)</h2>
  *
- * The original SPEC §5.20.1 sketched ATs as a bytecode pass parallel
+ * The original design sketched ATs as a bytecode pass parallel
  * to {@code patchGameJarForInjection}. Field investigation against
  * the actual NeoForge userdev pipeline showed ATs need to be applied
  * to <em>source</em> BEFORE the loader's userdev patches apply —
@@ -36,7 +36,7 @@ import java.util.stream.Stream;
  * visibility, e.g. {@code boolean isDown} from a {@code default} AT
  * directive) don't match Vineflower's output (which preserves the
  * raw Mojang {@code private boolean isDown}). The post-compile
- * bytecode-level pass that the SPEC originally described is
+ * bytecode-level pass originally described is
  * unnecessary because source ATs round-trip cleanly through
  * {@code javac} — compiling AT-modified source produces AT-modified
  * bytecode by construction.

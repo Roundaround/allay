@@ -50,7 +50,7 @@ import java.util.concurrent.Callable;
  * for the configured loader, plus the {@link GenerateRunConfigsTask
  * generateRunConfigs} task that emits IDE run-config files and the
  * three account-management tasks ({@code allayLogin} /
- * {@code allayLogout} / {@code allayWhoami}) under SPEC §5.12 / §5.16.
+ * {@code allayLogout} / {@code allayWhoami}).
  *
  * <p>The placeholder {@code runClient} keeps the Mojang-style fallback
  * args ({@code --username Player --accessToken 0}) so a fresh checkout
@@ -159,7 +159,7 @@ public final class RunConfigConfigurator implements Configurator {
                     "server", server, runDir, version));
             specs.add(buildAuthenticatedSpec(project, "runClientAuthenticated",
                     "client (authenticated)"));
-            // AL-013: no-mod siblings. The JavaExec side omits the consumer
+            // No-mod siblings. The JavaExec side omits the consumer
             // source-set output + libBundle from the classpath
             // (registerJavaExecTask's noMod=true branch), but if the IDE
             // emission stayed Application-style the IDE would rebuild
@@ -179,7 +179,7 @@ public final class RunConfigConfigurator implements Configurator {
             return specs;
         });
 
-        // AL-045: Forge's fmlearlydisplay inits GLFW before MC's
+        // Forge's fmlearlydisplay inits GLFW before MC's
         // GLX._initGlfw can hint GLFW_PLATFORM_X11, crashing on
         // Wayland. Disable the splash via fml.toml on Linux when the
         // opt-out property is true (default).
@@ -212,7 +212,7 @@ public final class RunConfigConfigurator implements Configurator {
                 sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
                 /*authenticated*/ true, credentialsFile, /*noMod*/ false);
 
-        // AL-013: no-mod siblings of runClient / runServer. Same JavaExec
+        // No-mod siblings of runClient / runServer. Same JavaExec
         // shape but with the consumer's source-set output omitted from the
         // classpath, so the loader still launches and discovers built-in
         // mods (loader itself, runtime libraries) but does NOT find the
@@ -401,7 +401,7 @@ public final class RunConfigConfigurator implements Configurator {
                 // explicitly. NeoForge / Forge get the patched MC via
                 // their launch profile.
                 //
-                // AL-055: use the SAME stitch-merged jar Fabric compiles and
+                // Use the SAME stitch-merged jar Fabric compiles and
                 // decompiles against (joined-fabric.jar, @Environment), not the
                 // installertools merge (joined.jar, @OnlyIn) the NeoForge
                 // baseline produces. The class sets are identical, but Fabric's
@@ -434,7 +434,7 @@ public final class RunConfigConfigurator implements Configurator {
                     //    fabric-loader's startup tripwires fail with
                     //    "duplicate <library> classes found on classpath".
                     //
-                    // 2. libBundle (AL-051 / Option B). libBundle is on
+                    // 2. libBundle (Option B). libBundle is on
                     //    runtimeClasspath via its extendsFrom wiring, but under
                     //    uniform shaded staging the consumer mod — with the
                     //    bundled libraries shaded + RELOCATED inside — is
@@ -497,7 +497,7 @@ public final class RunConfigConfigurator implements Configurator {
                 }
                 Configuration libBundle = project.getConfigurations().findByName("libBundle");
                 if (!noMod) {
-                    // Option B (AL-051 / Allay SPEC §5.16): all three loaders
+                    // Option B: all three loaders
                     // deliver the consumer mod the same way — stage the built
                     // mod JAR into <runDir>/mods/, where each loader's
                     // production mods-folder locator discovers it (Forge +
@@ -554,15 +554,14 @@ public final class RunConfigConfigurator implements Configurator {
                 } else if (libBundle != null) {
                     // noMod: consumer's mod isn't loaded, so libBundle
                     // routing is irrelevant — fall through to system
-                    // classpath (matches the existing AL-013 no-mod
-                    // assumption that no consumer code runs).
+                    // classpath (no consumer code runs in no-mod mode).
                     task.classpath(libBundle);
                 }
                 return;
             }
             FileCollection runtimeClasspath = runtimeClasspathWithLoaderPatches(project);
             if (noMod) {
-                // AL-013 no-mod: classpath = loader / game / library deps
+                // No-mod: classpath = loader / game / library deps
                 // only. The consumer's source-set output (which contains
                 // the compiled mod classes AND the FMJ / mods.toml the
                 // loader auto-discovers) is deliberately omitted.
@@ -1012,7 +1011,7 @@ public final class RunConfigConfigurator implements Configurator {
 
     /**
      * Build the spec for one of the {@code run{Client,Server}NoMod}
-     * siblings (AL-013), marked
+     * siblings, marked
      * {@link RunConfigSpec.LaunchStyle#GRADLE_TASK} so the IDE writers
      * emit a Gradle-task wrapper. The Gradle task's {@code noMod=true}
      * branch in {@link #registerJavaExecTask} already omits the
@@ -1078,7 +1077,7 @@ public final class RunConfigConfigurator implements Configurator {
             return Map.of();
         }
         DependencyHandler dependencies = project.getDependencies();
-        // AL-010 sentinel resolution; see AllayProperties#resolvedLoaderVersion.
+        // Sentinel resolution; see AllayProperties#resolvedLoaderVersion.
         String coord = activeLoader.launcherCoordinate(
                 properties.resolvedLoaderVersion().get(), properties.minecraftVersion.get()) + ":userdev@jar";
 

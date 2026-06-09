@@ -25,12 +25,12 @@ gradle -p examples/sample-consumer help --configuration-cache --warning-mode=fai
 
 ## What it demonstrates
 
-- Required gradle.properties surface (SPEC §3.1).
+- Required gradle.properties surface.
 - The `allay { … }` DSL: `constants { put(…) }`, `annotations { … }`, `modrinth { … }`, `curseforge { … }`, `release { … }`.
 - `@Entrypoint`-annotated classes for both `MAIN` and `CLIENT`.
 - A `@Mixin` + `implements Mountable` pair that drives `updateInterfaceInjections`.
 - A `@MixinEnv(CLIENT)` override.
 - A library-bundling block (commented out — uncomment after you've published [`sample-library`](../sample-library/) to Maven Local).
-- A consumer-side [`sampleconsumer.classtweaker`](src/main/resources/sampleconsumer.classtweaker) (SPEC §5.17). On Fabric the file is copied through verbatim and `fabric.mod.json` gains an `accessWidener` field pointing at it. On NeoForge / Forge Allay parses and translates to `META-INF/accesstransformer.cfg` and patches the TOML manifest's `[[accessTransformers]]` array. When the library-bundling block above is active, the [`samplelib.classtweaker`](../sample-library/src/main/resources/samplelib.classtweaker) entries merge into the consumer's output. See the README's "Class Tweakers — Fabric-only features" table for the directives that don't survive translation.
+- A consumer-side [`sampleconsumer.classtweaker`](src/main/resources/sampleconsumer.classtweaker). On Fabric the file is copied through verbatim and `fabric.mod.json` gains an `accessWidener` field pointing at it. On NeoForge / Forge Allay parses and translates to `META-INF/accesstransformer.cfg` and patches the TOML manifest's `[[accessTransformers]]` array. When the library-bundling block above is active, the [`samplelib.classtweaker`](../sample-library/src/main/resources/samplelib.classtweaker) entries merge into the consumer's output. See the README's "Class Tweakers — Fabric-only features" table for the directives that don't survive translation.
 
 The placeholder game classes under `placeholder/` exist so the sample compiles without pulling in the real Minecraft JAR. Replace them with the real game class FQNs (e.g. `net.minecraft.entity.Entity`) when you're targeting actual surfaces.

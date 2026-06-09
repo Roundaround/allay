@@ -41,7 +41,7 @@ public final class UnifiedDiffApplier {
      * output. The applier's ambiguity check (loud throw when more than
      * one offset matches) defends against false positives in the wider
      * window. 200 is empirically the smallest value that lets the NeoForge
-     * 26.1.2.41-beta patch set apply against AL-011's
+     * 26.1.2.41-beta patch set apply against the
      * vineflower-plugins-enabled output; revisit when lands the
      * client+server jar-merge step (PROCESS_MINECRAFT_JAR equivalent)
      * which may close the remaining per-file drift entirely and let us

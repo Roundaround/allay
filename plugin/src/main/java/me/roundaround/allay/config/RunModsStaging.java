@@ -12,7 +12,7 @@ import java.util.List;
 
 /**
  * Stages a built mod jar into a loader's {@code <runDir>/mods/} directory for a
- * dev/test launch (AL-051 "Option B"), removing any PRIOR VERSION of the same
+ * dev/test launch (Option B), removing any PRIOR VERSION of the same
  * artifact first.
  *
  * <p>Allay owns {@code run/mods/} outright — it is gitignored, ephemeral, and the

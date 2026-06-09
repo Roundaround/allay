@@ -30,12 +30,12 @@ import java.util.jar.JarFile;
 import java.util.stream.Stream;
 
 /**
- * SPEC §5.20.1: apply a unified-diff patch set against a
+ * Applies a unified-diff patch set against a
  * decompiled MC source tree, writing a patched .java tree to disk.
  *
  * <h2>Two registration sites</h2>
  *
- * The same task class powers two stages of the §5.20 pipeline (one
+ * The same task class powers two stages of the loader-patch pipeline (one
  * registration each on every NeoForge / Forge loader subproject):
  *
  * <ol>
@@ -77,7 +77,7 @@ import java.util.stream.Stream;
  * entries are dropped (the patched tree is fed into {@code javac},
  * which doesn't need them).
  *
- * <h2>Error contract (SPEC §5.20.3)</h2>
+ * <h2>Error contract</h2>
  *
  * Clean apply or build fail — no "best-effort apply." Parse + hunk
  * failures throw {@link GradleException} with
@@ -89,7 +89,7 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
     public ApplyLoaderPatchesTask() {
         setDescription(
                 "Apply a unified-diff patch set to a decompiled MC source tree "
-                        + "(JAR or directory input); write the patched .java tree. SPEC §5.20.1.");
+                        + "(JAR or directory input); write the patched .java tree.");
     }
 
     /**
@@ -135,7 +135,7 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
      * unpatched source falls through to the output). Useful for
      * surveying how many patches in a set apply against the current
      * pipeline without aborting on the first failure. Default
-     * {@code false} — per SPEC §5.20.3, clean apply or build fail
+     * {@code false} — clean apply or build fail
      * is the production contract. Set via project property
      * {@code -Pallay.loaderpatch.continueOnError=true}.
      */

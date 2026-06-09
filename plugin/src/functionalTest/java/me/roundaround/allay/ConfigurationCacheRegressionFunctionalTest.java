@@ -17,10 +17,9 @@ import java.util.jar.JarOutputStream;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Regression guards for the configuration-cache contract in SPEC's
- * Architectural Commitment 2 ("All work happens in tasks; configuration
- * time only registers them") + the §3.2 default
- * {@code org.gradle.configuration-cache=true}.
+ * Regression guards for the configuration-cache contract (Architectural
+ * Commitment 2: "All work happens in tasks; configuration time only registers
+ * them") + the default {@code org.gradle.configuration-cache=true}.
  *
  * <p>Configuration cache rejects any task that captures a
  * {@code DefaultProject} reference (or anything reachable from it) in a
@@ -37,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p><b>Isolation seeding.</b> Each test disables the Mojang download +
  * patch chain to stay hermetic, but {@code GameSourceAttachConfigurator}
- * (AL-015) declares a synthetic {@code compileOnly} coordinate
+ * Declares a synthetic {@code compileOnly} coordinate
  * ({@code allay.minecraft:patched-client-fabric:<mc>}) whose JAR is
  * normally produced by {@code patchGameJarForInjection}. CC fingerprints
  * {@code compileJava}'s {@code classpath} field at store time even when

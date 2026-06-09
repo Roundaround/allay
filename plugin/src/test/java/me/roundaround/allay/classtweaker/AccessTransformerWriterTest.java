@@ -9,8 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Exercises SPEC §5.17.2 translation table edge-by-edge, plus the
- * §5.17.7 Fabric-only skip behavior. Three load-bearing edges:
+ * Exercises the AT translation table edge-by-edge, plus the
+ * Fabric-only skip behavior. Three load-bearing edges:
  * <ul>
  *   <li>paired-flag merge collapses {@code accessible} + {@code extendable}
  *       on the same class to a single {@code public-f} line;</li>
@@ -39,7 +39,7 @@ class AccessTransformerWriterTest {
 
     @Test
     void accessibleAndExtendableClassCollapseToSinglePublicF() {
-        // SPEC §5.17.2 paired-flag merge: AT can't have two lines for the
+        // Paired-flag merge: AT can't have two lines for the
         // same target, so the translator collapses to one `public-f X`.
         String at = translate(
                 entry(ClassTweaker.Directive.ACCESSIBLE, false,
@@ -53,7 +53,7 @@ class AccessTransformerWriterTest {
 
     @Test
     void accessibleFieldDropsDescriptorOnAt() {
-        // SPEC §5.17.2: AT identifies a field by name alone (Java forbids
+        // AT identifies a field by name alone (Java forbids
         // field overload), so the class-tweaker descriptor is dropped.
         String at = translate(entry(ClassTweaker.Directive.ACCESSIBLE, false,
                 new ClassTweaker.FieldTarget("net/example/Foo", "bar", "I")));
@@ -79,7 +79,7 @@ class AccessTransformerWriterTest {
 
     @Test
     void accessibleMethodConcatenatesDescriptorOntoName() {
-        // SPEC §5.17.2: methods concatenate desc onto name on AT
+        // Methods concatenate desc onto name on AT
         // (class tweaker: `tick ()V` → AT: `tick()V`).
         String at = translate(entry(ClassTweaker.Directive.ACCESSIBLE, false,
                 new ClassTweaker.MethodTarget("net/example/Foo", "tick", "()V")));
@@ -95,7 +95,7 @@ class AccessTransformerWriterTest {
 
     @Test
     void mutableOnlyFieldStillProducesPublicF_AtAsymmetry() {
-        // SPEC §5.17.2 AT asymmetry: AT can't strip final without setting
+        // AT asymmetry: AT can't strip final without setting
         // visibility, so mutable-only emits public-f.
         String at = translate(entry(ClassTweaker.Directive.MUTABLE, false,
                 new ClassTweaker.FieldTarget("net/example/Foo", "bar", "I")));
@@ -111,7 +111,7 @@ class AccessTransformerWriterTest {
 
     @Test
     void transitivePrefixDroppedOnAtSide() {
-        // SPEC §5.17.2: AT has no transitivity. Prefix dropped silently.
+        // AT has no transitivity. Prefix dropped silently.
         String at = translate(entry(ClassTweaker.Directive.ACCESSIBLE, true,
                 new ClassTweaker.ClassTarget("net/example/Foo")));
         assertEquals("public net.example.Foo\n", at);
@@ -119,7 +119,7 @@ class AccessTransformerWriterTest {
 
     @Test
     void injectInterfaceSkippedOnAt_FabricOnlyDirective() {
-        // SPEC §5.17.7: inject-interface has no AT analog. Skipped from
+        // inject-interface has no AT analog. Skipped from
         // AT output entirely — no warning, no error, no line emitted.
         // The directive remains on the ClassTweaker model so library
         // merging still sees it on the Fabric side.
@@ -132,7 +132,7 @@ class AccessTransformerWriterTest {
 
     @Test
     void extendEnumSkippedOnAt_FabricOnlyDirective() {
-        // SPEC §5.17.7: extend-enum has no AT analog. Skipped silently.
+        // extend-enum has no AT analog. Skipped silently.
         String at = translate(entry(ClassTweaker.Directive.EXTEND_ENUM, false,
                 new ClassTweaker.EnumExtensionTarget("net/example/MyEnum", "NEW_CONSTANT")));
         assertEquals("", at,

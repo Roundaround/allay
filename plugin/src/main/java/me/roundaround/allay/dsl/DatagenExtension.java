@@ -35,7 +35,7 @@ public abstract class DatagenExtension {
     public abstract Property<String> getOutputDir();
 
     /**
-     * AL-001-style DSL hoist. Wires this extension's managed Properties to
+     * DSL hoist. Wires this extension's managed Properties to
      * default to {@code parent}'s via {@link Property#convention} so a
      * per-loader subproject under an umbrella inherits the umbrella's
      * {@code datagen { … }} declaration without re-stating it. Each

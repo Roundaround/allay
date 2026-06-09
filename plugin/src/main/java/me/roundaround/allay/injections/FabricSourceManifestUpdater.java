@@ -10,8 +10,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * Source-manifest updater for Fabric's {@code fabric.mod.json}
- * (SPEC §5.13). Writes resolved injected-interface entries into
+ * Source-manifest updater for Fabric's {@code fabric.mod.json}.
+ * Writes resolved injected-interface entries into
  * {@code custom["loom:injected_interfaces"]}, with class names slashed
  * (Fabric/Loom convention) and target keys sorted alphabetically.
  *

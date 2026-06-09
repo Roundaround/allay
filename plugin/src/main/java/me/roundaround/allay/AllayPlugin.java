@@ -47,7 +47,7 @@ public class AllayPlugin implements Plugin<Project> {
         //   - ExtensionsConfigurator: registers the `allay { … }` DSL
         //     extension AND, for subprojects whose parent is also an Allay
         //     project, wires every managed Property to inherit from the
-        //     parent's extension (AL-001 DSL hoist). The umbrella declares
+        //     parent's extension (DSL hoist). The umbrella declares
         //     shared DSL config in its root build.gradle.kts; each loader
         //     subproject's extension picks up those values automatically.
         new BootstrapConfigurator().apply(project);
@@ -67,7 +67,7 @@ public class AllayPlugin implements Plugin<Project> {
             // files), then return without validating required properties or running any
             // further configurator. Use case: a NeoForge subproject that's been
             // temporarily shelved while NeoForge catches up to the parent project's
-            // minecraft_version. SPEC §3.2.
+            // minecraft_version.
             project.getPluginManager().apply("java-library");
             project.getLogger().lifecycle(
                     "Allay disabled for this project (allay_disabled=true). "
@@ -78,7 +78,7 @@ public class AllayPlugin implements Plugin<Project> {
         }
 
         if (isUmbrellaProject(project, properties)) {
-            // Umbrella mode (AL-001 DSL hoist): a project with no `loader_version`
+            // Umbrella mode: a project with no `loader_version`
             // AND at least one subproject can't compile or publish itself, but
             // it CAN host a shared `allay { … }` block whose values flow into
             // each loader subproject's extension via the convention-wiring in
@@ -90,7 +90,7 @@ public class AllayPlugin implements Plugin<Project> {
             // loader_version is genuinely absent by design, and child subprojects
             // run their own validation when their plugin applies.
             //
-            // AL-035 carve-out: the umbrella DOES register a `generateConstants`
+            // The umbrella DOES register a `generateConstants`
             // task so loader subprojects can srcDir-pull its output into their
             // own source sets, putting shared (loader-agnostic) constants into a
             // single generated file rather than three identical per-loader
@@ -110,7 +110,7 @@ public class AllayPlugin implements Plugin<Project> {
         warnIfSentinelCacheMissing(project, properties);
 
         if (properties.loaderNeutral.get()) {
-            // Trove TR-003 loader-neutral library mode: this subproject
+            // Loader-neutral library mode: this subproject
             // publishes a single loader-neutral JAR (no `trove-{loader}-`
             // segment in the coord) rather than one JAR per Fabric / NeoForge
             // / Forge axis. Used for modules whose bytecode is identical
@@ -128,7 +128,7 @@ public class AllayPlugin implements Plugin<Project> {
             // Central + optional Maven Local repos — passing
             // null for activeLoader makes the loader-axis-specific bits in
             // CompilationConfigurator skip themselves via the
-            // activeLoader != null guards added for TR-003), Mojang library
+            // activeLoader != null guards), Mojang library
             // JAR resolution (GameArtifactConfigurator — explicitly loader-
             // agnostic per its plugin-apply comment), patched game JAR
             // (PatchGameJarConfigurator — loader-agnostic; for loader-neutral
@@ -209,7 +209,7 @@ public class AllayPlugin implements Plugin<Project> {
                 new ResourcesConfigurator(properties, activeLoader),
                 new DevWorldConfigurator(),
                 new InterfaceInjectionsConfigurator(activeLoader),
-                // AL-011 + AL-012 source-generation. Hoists `genGameSources`
+                // Source-generation: hoists `genGameSources`
                 // onto the root project (shared with the other game-artifact
                 // fetchers, same per-Gradle-user-home cache); registers
                 // `genPatchedGameSources` per-applying-project (its plan is
@@ -220,7 +220,7 @@ public class AllayPlugin implements Plugin<Project> {
                 // GameArtifactConfigurator" (its fetchGameJars +
                 // resolveGameLibraries inputs).
                 new SourcesConfigurator(properties, activeLoader),
-                // AL-015 compile-time JAR patching. Registers
+                // Compile-time JAR patching: registers
                 // `patchGameJarForInjection` and wires its output onto
                 // compileOnly so consumer code compiles against the
                 // modified contracts (widened access, injected interfaces,
@@ -296,7 +296,7 @@ public class AllayPlugin implements Plugin<Project> {
     }
 
     /**
-     * AL-001: a project applies Allay in "umbrella mode" when it has no
+     * A project applies Allay in "umbrella mode" when it has no
      * {@code loader_version} AND has at least one Gradle subproject. Both
      * halves are load-bearing:
      *

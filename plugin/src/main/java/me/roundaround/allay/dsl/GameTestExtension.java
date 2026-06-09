@@ -18,7 +18,7 @@ import org.gradle.api.provider.Property;
  * field — it is per-run, not per-build. Mark a test class
  * {@code me.roundaround.allay.api.gametest.Only} / {@code Disabled} in source, or
  * pass {@code -Pallay.gametest.tests=<patterns>} on the command line; see
- * {@code GameTestConfigurator#selectTests} and SPEC §5.22.6.
+ * {@code GameTestConfigurator#selectTests}.
  *
  * <p>Managed-type pattern: every field is an abstract {@code Property} getter
  * with a convention set in the constructor, the same shape
@@ -73,11 +73,11 @@ public abstract class GameTestExtension {
     public abstract Property<Integer> getTimeoutSeconds();
 
     /**
-     * AL-001-style DSL hoist. Wires this extension's managed Properties to
-     * default to {@code parent}'s via {@link Property#convention} so a
-     * per-loader subproject under an umbrella inherits the umbrella's
-     * {@code gametest { … }} declaration without re-stating it. Each subproject
-     * can still override any field with {@code .set(...)}.
+     * DSL hoist. Wires this extension's managed Properties to default to
+     * {@code parent}'s via {@link Property#convention} so a per-loader
+     * subproject under an umbrella inherits the umbrella's
+     * {@code gametest { … }} declaration without re-stating it. Each
+     * subproject can still override any field with {@code .set(...)}.
      */
     public void inheritFrom(GameTestExtension parent) {
         getEnabled().convention(parent.getEnabled());

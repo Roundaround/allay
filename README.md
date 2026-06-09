@@ -2,7 +2,7 @@
 
 A self-contained Gradle plugin for Minecraft mod development on **Minecraft 26.1+**. Allay owns the whole pipeline directly — game-artifact resolution from Mojang, asset and native-library provisioning, run-config generation, annotation-driven mod metadata, build-time constants, library bundling, Maven publishing, and Modrinth + CurseForge publishing — without applying any upstream mod-toolchain plugin.
 
-> **Status:** pre-1.0. Feature-complete against [`SPEC.md`](SPEC.md); some end-to-end smoke paths live in [`scripts/maintainer-smoke.md`](scripts/maintainer-smoke.md) rather than CI because they depend on real Mojang downloads or per-user filesystem state. Open work + status snapshot live in the consolidated workspace [`TASKS.md`](../claude-workdir/TASKS.md) (this repo's [`TASKS.md`](TASKS.md) is a short snapshot pointing there).
+> **Status:** pre-1.0. Feature-complete; some end-to-end smoke paths live in [`scripts/maintainer-smoke.md`](scripts/maintainer-smoke.md) rather than CI because they depend on real Mojang downloads or per-user filesystem state.
 
 ## Why Allay
 
@@ -224,9 +224,9 @@ minecraft_version=26.1
 loader_version=0.16.0
 ```
 
-**Multi-loader projects:** Allay resolves each property against the subproject's own `gradle.properties` first, then falls back to the root file (see [`SPEC.md` §3](SPEC.md) for the full resolution order). For a multi-loader **consumer mod** (one mod identity across fabric/, neoforge/, forge/), put `group_id` / `mod_id` / `mod_version` / `minecraft_version` in the **root** `gradle.properties`, and keep only `loader` / `loader_version` (+ loader-specific add-ons like `fabric_version`) in each per-loader file. For a multi-subproject **library** with one publishable artifact per `(module × loader)` pair, the per-subproject identity (its own `mod_id` / `loader_version`) belongs in each subproject's own file. See `examplemod/` and `trove/` for worked examples of each shape.
+**Multi-loader projects:** Allay resolves each property against the subproject's own `gradle.properties` first, then falls back to the root file. For a multi-loader **consumer mod** (one mod identity across fabric/, neoforge/, forge/), put `group_id` / `mod_id` / `mod_version` / `minecraft_version` in the **root** `gradle.properties`, and keep only `loader` / `loader_version` (+ loader-specific add-ons like `fabric_version`) in each per-loader file. For a multi-subproject **library** with one publishable artifact per `(module × loader)` pair, the per-subproject identity (its own `mod_id` / `loader_version`) belongs in each subproject's own file. See `examplemod/` and `trove/` for worked examples of each shape.
 
-**Umbrella DSL**: the same multi-loader consumer mod can apply Allay at the *root* `build.gradle.kts` and declare a single `allay { … }` block whose managed Properties (`description`, `authors`, `repository`, `annotations.{enabled, entrypoints/mixins/injectedInterfaces.enabled}`, `modrinth.{projectId, dependencies}`, `curseforge.{projectId, dependencies}`, `release.{descriptionFile, changelogFile, versionType, gameVersions, loaders, sourcesJar}`) flow into every loader subproject's extension via `Property.convention(parentProvider)` (or `SetProperty.addAll(parentSet)` for the additive dependency-set inheritance). The root project is auto-detected as an umbrella when it has no `loader_version` AND at least one subproject — Allay short-circuits past the compile/run/publish configurators and only registers the `allay {}` extension + the `bootstrapLoaderSubprojects` task. Each loader subproject's `allay { … }` block carries only the loader-specific overrides (or none at all). `annotations` toggles + dependency sets inherit via the standard managed-Property route; `constants` lands its values via a different shape — the umbrella's `generateConstants` task writes a shared `Constants.java` into `{umbrellaBuildDir}/generated/sources/java/constants-common/`, and every loader subproject adds that dir as a `srcDir` on its main source set (alongside its own per-loader `{Loader}Constants.java`). Library bundling has no umbrella surface — each loader subproject declares its own `libBundle` deps in its `build.gradle.kts`. See [`SPEC.md`](SPEC.md) for the full contract.
+**Umbrella DSL**: the same multi-loader consumer mod can apply Allay at the *root* `build.gradle.kts` and declare a single `allay { … }` block whose managed Properties (`description`, `authors`, `repository`, `annotations.{enabled, entrypoints/mixins/injectedInterfaces.enabled}`, `modrinth.{projectId, dependencies}`, `curseforge.{projectId, dependencies}`, `release.{descriptionFile, changelogFile, versionType, gameVersions, loaders, sourcesJar}`) flow into every loader subproject's extension via `Property.convention(parentProvider)` (or `SetProperty.addAll(parentSet)` for the additive dependency-set inheritance). The root project is auto-detected as an umbrella when it has no `loader_version` AND at least one subproject — Allay short-circuits past the compile/run/publish configurators and only registers the `allay {}` extension + the `bootstrapLoaderSubprojects` task. Each loader subproject's `allay { … }` block carries only the loader-specific overrides (or none at all). `annotations` toggles + dependency sets inherit via the standard managed-Property route; `constants` lands its values via a different shape — the umbrella's `generateConstants` task writes a shared `Constants.java` into `{umbrellaBuildDir}/generated/sources/java/constants-common/`, and every loader subproject adds that dir as a `srcDir` on its main source set (alongside its own per-loader `{Loader}Constants.java`). Library bundling has no umbrella surface — each loader subproject declares its own `libBundle` deps in its `build.gradle.kts`.
 
 Common optional knobs (defaults in parens):
 
@@ -242,7 +242,7 @@ Common optional knobs (defaults in parens):
 | `selfHostedMavenName` / `selfHostedMavenUrl` | `"SelfHostedMaven"` / *(unset)* | When URL is set, registers a self-hosted remote Maven (resolution + publish) under the configured name. Without the URL, no self-hosted repo is added — the plugin no longer ships with a single-tenant default. |
 | `modrinth_token` / `curseforge_token` | *(unset)* | Required for the corresponding mod-hosting workflows. Recommend storing in `~/.gradle/gradle.properties`. |
 
-Full list in [`SPEC.md` §3.2](SPEC.md).
+Full list in the property-surface table above.
 
 ## Examples
 
@@ -261,8 +261,6 @@ To run either:
 
 ## Documentation
 
-- [`SPEC.md`](SPEC.md) — the design contract. Every responsibility, behavior, configuration-surface element, and custom task. Read this before opening a non-trivial PR.
-- [`TASKS.md`](TASKS.md) — short status pointer; the full phase-by-phase implementation plan with completion notes lives in the workspace-level [`claude-workdir/TASKS.md`](../claude-workdir/TASKS.md) alongside the Trove and consumer-mod tasks.
 - [`CLAUDE.md`](CLAUDE.md) — repo rules + workflow conventions for AI-assisted contributions.
 - [`scripts/maintainer-smoke.md`](scripts/maintainer-smoke.md) — runbook for the end-to-end smoke tests that don't run in CI (real Mojang downloads, hash-mismatch corruption, real platform-publish dry runs).
 

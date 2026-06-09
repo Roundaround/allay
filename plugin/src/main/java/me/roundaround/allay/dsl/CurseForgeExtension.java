@@ -8,7 +8,7 @@ import javax.inject.Inject;
 
 /**
  * Declares the consumer mod's CurseForge project identity and dependency
- * relations (SPEC §4.7). Same shape as {@link ModrinthExtension}, but
+ * relations. Same shape as {@link ModrinthExtension}, but
  * project IDs and dependency identifiers are numeric — CurseForge's
  * public API does not accept slugs.
  *
@@ -41,13 +41,12 @@ public abstract class CurseForgeExtension {
     }
 
     /**
-     * AL-001 DSL hoist + AL-036 follow-on. Wires this extension's managed
-     * {@code projectId} Property and each of the four dependency-set
-     * Properties to default to {@code parent}'s values via
-     * {@link Property#convention}. The dependency-set conventions are
-     * additive — a subproject's {@code required(id)} appends to the
-     * inherited set rather than replacing it (see
-     * {@link PlatformDependencies#inheritFrom}).
+     * DSL hoist. Wires this extension's managed {@code projectId} Property
+     * and each of the four dependency-set Properties to default to
+     * {@code parent}'s values via {@link Property#convention}. The
+     * dependency-set conventions are additive — a subproject's
+     * {@code required(id)} appends to the inherited set rather than
+     * replacing it (see {@link PlatformDependencies#inheritFrom}).
      */
     public void inheritFrom(CurseForgeExtension parent) {
         projectId.convention(parent.getProjectId());

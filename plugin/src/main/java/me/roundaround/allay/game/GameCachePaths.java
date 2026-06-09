@@ -4,8 +4,7 @@ import java.nio.file.Path;
 
 /**
  * Path layout under the per-Gradle-user-home game cache
- * ({@code {gradleUserHome}/caches/allay/game/}; SPEC §"Filesystem
- * conventions"). Methods take the cache root as input so tasks can
+ * ({@code {gradleUserHome}/caches/allay/game/}). Methods take the cache root as input so tasks can
  * declare it as a {@code DirectoryProperty} and stay configuration-cache
  * friendly — no implicit reads of the Gradle user home from inside the
  * helper.
@@ -23,7 +22,7 @@ import java.nio.file.Path;
  *     objects/{2-char-prefix}/{full-hash}
  *   natives/{version}/{platform}/
  *   sources/{id}/
- *     client.jar                       (raw Vineflower decompile, AL-011)
+ *     client.jar                       (raw Vineflower decompile)
  * </pre>
  */
 public final class GameCachePaths {
@@ -80,7 +79,7 @@ public final class GameCachePaths {
      * Fabric's stitch JarMerger. Carries {@code @net.fabricmc.api.Environment}
      * on side-specific members (matching Fabric Loom) instead of NeoForge's
      * {@code @OnlyIn} — so the Fabric compile/decompile path stays independent
-     * of the NeoForge installertools merge (AL-055).
+     * of the NeoForge installertools merge.
      */
     public Path joinedFabricJar(String id) {
         return root.resolve("versions").resolve(id).resolve("joined-fabric.jar");
@@ -118,7 +117,7 @@ public final class GameCachePaths {
     }
 
     /**
-     * AL-011: the raw decompiled client sources JAR for the given MC
+     * The raw decompiled client sources JAR for the given MC
      * version and decompile profile. One file per (version, profile)
      * pair, shared across every Allay-using project on this machine.
      *

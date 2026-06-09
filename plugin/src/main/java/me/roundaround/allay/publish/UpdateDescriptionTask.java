@@ -24,7 +24,7 @@ import java.nio.file.Path;
 import java.util.Map;
 
 /**
- * Workflow 3 (description refresh) for SPEC §5.14. Reads the markdown
+ * Workflow 3 (description refresh). Reads the markdown
  * source, applies the trim-markers + token-expansion pipeline (see
  * {@link DescriptionRenderer}), and uploads to each configured platform.
  * Independent from {@code assemble} — runs against a markdown file that
@@ -47,7 +47,7 @@ public abstract class UpdateDescriptionTask extends DefaultTask {
 
     public UpdateDescriptionTask() {
         setGroup(AllayTaskGroups.PUBLISHING);
-        setDescription("Refreshes each configured platform's project body from the markdown source (SPEC §5.14, workflow 3).");
+        setDescription("Refreshes each configured platform's project body from the markdown source (workflow 3).");
     }
 
     /**
@@ -164,8 +164,8 @@ public abstract class UpdateDescriptionTask extends DefaultTask {
             return;
         }
 
-        // CF's upload API has no project-body endpoint. Per SPEC §5.14 workflow 3
-        // CurseForge clause: write the rendered markdown to disk + log paste-instructions
+        // CF's upload API has no project-body endpoint. Write the rendered
+        // markdown to disk + log paste-instructions
         // pointing at the project page.
         Path target = getOutputDirectory().get().getAsFile().toPath()
                 .resolve("curseforge-description.md");

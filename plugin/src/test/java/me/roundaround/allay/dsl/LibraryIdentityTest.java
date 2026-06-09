@@ -39,7 +39,7 @@ class LibraryIdentityTest {
 
     @Test
     void bundleConfigurationNameIsLiteralAcrossEveryLibraryId() {
-        // AL-002: the literal `libBundle` configuration replaces the
+        // The literal `libBundle` configuration replaces the
         // per-libId `{libId}Bundle` derivation. Pin both the constant
         // values themselves and the fact that they're independent of
         // the parsed library id — different ids resolve to the SAME
@@ -53,7 +53,7 @@ class LibraryIdentityTest {
         LibraryIdentity id = LibraryIdentity.parse("me.roundaround:trove");
         // {libGroup}:{libId}-bom:{version}+{minecraftVersion}, mirroring
         // the {libGroup}:{libId}-{module}:{version}+{minecraftVersion}
-        // shape of every other Trove publication (Trove SPEC §3.3).
+        // shape of every other Trove publication.
         assertEquals("me.roundaround:trove-bom:1.0.0+26.1",
                 id.bomCoordinate("1.0.0", "26.1"));
     }

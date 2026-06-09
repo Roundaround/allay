@@ -88,8 +88,8 @@ class ConstantsConfiguratorFunctionalTest {
 
     @Test
     void explicitClassNameOverridesDefaultOnSingleProjectConsumer() throws IOException {
-        // AL-035: ConstantsExtension.className is a managed Property that
-        // overrides the default simple name. Single-project consumers don't
+        // ConstantsExtension.className is a managed Property that overrides the
+        // default simple name. Single-project consumers don't
         // need this (the default "Constants" is fine for them), but the
         // surface should still work for non-umbrella projects.
         writeBuild("""
@@ -116,8 +116,8 @@ class ConstantsConfiguratorFunctionalTest {
 
     @Test
     void umbrellaEmitsConstantsWithoutLoaderFieldsIntoSharedCommonDir() throws IOException {
-        // AL-035: umbrella's generateConstants writes a shared output
-        // (constants-common subdir, no LOADER / LOADER_VERSION), and each
+        // Umbrella's generateConstants writes a shared output (constants-common
+        // subdir, no LOADER / LOADER_VERSION), and each
         // loader subproject's main source set picks it up via srcDir.
         write(new File(projectDir, "settings.gradle.kts"), """
                 rootProject.name = "umbrella-constants"
@@ -210,8 +210,8 @@ class ConstantsConfiguratorFunctionalTest {
 
     @Test
     void perLoaderUnderUmbrellaUsesLoaderPascalCaseClassName() throws IOException {
-        // AL-035: per-loader subproject under an umbrella defaults
-        // className to "{LoaderPascalCase}Constants" so the umbrella's
+        // Per-loader subproject under an umbrella defaults className to
+        // "{LoaderPascalCase}Constants" so the umbrella's
         // Constants and each loader's variant land in different files
         // within the shared `generated` package.
         write(new File(projectDir, "settings.gradle.kts"), """
@@ -294,8 +294,8 @@ class ConstantsConfiguratorFunctionalTest {
 
     @Test
     void perLoaderClassNameClashWithUmbrellaFailsWithActionableMessage() throws IOException {
-        // AL-035: if a consumer overrides both umbrella and loader
-        // className to the same value, the loader's generateConstants
+        // If a consumer overrides both umbrella and loader className to the
+        // same value, the loader's generateConstants
         // fails at task time with a message that names both project
         // paths and tells the user how to fix it. Naming-clash check is
         // at task time — not config time — so it stays cc-friendly and
@@ -359,8 +359,8 @@ class ConstantsConfiguratorFunctionalTest {
 
     @Test
     void perLoaderClassNameDoesNotClashWithUmbrellaUnderDefaults() throws IOException {
-        // AL-035 default-name guard: under the documented defaults,
-        // umbrella → "Constants" and loader → "{Loader}Constants" never
+        // Default-name guard: under the documented defaults, umbrella →
+        // "Constants" and loader → "{Loader}Constants" never
         // collide. Pin the contract — only an explicit className.set on
         // both can produce the clash error.
         write(new File(projectDir, "settings.gradle.kts"), """

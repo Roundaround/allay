@@ -33,7 +33,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * Registers the {@code libBundle} configuration (SPEC §4.1) and wires the
+ * Registers the {@code libBundle} configuration and wires the
  * Shadow JAR pipeline that consumes it. The configuration is always
  * registered — gating happens later (at task realization) based on whether
  * the consumer declared any deps on it.
@@ -122,7 +122,7 @@ public final class LibraryBundleConfigurator implements Configurator {
         project.getTasks().named("shadowJar", ShadowJar.class, task -> {
             if (extension.isLibraryMode() || !hasLibraryDeps(project)) {
                 task.setEnabled(false);
-                // AL-049: clear the configurations Shadow shades from. Disabled
+                // Clear the configurations Shadow shades from. Disabled
                 // tasks STILL get their inputs walked when Gradle builds the
                 // task graph — and Shadow's default input is
                 // `configurations.runtimeClasspath`, which transitively pulls
@@ -209,7 +209,7 @@ public final class LibraryBundleConfigurator implements Configurator {
     }
 
     /**
-     * Configure {@code shadowJar} for the SPEC §5.9 contract. Per-library
+     * Configure {@code shadowJar}. Per-library
      * relocations and asset path rewrites are added in a {@code doFirst}
      * that walks {@code libBundle}'s resolved artifacts at execution time
      * — the configure-time code below only sets up the structural pieces
@@ -351,7 +351,7 @@ public final class LibraryBundleConfigurator implements Configurator {
      * ({@link #rewriteLibraryResources}) never drift from each other — and so
      * any out-of-band relocation that must MATCH the shipped jar can reuse the
      * exact formula. Notably {@code GameTestConfigurator}'s relocated test jar
-     * (AL-051) relocates trove-gametest into this same namespace so its
+     * The relocated game-test jar also uses this same namespace so its
      * references resolve against the consumer's relocated trove-core.
      */
     public static String relocatedPrefix(String groupId, String modId, LibraryIdentity identity) {
@@ -438,7 +438,7 @@ public final class LibraryBundleConfigurator implements Configurator {
      * <p>The dotted form catches mixin {@code package} fields + TOML
      * {@code [[mods]]} keys; the slashed form catches Fabric's
      * {@code custom.loom:injected_interfaces} target / interface FQNs +
-     * NeoForge's sidecar JSON (per the AL-018 contract).
+     * NeoForge's sidecar JSON.
      *
      * <p>Package-private so the unit test can drive it against a fixture
      * JAR without spinning up Gradle's TestKit.

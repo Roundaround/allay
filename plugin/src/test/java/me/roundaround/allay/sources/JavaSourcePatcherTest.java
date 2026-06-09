@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Unit coverage for {@link JavaSourcePatcher} — the regex-based
- * rewriter AL-012 runs on every .java entry of the raw decompiled
+ * rewriter that runs on every .java entry of the raw decompiled
  * sources JAR. Each test pins one decompiler-output shape and the
  * expected after-patch transformation.
  */

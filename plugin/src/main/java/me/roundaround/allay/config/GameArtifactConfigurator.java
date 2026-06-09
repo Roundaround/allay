@@ -34,7 +34,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Registers Allay's Mojang artifact-resolution pipeline (SPEC §5.15) and
+ * Registers Allay's Mojang artifact-resolution pipeline and
  * wires its outputs onto the {@code minecraft} configuration so consumer
  * compileClasspath / runtimeClasspath sees the game JAR.
  *
@@ -84,7 +84,7 @@ public final class GameArtifactConfigurator implements Configurator {
     private static final String INSTALLERTOOLS_COORDINATES =
             "net.neoforged.installertools:installertools:4.0.16:fatjar";
 
-    /** Configuration that resolves Fabric's stitch JarMerger + its runtime deps (AL-055). */
+    /** Configuration that resolves Fabric's stitch JarMerger + its runtime deps. */
     private static final String STITCH_CONFIGURATION = "stitch";
 
     /**
@@ -142,21 +142,19 @@ public final class GameArtifactConfigurator implements Configurator {
 
         Project root = project.getRootProject();
 
-        // AL-015: `minecraft` carries Mojang-declared libraries ONLY now.
-        // Client-JAR wiring lives in PatchGameJarConfigurator so the
-        // compile-side gets the patched JAR (with consumer interface
-        // injections + class tweakers applied) while the runtime side
-        // keeps the raw Mojang bytecode (the loader applies its own
-        // class-load-time transforms there). Both configs still extend
-        // from `minecraft` to pick up libraries, preserving the SPEC §5.3
-        // "consumer sees the runtime libraries" guarantee.
+        // `minecraft` carries Mojang-declared libraries ONLY. Client-JAR wiring
+        // lives in PatchGameJarConfigurator so the compile-side gets the patched
+        // JAR (with consumer interface injections + class tweakers applied) while
+        // the runtime side keeps the raw Mojang bytecode (the loader applies its
+        // own class-load-time transforms there). Both configs still extend from
+        // `minecraft` to pick up libraries so the consumer sees the runtime libraries.
         Configuration minecraft = project.getConfigurations().create("minecraft", config -> {
             config.setCanBeConsumed(false);
             config.setCanBeResolved(true);
             config.setDescription(
-                    "Mojang-declared runtime libraries (log4j, slf4j, brigadier, joml, lwjgl, …) — "
-                            + "SPEC §5.3. The client JAR itself is wired separately per-configuration: "
-                            + "patched on compileOnly, raw on runtimeOnly (AL-015).");
+                    "Mojang-declared runtime libraries (log4j, slf4j, brigadier, joml, lwjgl, …). "
+                            + "The client JAR itself is wired separately per-configuration: "
+                            + "patched on compileOnly, raw on runtimeOnly.");
         });
 
         TaskProvider<FetchVersionManifestTask> fetchManifest = ensureRegistered(
@@ -200,7 +198,7 @@ public final class GameArtifactConfigurator implements Configurator {
                     task.getJoinedJar().fileValue(paths.joinedJar(version).toFile());
                 });
 
-        // AL-055: Fabric's own merge (stitch JarMerger → @Environment),
+        // Fabric's own merge (stitch JarMerger → @Environment),
         // registered alongside the installertools merge so a Fabric subproject
         // compiles and decompiles against a jar independent of NeoForge's
         // @OnlyIn. Registered unconditionally (lazy); only realized when a
@@ -391,7 +389,7 @@ public final class GameArtifactConfigurator implements Configurator {
     /**
      * Idempotent registration of the root-project {@code stitch} Configuration
      * that {@link MergeMinecraftJarsFabricTask} resolves Fabric's JarMerger
-     * from (AL-055). Stitch lives on Fabric's Maven; ASM + guava come from
+     * from. Stitch lives on Fabric's Maven; ASM + guava come from
      * Central. Transitive resolution is off so stitch's own (too-old) ASM
      * can't win over the pinned 9.9 the MC 26.1 class-file version needs.
      */

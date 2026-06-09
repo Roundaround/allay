@@ -15,7 +15,7 @@ import java.time.Duration;
  * Shared HTTP downloader for every SHA-1-verified Mojang artifact (version
  * metadata, game JARs, asset index, individual asset objects, library JARs).
  *
- * <p>SPEC §5.15: hash-mismatch fails the build with a clear error — no
+ * <p>Hash-mismatch fails the build with a clear error — no
  * silent retry or fallback. An unexpected hash is treated as either upstream
  * tampering or local corruption and is surfaced immediately.
  *

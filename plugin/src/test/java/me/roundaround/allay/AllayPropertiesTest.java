@@ -125,7 +125,7 @@ class AllayPropertiesTest {
         // .isPresent() check doesn't force a curated-table lookup that
         // might fail before the OTHER missing required properties get
         // listed. The user's UX guarantee: "missing properties are
-        // surfaced ALL at once, not one at a time" survives AL-010.
+        // surfaced ALL at once, not one at a time" survives.
         writeProperties("loader_version=latest");
         Project project = ProjectBuilder.builder().withProjectDir(projectDir).build();
         AllayProperties props = AllayProperties.read(project);
@@ -160,7 +160,7 @@ class AllayPropertiesTest {
 
     @Test
     void loaderNeutralRelaxesLoaderVersionRequirement() throws Exception {
-        // TR-003 loader-neutral library mode: a subproject that publishes a
+        // Loader-neutral library mode: a subproject that publishes a
         // loader-neutral JAR has no loader axis to pin, so loader_version is
         // not required. The other four required properties still are.
         writeProperties(

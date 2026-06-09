@@ -12,7 +12,7 @@ import java.util.UUID;
 
 /**
  * Tiny {@code multipart/form-data} body builder for the mod-hosting
- * upload endpoints (SPEC §5.14). Modrinth's {@code POST /version} and
+ * upload endpoints. Modrinth's {@code POST /version} and
  * CurseForge's {@code POST /api/projects/{id}/upload-file} both want
  * a JSON metadata part plus one or more file parts; that's the entire
  * surface this class covers.

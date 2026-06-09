@@ -22,7 +22,7 @@ import java.util.stream.Stream;
 
 /**
  * Removes Allay's build-time-only API annotations from the {@code .class}
- * entries of an assembled mod JAR (the strip half of SPEC §5.6).
+ * entries of an assembled mod JAR (the strip half of the annotation pipeline).
  *
  * <p>{@link me.roundaround.allay.api.Entrypoint @Entrypoint},
  * {@link me.roundaround.allay.api.MixinEnv @MixinEnv}, and
@@ -51,7 +51,7 @@ import java.util.stream.Stream;
  * shape {@code LibraryBundleConfigurator.rewriteLibraryResources} uses.
  *
  * <p>It is NOT run on library / loader-neutral JARs: a downstream consumer
- * scans the bundled library for {@code @InjectedInterface} (SPEC §5.6 corpus
+ * scans the bundled library for {@code @InjectedInterface} (corpus
  * #3), so a library must keep that annotation. A library JAR is never loaded
  * directly — only bundled-and-relocated into a consumer — and the consumer's
  * own {@code shadowJar} strip cleans the relocated library classes before

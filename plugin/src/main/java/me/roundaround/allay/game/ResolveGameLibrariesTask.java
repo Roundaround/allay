@@ -20,8 +20,7 @@ import java.util.List;
 
 /**
  * Resolves and downloads the library JARs declared in version metadata,
- * filtered through Mojang's per-platform inclusion rules (SPEC §5.15
- * step 4).
+ * filtered through Mojang's per-platform inclusion rules (step 4).
  *
  * <p>Each library lands at {@code {librariesDir}/{artifact.path}} so the
  * directory mirrors a Maven repo layout (Mojang's launcher uses the same

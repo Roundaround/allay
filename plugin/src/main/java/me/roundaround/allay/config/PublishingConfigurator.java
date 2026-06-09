@@ -14,7 +14,7 @@ import org.gradle.api.publish.maven.MavenPublication;
 import org.gradle.api.tasks.TaskProvider;
 
 /**
- * Maven publishing wiring (SPEC §5.8 + §6's task table). Owned by this
+ * Maven publishing wiring. Owned by this
  * configurator:
  *
  * <ul>
@@ -26,18 +26,18 @@ import org.gradle.api.tasks.TaskProvider;
  *       {@code maven-publish} in that case).</li>
  *   <li>An optional self-hosted remote Maven repository, configured via the
  *       {@code selfHostedMavenName} / {@code selfHostedMavenUrl} properties
- *       (SPEC §3.2). Registered only when {@code selfHostedMavenUrl} is set —
+ *       Registered only when {@code selfHostedMavenUrl} is set —
  *       the plugin does not ship with a single-tenant default URL. Carries
  *       {@link PasswordCredentials} pulled from the
  *       {@code selfHostedMavenUser} / {@code selfHostedMavenPass} properties.</li>
  *   <li>{@code afterEvaluate} primary-artifact wiring: {@code java}
  *       software component for non-bundling consumers and library-mode
  *       projects, the {@code shadowJar} task for consumers that bundle a
- *       library (per SPEC §5.8).</li>
+ *       library.</li>
  *   <li>{@code publishLocal} (always when creds present) and
  *       {@code publishRelease} (only when the self-hosted Maven is also
  *       configured) convenience aliases for the standard maven-publish task
- *       names that the publication generates (SPEC §6).</li>
+ *       names that the publication generates.</li>
  *   <li>{@link OpenLocalMavenRepoTask} ({@code openMavenLocalRepo}).</li>
  * </ul>
  */

@@ -16,8 +16,7 @@ import org.gradle.api.tasks.TaskProvider;
 /**
  * Registers the {@code processAnnotations} task and gates it on the
  * {@link me.roundaround.allay.dsl.AnnotationsExtension AnnotationsExtension}
- * effective state (SPEC §5.6, §6 — "Skipped if all annotation features
- * disabled").
+ * effective state — "Skipped if all annotation features disabled".
  *
  * <p>The task is always registered so {@code ./gradlew tasks --group Allay}
  * surfaces it consistently; in afterEvaluate it's disabled when no
@@ -25,7 +24,7 @@ import org.gradle.api.tasks.TaskProvider;
  * (with their "disabled" status), which is the right UX for a feature
  * toggle.
  *
- * <p>AL-018: when the consumer opts into a bundled library, the
+ * <p>When the consumer opts into a bundled library, the
  * {@code libBundle} configuration's resolved files are wired onto the
  * task as {@code libraryBundleJars} so the scanner can fold the
  * library's interface-injection metadata into the consumer's manifest.
@@ -33,7 +32,7 @@ import org.gradle.api.tasks.TaskProvider;
  * {@link ResourcesConfigurator#wireLibraryBundleJars} uses for lang-merge
  * + mixin-config extraction.
  *
- * <p>AL-017: the game client JAR resolved by {@code fetchGameJars} on the
+ * <p>The game client JAR resolved by {@code fetchGameJars} on the
  * root project (see {@link GameArtifactConfigurator}) is wired onto the
  * task as {@code gameClientJar} at apply time — {@code GameArtifactConfigurator}
  * registers earlier in the configurator chain in {@code AllayPlugin}, so
@@ -68,7 +67,7 @@ public final class AnnotationsConfigurator implements Configurator {
 
         // AnnotationsExtension.isEnabled() applies the bidirectional propagation rules
         // (parent → children, all-children-off → parent), so this single check is enough.
-        // afterEvaluate also handles AL-018 library-bundle wiring — both
+        // afterEvaluate also handles library-bundle wiring — both
         // LibraryBundleConfigurator (which creates {libId}Bundle) and this
         // configurator use afterEvaluate; AllayPlugin orders LibraryBundleConfigurator
         // BEFORE AnnotationsConfigurator, and Gradle invokes afterEvaluate actions
@@ -116,7 +115,7 @@ public final class AnnotationsConfigurator implements Configurator {
     }
 
     /**
-     * AL-017: thread the root project's {@code fetchGameJars} output into the
+     * Thread the root project's {@code fetchGameJars} output into the
      * task's {@code gameClientJar} input so the env-refinement pass has the
      * Minecraft client JAR to scan. {@code GameArtifactConfigurator} hoists
      * the fetch task onto the root project (so multi-loader builds share one

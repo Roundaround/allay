@@ -78,8 +78,8 @@ dependencies {
     // fixture JARs (Shadow's relocation fails on fake CAFEBABE blobs).
     "functionalTestImplementation"(libs.asm)
     // Main plugin classes on the functional-test compile classpath so tests
-    // can drive production helpers directly — e.g. seeding the AL-010 version
-    // cache via VersionDefaultsCache.write() instead of hand-rolling JSON.
+    // can drive production helpers directly — e.g. seeding the version cache
+    // via VersionDefaultsCache.write() instead of hand-rolling JSON.
     // (java-gradle-plugin's testSourceSets() only wires the plugin-under-test
     // metadata onto the runtime classpath, not main's output onto compile.)
     "functionalTestImplementation"(sourceSets["main"].output)

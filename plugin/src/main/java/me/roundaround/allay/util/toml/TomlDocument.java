@@ -23,7 +23,7 @@ import java.util.Map;
  * path variants — so the refactor is a swap-in rather than a redesign.
  *
  * <p>The writer preserves <strong>insertion order</strong>, which is the
- * property AL-029 was opened against (night-config wrote keys in
+ * property previously tracked (night-config wrote keys in
  * alphabetical / arbitrary order, reformatting hand-authored files
  * on every patch). The writer does NOT preserve comments or original
  * indentation — manifest files Allay patches are machine-managed

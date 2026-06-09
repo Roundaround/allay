@@ -18,7 +18,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
 /**
- *  prerequisite (SPEC §5.20): pull the
+ * Prerequisite: pull the
  * {@code ats/*.cfg} access-transformer files out of a resolved
  * NeoForge or Forge {@code -userdev.jar}.
  *

@@ -1,8 +1,8 @@
 # Azure app setup for Allay's Microsoft authentication
 
 Allay's `:allayLogin` task runs the OAuth 2.0 Device Authorization Grant
-flow against Microsoft to sign the user into a real Mojang account
-(SPEC §5.12, `AuthenticatedRunArgsProvider`). That flow needs an
+flow against Microsoft to sign the user into a real Mojang account via
+`AuthenticatedRunArgsProvider`. That flow needs an
 `application/client_id` registered with Microsoft Entra ID; the GUID
 is hard-coded into `MicrosoftAuthClient.DEFAULT_CLIENT_ID` and ships
 with the plugin.
@@ -235,4 +235,5 @@ Prism → Allay-owned switch already triggered for early adopters.)
 - [`MicrosoftAuthClient.java`](../plugin/src/main/java/me/roundaround/allay/auth/MicrosoftAuthClient.java)
   — the Allay-side implementation; class-level javadoc explains the
   XBL → XSTS → Mojang chain in detail
-- SPEC §5.12 for the runtime contract Allay's auth surface implements
+- [`AuthenticatedRunArgsProvider.java`](../plugin/src/main/java/me/roundaround/allay/auth/AuthenticatedRunArgsProvider.java)
+  — the run-args provider that substitutes real credentials at launch time

@@ -100,7 +100,7 @@ class ClassTweakerParserTest {
 
     @Test
     void namespaceMustBeOfficial() {
-        // SPEC §5.17.1: Class Tweakers convention is `official`.
+        // Class Tweakers convention is `official`.
         String src = "classTweaker v1 named\n";
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> ClassTweakerParser.parse(src));

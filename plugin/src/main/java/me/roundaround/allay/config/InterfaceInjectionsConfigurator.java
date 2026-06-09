@@ -9,7 +9,7 @@ import org.gradle.api.tasks.SourceSet;
 import java.io.File;
 
 /**
- * Registers {@link UpdateInterfaceInjectionsTask} (SPEC §5.13). Source
+ * Registers {@link UpdateInterfaceInjectionsTask}. Source
  * roots and resources dir come from the main source set; loader id and
  * manifest path come from the active {@link LoaderProfile}.
  *

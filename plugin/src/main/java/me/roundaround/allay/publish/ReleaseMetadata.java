@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * Per-version metadata shared between the Modrinth and CurseForge upload
- * flows (SPEC §5.14 workflow 1, step 2). Pure data — no I/O, no Gradle
+ * flows. Pure data — no I/O, no Gradle
  * types, so the upload tasks can build it from extension state and the
  * platform clients can serialize it however they need.
  *
@@ -42,7 +42,7 @@ public record ReleaseMetadata(
     public record Attachment(Path file, String label) {
     }
 
-    /** Pick the {@code release}/{@code beta}/{@code alpha} bucket from a mod-version string per SPEC §4.8 default. */
+    /** Pick the {@code release}/{@code beta}/{@code alpha} bucket from a mod-version string. */
     public static String inferVersionType(String modVersion) {
         if (modVersion == null) return "release";
         String lower = modVersion.toLowerCase();

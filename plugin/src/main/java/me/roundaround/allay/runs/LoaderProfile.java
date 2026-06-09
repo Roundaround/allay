@@ -1,8 +1,7 @@
 package me.roundaround.allay.runs;
 
 /**
- * Catalog of every Minecraft mod loader Allay supports (SPEC §5.16,
- * "Loader matrix" in TASKS.md). One Allay-applied project resolves to
+ * Catalog of every Minecraft mod loader Allay supports. One Allay-applied project resolves to
  * exactly one entry here via {@link #byId(String)} on the {@code loader}
  * property; the resolved profile drives per-loader Maven repo selection,
  * launcher dependency coordinates, run-config main classes + program
@@ -57,7 +56,7 @@ public enum LoaderProfile {
             "neoforge",
             // Note the F capitalization: "NeoForge" is the brand spelling.
             // Used as a prefix on the generated per-loader Constants class
-            // name (AL-035), so the human-friendly form is canonical here.
+            // Human-friendly form is canonical here.
             "NeoForge",
             "NeoForged", "https://maven.neoforged.net/releases/",
             "net.neoforged", "neoforge",
@@ -208,7 +207,7 @@ public enum LoaderProfile {
             case NEOFORGE -> DecompileProfile.NEOFORM;
             // Fabric decompiles its OWN stitch-merged jar (client+server with
             // @Environment, matching Fabric Loom) with plain Vineflower — never
-            // the NeoForge installertools merge (AL-055). Forge stays on VANILLA
+            // the NeoForge installertools merge. Forge stays on VANILLA
             // (plain Vineflower over the raw client jar; its patch context lines
             // carry `final` params and no @OnlyIn).
             case FABRIC -> DecompileProfile.FABRIC;
@@ -235,8 +234,7 @@ public enum LoaderProfile {
 
     /**
      * Human-friendly PascalCase form of the loader name, used as a prefix
-     * on the generated per-loader {@code Constants} class (AL-035 /
-     * SPEC §4.2). Mapping: {@code fabric} → {@code "Fabric"},
+     * on the generated per-loader {@code Constants} class. Mapping: {@code fabric} → {@code "Fabric"},
      * {@code neoforge} → {@code "NeoForge"} (note the brand F),
      * {@code forge} → {@code "Forge"}. Owned here so the human
      * capitalization stays canonical — in particular, NeoForge's mid-
@@ -355,12 +353,12 @@ public enum LoaderProfile {
     }
 
     /**
-     * Conventional path for the loader's native class-tweaking file
-     * (SPEC §5.17), relative to the JAR root. This is the OUTPUT path —
-     * the file Allay generates for the loader to consume at runtime.
-     * The CONSUMER-side source file is always {@code {modId}.classtweaker}
-     * regardless of loader (Fabric Class Tweaker format is the universal
-     * source per SPEC §5.17.1); Allay either passes it through verbatim
+     * Conventional path for the loader's native class-tweaking file,
+     * relative to the JAR root. This is the OUTPUT path — the file Allay
+     * generates for the loader to consume at runtime. The CONSUMER-side
+     * source file is always {@code {modId}.classtweaker} regardless of
+     * loader (Class Tweaker format is the universal source); Allay either
+     * passes it through verbatim
      * (Fabric) or translates it to AT (NeoForge / Forge).
      *
      * <ul>

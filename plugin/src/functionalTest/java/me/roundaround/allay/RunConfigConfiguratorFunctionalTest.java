@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Verifies the canonical {@code runClient} / {@code runServer} JavaExec
  * tasks are wired correctly: the right main classes, working directory,
- * dependency edges, and JVM/program argument shape (SPEC §5.16). Doesn't
+ * dependency edges, and JVM/program argument shape. Doesn't
  * actually launch Minecraft — that would need real game artifacts and
  * isn't appropriate for CI.
  */
@@ -33,12 +33,12 @@ class RunConfigConfiguratorFunctionalTest {
         assertTrue(out.contains("runClient"), "runClient task registered: " + out);
         assertTrue(out.contains("runServer"), "runServer task registered: " + out);
         assertTrue(out.contains("runClientAuthenticated"),
-                "runClientAuthenticated sibling registered on every loader (AL-032): " + out);
+                "runClientAuthenticated sibling registered on every loader: " + out);
         assertTrue(out.contains("runClientNoMod") && out.contains("runServerNoMod"),
-                "no-mod siblings registered (AL-013): " + out);
+                "no-mod siblings registered: " + out);
         assertTrue(out.contains("allayLogin") && out.contains("allayLogout")
                         && out.contains("allayWhoami"),
-                "account-management tasks registered (AL-032): " + out);
+                "account-management tasks registered: " + out);
     }
 
     @Test

@@ -198,7 +198,7 @@ class FabricManifestPatcherTest {
 
     @Test
     void accessWidenerFieldEmittedWhenPathProvided() {
-        // SPEC §5.17 step 3 (Fabric): top-level `accessWidener` field
+        // Fabric step 3: top-level `accessWidener` field
         // pointing at the JAR-root file (consumer-namespaced .classtweaker).
         // The JSON field name stays as `accessWidener` for backwards
         // compatibility with the Fabric Loader's existing reader; the
@@ -241,7 +241,7 @@ class FabricManifestPatcherTest {
 
     @Test
     void dslDescriptionSeedsManifestDescriptionWhenSourceLacksIt() {
-        // AL-001 follow-on: allay.description supplies the description
+        // allay.description supplies the description
         // when the consumer's fabric.mod.json doesn't carry one of its
         // own. The footer still appends.
         String out = patcher.patch(null, ctx()

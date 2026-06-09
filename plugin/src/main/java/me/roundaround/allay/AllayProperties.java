@@ -11,14 +11,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Provider-based reader for Allay's gradle.properties surface (SPEC §3).
+ * Provider-based reader for Allay's gradle.properties surface.
  *
  * <p>All accessors return {@link Provider} so reads are configuration-cache
  * tracked: a property change invalidates the cache the same way it would
- * invalidate any other build input. Defaults declared in §3.2 are applied
- * here so consumers see them as a single source of truth.
+ * invalidate any other build input.
  *
- * <p>Required properties (§3.1) have no default. {@link #validateRequired()}
+ * <p>Required properties have no default. {@link #validateRequired()}
  * eagerly checks presence and throws a {@link GradleException} listing every
  * missing property at once, so a misconfigured project gets one actionable
  * failure instead of N successive ones.
@@ -58,7 +57,7 @@ public final class AllayProperties {
     public final Provider<String> loader;
     public final Provider<Boolean> allayDisabled;
     /**
-     * Trove TR-003 loader-neutral library mode: when {@code true}, this
+     * Loader-neutral library mode: when {@code true}, this
      * subproject publishes a single loader-neutral JAR rather than a
      * per-loader axis JAR. Allay skips loader-artifact resolution +
      * per-loader manifest emission + run-config generation + interface-
@@ -97,15 +96,13 @@ public final class AllayProperties {
         this.providers = project.getProviders();
         this.subprojectPropertiesFile =
                 project.getLayout().getProjectDirectory().file("gradle.properties").getAsFile();
-        // AL-010 half 2: the per-user Allay cache root
-        // ({gradleUserHome}/caches/allay) is where the
-        // :allayResolveVersions task writes per-MC version-defaults
-        // overrides. Resolved-Provider accessors thread this into
-        // VersionDefaults' resolvers so the cache merges over the
-        // static table on a per-field basis. Captured once at
-        // construction so resolver call sites don't reach back into
-        // Project for it (cleaner Provider chain, no eager Project
-        // lookup at task-execution time).
+        // The per-user Allay cache root ({gradleUserHome}/caches/allay) is
+        // where :allayResolveVersions writes per-MC version-defaults overrides.
+        // Resolved-Provider accessors thread this into VersionDefaults'
+        // resolvers so the cache merges over the static table on a per-field
+        // basis. Captured once at construction so resolver call sites don't
+        // reach back into Project for it (cleaner Provider chain, no eager
+        // Project lookup at task-execution time).
         this.allayCacheRoot = project.getGradle().getGradleUserHomeDir().toPath().resolve("caches/allay");
 
         this.groupId = property("group_id");
@@ -164,13 +161,13 @@ public final class AllayProperties {
     }
 
     /**
-     * Throws {@link GradleException} if any required property (§3.1) is
-     * missing. Lists every missing property in one message so the user
-     * doesn't fix them one at a time.
+     * Throws {@link GradleException} if any required property is missing.
+     * Lists every missing property in one message so the user doesn't fix
+     * them one at a time.
      *
-     * <p>When {@link #loaderNeutral} is {@code true} (TR-003 loader-neutral
-     * library mode), {@code loader_version} is omitted from the required set
-     * — a loader-neutral subproject has no loader axis to pin.
+     * <p>When {@link #loaderNeutral} is {@code true} (loader-neutral library
+     * mode), {@code loader_version} is omitted from the required set —
+     * a loader-neutral subproject has no loader axis to pin.
      */
     public void validateRequired() {
         List<String> missing = new ArrayList<>();
@@ -184,13 +181,13 @@ public final class AllayProperties {
             throw new GradleException(
                     "Allay requires the following gradle.properties values to be set: "
                             + String.join(", ", missing) + "."
-                            + " See SPEC.md §3.1 for the required property surface.");
+                            + ".");
         }
     }
 
     /**
      * Returns {@code true} when both Maven publishing credentials are set —
-     * the precondition for applying maven-publish (§5.2, §5.8).
+     * the precondition for applying maven-publish.
      */
     public boolean hasMavenCredentials() {
         return selfHostedMavenUser.isPresent() && selfHostedMavenPass.isPresent();
@@ -201,7 +198,7 @@ public final class AllayProperties {
      * Gates registration of the self-hosted repository on both the resolution
      * side ({@code CompilationConfigurator}) and the publishing side
      * ({@code PublishingConfigurator}). The plugin no longer ships with a
-     * single-tenant default URL (§5.2 / §5.8 / §3.2 {@code selfHostedMavenUrl}).
+     * single-tenant default URL ({@code selfHostedMavenUrl} property).
      */
     public boolean hasSelfHostedMaven() {
         return selfHostedMavenUrl.isPresent();
@@ -216,7 +213,7 @@ public final class AllayProperties {
     }
 
     /**
-     * AL-010: resolved variant of {@link #loaderVersion} — when the raw
+     * Resolved variant of {@link #loaderVersion} — when the raw
      * value is the {@link VersionDefaults#SENTINEL "latest"} sentinel,
      * the curated table is consulted using the current
      * {@link #minecraftVersion} + {@link #loader}; any other value is
@@ -277,8 +274,8 @@ public final class AllayProperties {
     }
 
     /**
-     * AL-010 half 2: the per-user Allay cache root
-     * ({@code {gradleUserHome}/caches/allay}). Exposed so the
+     * The per-user Allay cache root ({@code {gradleUserHome}/caches/allay}).
+     * Exposed so the
      * {@code :allayResolveVersions} task knows where to write the
      * version-cache JSON; resolver accessors already consume this
      * internally.

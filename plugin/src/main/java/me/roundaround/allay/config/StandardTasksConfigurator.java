@@ -15,9 +15,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 
 /**
- * Standard-task reconfigurations from SPEC §6's reconfiguration table
- * that aren't already owned by another configurator. Two items live
- * here:
+ * Standard-task reconfigurations not already owned by another configurator.
+ * Two items live here:
  *
  * <ul>
  *   <li>{@code jar} — adds the root {@code LICENSE} as
@@ -35,7 +34,7 @@ import java.io.UncheckedIOException;
  *       single switch covers all of them.</li>
  * </ul>
  *
- * <p>Other reconfigurations from SPEC §6 are owned by the configurator
+ * <p>Other reconfigurations are owned by the configurator
  * that has the relevant task wiring already:
  * {@link ResourcesConfigurator} for {@code processResources},
  * {@link LibraryBundleConfigurator} for {@code assemble} (depends on
@@ -61,7 +60,7 @@ public final class StandardTasksConfigurator implements Configurator {
 
     /**
      * Strip Allay's build-time-only API annotations from the plain {@code jar}
-     * artifact (SPEC §5.6). Only wired for a real consumer mod: a bundling
+     * artifact. Only wired for a real consumer mod: a bundling
      * consumer ships {@code shadowJar} instead (its strip lives in
      * {@link LibraryBundleConfigurator}, and the plain {@code jar} is disabled
      * so this {@code doLast} would never run anyway), while a library /
@@ -108,7 +107,7 @@ public final class StandardTasksConfigurator implements Configurator {
         File licenseFile = new File(project.getRootDir(), "LICENSE");
 
         project.getTasks().named("jar", Jar.class, task -> {
-            // Bundle the root LICENSE under LICENSE_{modId} per SPEC §6. The
+            // Bundle the root LICENSE under LICENSE_{modId}. The
             // rename closure reads archivesName.get() at task-execution time
             // so a consumer's afterEvaluate re-set still wins.
             task.from(licenseFile, copySpec -> copySpec.rename(name ->
@@ -135,7 +134,7 @@ public final class StandardTasksConfigurator implements Configurator {
             }
             task.useJUnitPlatform();
             // run/ is the dev working dir prepareDevWorld initializes
-            // (SPEC §5.11). Tests that need a Minecraft-shaped runtime — the
+            // Tests that need a Minecraft-shaped runtime — the
             // loader JUnit harnesses do — expect this layout.
             task.setWorkingDir(runDir);
         });

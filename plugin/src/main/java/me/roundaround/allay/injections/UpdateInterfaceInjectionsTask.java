@@ -27,7 +27,7 @@ import java.util.stream.Stream;
  * Developer-invoked task that scans source files for
  * {@code @InjectedInterface} + {@code @Mixin} declarations, resolves the
  * {@code interface → target} relationships, and writes them into the
- * source mod manifest's interface-injection section (SPEC §5.13).
+ * source mod manifest's interface-injection section.
  *
  * <p>Source-tree scanning (not bytecode) is intentional: compilation
  * depends on the interface-injection patch having been applied to the

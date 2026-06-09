@@ -27,8 +27,7 @@ import java.util.Map;
 /**
  * Emits IDE run-configuration files (IntelliJ XML, Eclipse
  * {@code .launch}, VS Code {@code launch.json} entry) for each
- * {@link RunConfigSpec} declared by {@code RunConfigConfigurator}
- * (SPEC §5.16).
+ * {@link RunConfigSpec} declared by {@code RunConfigConfigurator}.
  *
  * <h2>Inputs</h2>
  *

@@ -13,7 +13,7 @@ import java.io.Writer;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * AL-010 half 2: TestKit driver for {@code :allayResolveVersions}.
+ * TestKit driver for {@code :allayResolveVersions}.
  * Runs only the task-registration / wiring path — does NOT exercise
  * the real network fetch (that would hit live mavens, which is
  * hermetic-unfriendly and slow). The HTTP-fetcher behavior is covered

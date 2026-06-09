@@ -14,8 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies the {@code libBundle} configuration's contract — phase 2 of
- * AL-002: no DSL block, no project properties, no perLoader substitution
+ * Verifies the {@code libBundle} configuration's contract: no DSL block,
+ * no project properties, no perLoader substitution
  * rule. Bundling activation is "any dep declared on libBundle"; per-library
  * identity (which drives Shadow relocation, asset namespace rewriting,
  * mixin extraction, etc.) is derived from each resolved artifact's
@@ -216,7 +216,7 @@ class LibraryBundleConfiguratorFunctionalTest {
 
     @Test
     void shadowJarConfigurationsClearedWhenDisabled() throws IOException {
-        // AL-049 regression guard. Shadow's default `configurations` list is
+        // Regression guard. Shadow's default `configurations` list is
         // `runtimeClasspath`, which transitively pulls in
         // GameArtifactConfigurator's `p.files(launchClasspath)` — a
         // FileCollection whose Provider reads parseLaunchProfile's output
@@ -250,8 +250,8 @@ class LibraryBundleConfiguratorFunctionalTest {
 
     @Test
     void shadowJarConfigurationsClearedWhenNoLibBundleDeps() throws IOException {
-        // Sibling to shadowJarConfigurationsClearedWhenDisabled — same AL-049
-        // fix applies on the "no libBundle deps declared" branch (also
+        // Sibling to shadowJarConfigurationsClearedWhenDisabled — same fix applies
+        // on the "no libBundle deps declared" branch (also
         // disables shadowJar). This is the common case for consumer mods
         // that pull a libBundle dep conditionally; without deps they hit
         // the same task-graph-construction path as library mode.

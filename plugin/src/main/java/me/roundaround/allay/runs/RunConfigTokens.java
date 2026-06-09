@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Token substitution for the userdev run-config templates (SPEC §5.16).
+ * Token substitution for the userdev run-config templates.
  * Replaces {@code {asset_index}} / {@code {assets_root}} /
  * {@code {source_roots}} / {@code {natives}} / {@code {mc_version}} in
  * arbitrary strings against build-time-resolved values.

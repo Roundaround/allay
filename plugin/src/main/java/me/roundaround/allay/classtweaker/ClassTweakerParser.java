@@ -10,7 +10,7 @@ import java.util.Objects;
 
 /**
  * Strict parser for Fabric's {@code classTweaker v1 official} text
- * format (SPEC §5.17.1). Designed against Fabric's
+ * format. Designed against Fabric's
  * <a href="https://docs.fabricmc.net/develop/class-tweakers/">Class
  * Tweakers documentation</a> — the v2 successor to access wideners,
  * with extended directives for interface injection and enum extension.
@@ -48,9 +48,8 @@ import java.util.Objects;
  *
  * <ul>
  *   <li>Header must be the first non-empty / non-comment line and must
- *       use the {@code official} namespace (SPEC §1.2 — no remap step,
- *       so any other namespace would imply a translation Allay does
- *       not perform).</li>
+ *       use the {@code official} namespace — no remap step, so any other
+ *       namespace would imply a translation Allay does not perform.</li>
  *   <li>{@code extendable field …} and {@code mutable class/method …}
  *       are caught at the model-construction layer via
  *       {@link ClassTweaker.Entry}'s validation rules; the parser
@@ -138,7 +137,7 @@ public final class ClassTweakerParser {
         String namespace = tokens[2];
         if (!"official".equals(namespace)) {
             throw new IllegalArgumentException("Line " + lineNumber
-                    + ": Allay only accepts the `official` namespace (SPEC §5.17.1 — Class Tweakers "
+                    + ": Allay only accepts the `official` namespace — Class Tweakers "
                     + "use `official` for non-obfuscated Mojang names). Got `" + namespace + "`.");
         }
         return new Header(parsedVersion, namespace);

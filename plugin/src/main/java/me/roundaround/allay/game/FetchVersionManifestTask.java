@@ -19,7 +19,7 @@ import java.time.Duration;
 
 /**
  * Downloads Mojang's {@code version_manifest_v2.json} with ETag caching
- * (SPEC §5.15 step 1). On every invocation after the first, the previously
+ * (step 1). On every invocation after the first, the previously
  * stored ETag is sent in {@code If-None-Match}; a {@code 304 Not Modified}
  * response means the cached body is current and is left in place.
  *

@@ -29,7 +29,7 @@ import java.util.stream.Stream;
 
 /**
  * Walks .class files (in a directory or JAR) with ASM and collects the
- * annotations Allay's auto-registration cares about (SPEC §5.6).
+ * annotations Allay's auto-registration cares about.
  *
  * <p>Stateful accumulator pattern: call {@link #scan(Path)} one or more
  * times with project class output dirs and/or library JARs, then call
@@ -39,7 +39,7 @@ import java.util.stream.Stream;
  * scans into one result so the consumer's manifest can include library
  * mixins.
  *
- * <p>Game-class env refinement (AL-017) plugs in at {@link #build(Function)}:
+ * <p>Game-class env refinement plugs in at {@link #build(Function)}:
  * pass a target-FQN → env lookup and any mixin without an explicit
  * {@code @MixinEnv} override has its env resolved from the consensus of its
  * targets' game-class annotations ({@code @Environment} on Fabric,
@@ -190,7 +190,7 @@ public final class ClassFileScanner {
 
     /**
      * Union of every target class FQN recorded by the scanner so far. Used by
-     * {@link ProcessAnnotationsTask} to drive the AL-017 game-class env scan
+     * {@link ProcessAnnotationsTask} to drive the game-class env scan
      * (only the classes any project mixin actually targets get visited in the
      * game JAR — full-jar walks would be wasted work given mixin maps are
      * always a small fraction of the game's class count). Read-only; the
@@ -224,7 +224,7 @@ public final class ClassFileScanner {
      *       <li>An explicit {@code @MixinEnv} override on the mixin class — used verbatim.</li>
      *       <li>Consensus across the mixin's targets when {@code gameClassEnvLookup}
      *           returns a non-null env for every target and they all agree
-     *           (AL-017). The lookup is typically populated by
+     *           The lookup is typically populated by
      *           {@link #scanGameClassesForEnv(Path, Set)} against the game JAR.</li>
      *       <li>{@code "mixins"} (common) when targets disagree, any target's lookup
      *           returns {@code null}, or the mixin has no targets.</li>
@@ -310,7 +310,7 @@ public final class ClassFileScanner {
     }
 
     /**
-     * AL-017 consensus rule: a mixin's env is the value all its targets agree on,
+     * Consensus rule: a mixin's env is the value all its targets agree on,
      * or {@code "mixins"} (common) if any target's lookup returns {@code null}
      * (no annotation, class missing from the game JAR) or any pair of targets
      * disagrees. A target-less mixin (shouldn't happen — every {@code @Mixin}
@@ -336,7 +336,7 @@ public final class ClassFileScanner {
     }
 
     /**
-     * Scans the given game JAR (SPEC §5.6 corpus #2) for env-strip annotations
+     * Scans the given game JAR (corpus #2) for env-strip annotations
      * on the named target classes. Visits only the entries whose internal name
      * matches a target FQN; entries outside the target set are skipped without
      * being parsed. The result map's keys are exactly the supplied target FQNs
@@ -361,7 +361,7 @@ public final class ClassFileScanner {
      * through {@link #build(Function)} as "every mixin defaults to common" —
      * the safe outcome. The substrate exists so that future game-JAR sources
      * that DO carry env-strip annotations (e.g. a loader-stripped JAR, or a
-     * post-AL-015 interface-injection-patched JAR) refine envs automatically
+     * interface-injection-patched JAR) refine envs automatically
      * without re-touching the scanner.
      */
     public static Map<String, String> scanGameClassesForEnv(Path gameJar, Set<String> targetFqns)
@@ -585,14 +585,14 @@ public final class ClassFileScanner {
                     public void visit(String n, Object value) {
                         if (value instanceof Type type) {
                             String internal = type.getInternalName();
-                            // Inner classes collapse to outer per SPEC §5.6.
+                            // Inner classes collapse to outer.
                             int dollar = internal.indexOf('$');
                             if (dollar >= 0) {
                                 internal = internal.substring(0, dollar);
                             }
                             targets.add(internal.replace('/', '.'));
                         } else if (value instanceof String s) {
-                            // String-literal targets are taken verbatim per SPEC §5.6.
+                            // String-literal targets are taken verbatim.
                             targets.add(s);
                         }
                     }

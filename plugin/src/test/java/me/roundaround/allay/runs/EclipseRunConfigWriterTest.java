@@ -148,7 +148,7 @@ class EclipseRunConfigWriterTest {
 
     @Test
     void renderGradleTaskQualifiesTaskPathForSubproject() {
-        // AL-013 multi-subproject: gradleProjectPath = ":fabric" → the
+        // Multi-subproject: gradleProjectPath = ":fabric" → the
         // Buildship launch must invoke ":fabric:runClientNoMod" so the
         // task resolves correctly in multi-subproject layouts.
         RunConfigSpec subprojectSpec = new RunConfigSpec(

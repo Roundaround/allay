@@ -66,19 +66,19 @@ public final class AnnotationDescriptors {
     /** SpongePowered's {@code @Mixin} — the loader's own mixin annotation. */
     public static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";
 
-    /** Fabric's {@code @Environment} — used during game-class env detection (AL-017). */
+    /** Fabric's {@code @Environment} — used during game-class env detection. */
     public static final String FABRIC_ENVIRONMENT = "Lnet/fabricmc/api/Environment;";
 
     /** Internal name of Fabric's {@code EnvType} enum used by {@code @Environment#value}. */
     public static final String FABRIC_ENV_TYPE_ENUM_INTERNAL = "net/fabricmc/api/EnvType";
 
-    /** NeoForge's {@code @OnlyIn} — env-strip marker on the NeoForge userdev JAR (AL-017). */
+    /** NeoForge's {@code @OnlyIn} — env-strip marker on the NeoForge userdev JAR. */
     public static final String NEOFORGE_ONLY_IN = "Lnet/neoforged/api/distmarker/OnlyIn;";
 
     /** Internal name of NeoForge's {@code Dist} enum used by {@code @OnlyIn#value}. */
     public static final String NEOFORGE_DIST_ENUM_INTERNAL = "net/neoforged/api/distmarker/Dist";
 
-    /** Forge's {@code @OnlyIn} — same role as NeoForge's, different package (AL-017). */
+    /** Forge's {@code @OnlyIn} — same role as NeoForge's, different package. */
     public static final String FORGE_ONLY_IN = "Lnet/minecraftforge/api/distmarker/OnlyIn;";
 
     /** Internal name of Forge's {@code Dist} enum used by {@code @OnlyIn#value}. */

@@ -33,7 +33,7 @@ class AllayPluginFunctionalTest {
 
         assertTrue(result.getOutput().contains("BUILD SUCCESSFUL"));
         assertTrue(result.getOutput().contains("Allay v"),
-                "Plugin should log its own version at apply time (SPEC §2.1)");
+                "Plugin should log its own version at apply time");
         assertTrue(result.getOutput().contains("libBundle: (none)"),
                 "Plugin should log 'libBundle: (none)' after evaluation when no library deps are declared");
     }
@@ -54,7 +54,7 @@ class AllayPluginFunctionalTest {
         BuildResult second = run("help", "--configuration-cache", "--warning-mode=fail");
 
         assertTrue(second.getOutput().contains("Configuration cache entry reused"),
-                "A repeat invocation must reuse the configuration cache (SPEC \"compatible by construction\")");
+                "A repeat invocation must reuse the configuration cache");
     }
 
     @Test

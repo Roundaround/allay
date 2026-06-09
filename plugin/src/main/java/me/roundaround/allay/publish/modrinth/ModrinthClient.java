@@ -22,7 +22,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Thin Modrinth REST client covering the three workflows in SPEC §5.14:
+ * Thin Modrinth REST client covering the three mod-hosting publish workflows:
  * version create (workflow 1), version patch (workflow 2), project patch
  * (workflow 3), plus a version-by-id lookup helper used to resolve the
  * current {@code game_versions} list for the merge logic.

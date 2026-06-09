@@ -12,7 +12,7 @@ import java.util.Optional;
 /**
  * Substitutes a real Minecraft account into the launcher's
  * {@code --username} / {@code --uuid} / {@code --accessToken} /
- * {@code --userType} args at task-execution time (SPEC §5.12).
+ * {@code --userType} args at task-execution time.
  *
  * <h2>CC contract</h2>
  *

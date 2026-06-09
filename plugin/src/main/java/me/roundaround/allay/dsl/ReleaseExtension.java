@@ -6,7 +6,7 @@ import org.gradle.api.provider.Property;
 
 /**
  * Per-version metadata shared across every mod-hosting platform workflow
- * (SPEC §4.8). None of these are required — sensible defaults are derived
+ * None of these are required — sensible defaults are derived
  * from the build context inside the publishing tasks themselves , so only exposes the property surface here.
  *
  * <p>Defaults that depend on project state (description/changelog file
@@ -31,7 +31,7 @@ public abstract class ReleaseExtension {
     public abstract Property<Boolean> getSourcesJar();
 
     /**
-     * AL-001 DSL hoist. Wires this extension's managed Properties to
+     * DSL hoist. Wires this extension's managed Properties to
      * default to {@code parent}'s values via {@link Property#convention}.
      * All six fields are managed, so every release knob set on the
      * umbrella's {@code allay { release { … } }} block flows into each

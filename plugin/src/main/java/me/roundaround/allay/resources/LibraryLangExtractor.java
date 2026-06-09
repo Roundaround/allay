@@ -15,7 +15,7 @@ import java.util.stream.Stream;
  * Extracts {@code assets/{libNamespace}/lang/*.json} entries from each
  * library bundle JAR into a staging directory, returning the staged file
  * paths so {@link LangFileMerger} can consume them as if they were
- * project-local files (SPEC §5.4 step 4).
+ * project-local files.
  *
  * <p>Two layout choices worth flagging:
  * <ul>

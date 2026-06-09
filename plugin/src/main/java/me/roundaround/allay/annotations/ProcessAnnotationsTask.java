@@ -24,11 +24,11 @@ import java.util.Set;
 /**
  * Runs the {@link ClassFileScanner} over the project's compiled classes
  * and writes the resolved {@link ScanResult} as JSON for
- * {@code populateModResources} to consume (SPEC §5.6, §6).
+ * {@code populateModResources} to consume.
  *
  * <p>Output path: {@code {buildDir}/allay/annotations/out.json}.
  *
- * <p>Game-JAR scanning (AL-017) refines mixin envs from the loader's
+ * <p>Game-JAR scanning refines mixin envs from the loader's
  * env-strip annotations on the mixin's target classes. When
  * {@link #getGameClientJar()} is set, the task scans only the classes any
  * project mixin actually targets — full-JAR walks would be wasted work —
@@ -40,10 +40,10 @@ import java.util.Set;
  * {@code @Environment} and NeoForge / Forge's {@code @OnlyIn}; today's raw
  * Mojang JAR carries neither and refinement is a no-op, but the
  * implementation is loader-agnostic so a later swap to a loader-annotated
- * game-JAR source (e.g. AL-015's interface-injection-patched JAR) lights
+ * game-JAR source (e.g. the interface-injection-patched JAR) lights
  * env detection up without touching the scanner.
  *
- * <p>Library JAR scanning (AL-018, landed) folds the bundled library's
+ * <p>Library JAR scanning folds the bundled library's
  * {@code @InjectedInterface} declarations into the consumer's manifest
  * so a multi-loader consumer that bundles a library shipping interface
  * injections (e.g. Trove's {@code LayoutElementExt} on
@@ -54,7 +54,7 @@ import java.util.Set;
  * the {@code @Mixin} declarations needed to resolve interface →
  * target. The library's own mixins are NOT folded into the consumer's
  * mixin-config generation — those mixins ship in the library's own
- * extracted-and-rewritten mixin config (SPEC §5.4 step 5), and the
+ * extracted-and-rewritten mixin config, and the
  * library's {@code @Entrypoint} / {@code @Mod} annotations are
  * intentionally ignored (the consumer's entrypoint / FML class is the
  * canonical one).
@@ -70,8 +70,8 @@ public abstract class ProcessAnnotationsTask extends DefaultTask {
     public abstract ConfigurableFileCollection getProjectClasses();
 
     /**
-     * Library bundle JARs from the {@code {libId}Bundle} configuration
-     * (AL-018). Each JAR is scanned in isolation; only the resolved
+     * Library bundle JARs from the {@code {libId}Bundle} configuration.
+     * Each JAR is scanned in isolation; only the resolved
      * {@code @InjectedInterface} entries (interface FQN → target class
      * FQNs, resolved through the implementing mixin classes within the
      * same JAR) flow into the merged {@link ScanResult}'s
@@ -83,7 +83,7 @@ public abstract class ProcessAnnotationsTask extends DefaultTask {
     public abstract ConfigurableFileCollection getLibraryBundleJars();
 
     /**
-     * AL-017: the Minecraft client JAR resolved by {@code fetchGameJars}.
+     * The Minecraft client JAR resolved by {@code fetchGameJars}.
      * Optional — when unset (e.g. unit tests, or a future config that
      * doesn't wire game artifacts) the env-refinement pass is skipped and
      * every non-overridden mixin defaults to common. The client JAR
@@ -107,14 +107,14 @@ public abstract class ProcessAnnotationsTask extends DefaultTask {
             }
         }
 
-        // AL-017: refine non-overridden mixin envs from the game JAR's env-strip
+        // Refine non-overridden mixin envs from the game JAR's env-strip
         // annotations. Done BEFORE build() so the consensus rule has data to work
         // with on the first (and only) build call.
         Map<String, String> gameClassEnv = scanGameClassesIfPresent(scanner.getMixinTargets());
         ScanResult projectResult = scanner.build(gameClassEnv::get);
         ScanResult merged = projectResult;
 
-        // AL-018: scan each library bundle JAR in its OWN scanner so the
+        // Scan each library bundle JAR in its OWN scanner so the
         // library's @Mixin / @Entrypoint / @Mod entries don't leak into
         // the consumer's mixin config / entrypoint list / FML validation.
         // Only the resolved injected-interface map merges back — that's

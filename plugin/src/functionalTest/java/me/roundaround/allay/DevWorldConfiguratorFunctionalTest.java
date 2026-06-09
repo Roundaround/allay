@@ -14,7 +14,7 @@ import java.nio.file.Files;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies SPEC §5.11: prepareDevWorld is registered by Allay,
+ * Verifies prepareDevWorld is registered by Allay,
  * has the conventional defaults wired, and end-to-end produces options.txt
  * + eula.txt at {@code {projectDir}/run/} with the right contents.
  */

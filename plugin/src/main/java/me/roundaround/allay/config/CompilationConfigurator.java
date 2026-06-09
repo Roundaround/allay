@@ -23,21 +23,21 @@ import java.util.List;
 /**
  * Wires project group/version/archives-name, Java compile defaults, the
  * always-on dependencies, and (in {@code afterEvaluate}) repositories and
- * the conditional dependency set (SPEC §5.1, §5.2, §5.3).
+ * the conditional dependency set.
  *
  * <p>The afterEvaluate split exists for the optional add-on dependency
  * registration (Fabric API, ModMenu, DevLogin, QSL, the per-loader JUnit
  * harness) — those are gated on {@code allay { … }} DSL state that only
  * exists after the build script body runs. Repository registration also
  * happens in afterEvaluate so the optional Maven Local carve-out for
- * the plugin itself sees the final property values. SPEC §5.2.
+ * the plugin itself sees the final property values.
  */
 public final class CompilationConfigurator implements Configurator {
 
     private final AllayProperties properties;
     /**
      * Active loader for this subproject — non-null for per-loader projects,
-     * {@code null} for TR-003 loader-neutral library subprojects (which have
+     * {@code null} for loader-neutral library subprojects (which have
      * no loader axis). Every loader-axis-dependent code path in this
      * configurator guards on {@code activeLoader != null}: the loader's
      * official Maven repo, the ModMenu repo gate, the launcher dependency,
@@ -110,7 +110,7 @@ public final class CompilationConfigurator implements Configurator {
         dependencies.add(JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME, pluginApi);
         dependencies.add(JavaPlugin.TEST_COMPILE_ONLY_CONFIGURATION_NAME, pluginApi);
 
-        // TR-017 loader-neutral library mode: put a curated sponge-mixin on
+        // Loader-neutral library mode: put a curated sponge-mixin on
         // compileOnly so library subprojects with @Mixin classes (Trove's
         // `gui`) actually compile. Per-loader subprojects pick up
         // sponge-mixin via the loader's installer-libs / userdev path (see
@@ -130,10 +130,9 @@ public final class CompilationConfigurator implements Configurator {
     private void addRepositories(Project project, AllayExtension extension) {
         RepositoryHandler repositories = project.getRepositories();
 
-        // Optional self-hosted Maven (SPEC §5.2 / §3.2). Registered only when
+        // Optional self-hosted Maven. Registered only when
         // `selfHostedMavenUrl` is set — the plugin no longer ships with a
-        // single-tenant default (was the hard-coded Roundaround Maven prior
-        // to AL-006).
+        // single-tenant default URL.
         if (properties.hasSelfHostedMaven()) {
             repositories.maven(repo -> {
                 repo.setName(properties.selfHostedMavenName.get());
@@ -142,9 +141,9 @@ public final class CompilationConfigurator implements Configurator {
         }
 
         // The active loader's official Maven (FabricMC for fabric, NeoForged for neoforge,
-        // MinecraftForge for forge) — required to resolve the launcher dep (SPEC §5.2 +
-        // §5.3). Skipped in TR-003 loader-neutral library mode (no axis to pick a loader
-        // Maven from; the loader-neutral subproject doesn't pull the launcher dep either).
+        // MinecraftForge for forge) — required to resolve the launcher dep. Skipped in
+        // loader-neutral library mode (no axis to pick a loader Maven from; the
+        // loader-neutral subproject doesn't pull the launcher dep either).
         if (activeLoader != null) {
             repositories.maven(repo -> {
                 repo.setName(activeLoader.repoName());
@@ -166,7 +165,7 @@ public final class CompilationConfigurator implements Configurator {
             repo.content(content -> content.includeGroup("com.mojang"));
         });
 
-        // TR-017 loader-neutral library mode: the FabricMC Maven hosts
+        // Loader-neutral library mode: the FabricMC Maven hosts
         // sponge-mixin (the only coord this mode pulls beyond Jetbrains
         // annotations + plugin API + Mojang libs). Pair with the
         // LOADER_NEUTRAL_MIXIN_COORDINATE dep added in addBaseDependencies.
@@ -203,7 +202,7 @@ public final class CompilationConfigurator implements Configurator {
      * <p>Originally registered with an {@code exclusiveContent} filter
      * restricted to {@code org.jetbrains} (for the JetBrains annotations
      * Allay adds to {@code compileOnly}/{@code testCompileOnly}) — the
-     * intent was to preserve SPEC §5.2's reproducibility-via-controlled-
+     * intent was to preserve reproducibility-via-controlled-
      * mirrors stance. That filter became untenable when Allay started
      * pulling loader libraries (e.g. Fabric's {@code sponge-mixin}, whose
      * POM declares Central transitives like {@code com.google.guava} and
@@ -226,11 +225,11 @@ public final class CompilationConfigurator implements Configurator {
      * Allay's own artifact + plugin marker when
      * {@code allay_plugin_maven_local=true}. The exclusivity is critical:
      * an unrestricted Maven Local would shadow every transitive dependency
-     * and break reproducibility (SPEC §5.2).
+     * and break reproducibility.
      *
      * <p>The bundled library is NOT carved into this filter — repository
      * selection for the library lives in the consumer's own
-     * {@code repositories { … }} block (SPEC §4.1, §5.4). Allay used to
+     * {@code repositories { … }} block. Allay used to
      * pin {@code mavenLocal()} for the library via a {@code library.local}
      * flag; that flag was retired once the library became an ordinary
      * Gradle dep on the {@code {libId}Bundle} configuration, since the
@@ -251,7 +250,7 @@ public final class CompilationConfigurator implements Configurator {
     }
 
     private void addConditionalDependencies(Project project, AllayExtension extension) {
-        // TR-003 loader-neutral library mode: no loader axis, no launcher dep,
+        // Loader-neutral library mode: no loader axis, no launcher dep,
         // no per-loader installer / userdev libraries, no per-loader add-ons.
         // The whole conditional-deps block is loader-axis-dependent — skip
         // wholesale when activeLoader is null. JetBrains annotations + plugin
@@ -266,7 +265,7 @@ public final class CompilationConfigurator implements Configurator {
         DependencyHandler dependencies = project.getDependencies();
 
         // The active loader's launcher artifact is always added — it's the entry point
-        // every consumer mod runs through (SPEC §5.3). Coordinate varies per loader:
+        // every consumer mod runs through. Coordinate varies per loader:
         // net.fabricmc:fabric-loader, net.neoforged:neoforge, net.minecraftforge:forge.
         addLauncherDependency(dependencies, extension);
         addFabricInstallerLibraries(project, dependencies, extension);
@@ -276,8 +275,7 @@ public final class CompilationConfigurator implements Configurator {
 
     /**
      * Resolve the configuration name a "main-scope" dependency should land
-     * on based on whether the project is in library mode (SPEC §4.5 +
-     * §5.3). Library mode flips {@code implementation} →
+     * on based on whether the project is in library mode. Library mode flips {@code implementation} →
      * {@code compileOnly} + {@code testCompileOnly} + {@code testRuntimeOnly}
      * so the published POM stays clean of loader / game / mixin / addon
      * deps (a downstream consumer's {@code {libId}Bundle} resolution closure
@@ -310,7 +308,7 @@ public final class CompilationConfigurator implements Configurator {
      * Add the active loader's launcher artifact as a plain coordinate via
      * {@link #addLibraryAwareMainScopeDep} — {@code implementation} in
      * consumer mode, {@code compileOnly} + {@code testCompileOnly} +
-     * {@code testRuntimeOnly} in library mode (§5.3.1).
+     * {@code testRuntimeOnly} in library mode.
      *
      * <p>For NeoForge and Forge this needs to resolve to the universal
      * jar — the patched-Minecraft+platform-classes JAR carrying
@@ -354,7 +352,7 @@ public final class CompilationConfigurator implements Configurator {
         // runtime duplicate is suppressed by
         // {@code RunConfigConfigurator}'s artifactView filter that
         // strips {@code net.fabricmc} from the run-task classpath.
-        // resolvedLoaderVersion() applies the AL-010 sentinel resolution
+        // resolvedLoaderVersion() applies the sentinel resolution
         // (loader_version=latest → curated table lookup); see
         // AllayProperties#resolvedLoaderVersion javadoc for the contract.
         String coord = activeLoader.launcherCoordinate(
@@ -515,7 +513,7 @@ public final class CompilationConfigurator implements Configurator {
      * <p>Main-scope deps (Fabric API, and ModMenu when it isn't already
      * on {@code compileOnly}) route through
      * {@link #addLibraryAwareMainScopeDep} so library-mode projects keep
-     * their published POMs clean (§5.3.1). The test-framework dep stays
+     * their published POMs clean. The test-framework dep stays
      * on {@code testImplementation} in either mode — test scopes never
      * reach the published POM.
      */
@@ -528,7 +526,7 @@ public final class CompilationConfigurator implements Configurator {
         // configurations don't contribute to the published POM, so a
         // library can use the harness for its own tests without leaking it.
         if (properties.initLoaderTesting.get()) {
-            // resolvedLoaderVersion() — sentinel resolution; see AL-010.
+            // resolvedLoaderVersion() — sentinel resolution.
             String loaderVersion = properties.resolvedLoaderVersion().get();
             String testCoord = switch (activeLoader) {
                 case FABRIC -> Constants.fabricLoaderJUnitCoordinates(loaderVersion);
@@ -569,13 +567,13 @@ public final class CompilationConfigurator implements Configurator {
 
         // DevLogin was a Fabric-only runtime mod that intercepted the
         // launcher's auth handshake; superseded by Allay's build-time auth
-        // path (:allayLogin + :runClientAuthenticated, SPEC §5.12) which
-        // works on every loader without shipping a runtime mod.
+        // path (:allayLogin + :runClientAuthenticated), which works on every
+        // loader without shipping a runtime mod.
     }
 
     /**
      * Pick the version of Allay's own api-jar the consumer compiles against.
-     * SPEC §3.2: when {@code allay_plugin_maven_local} is false AND
+     * When {@code allay_plugin_maven_local} is false AND
      * {@code allay_plugin_snapshot} is true, the consumer wants the snapshot
      * channel; otherwise the consumer is using the exact published version
      * the plugin currently is (Maven Local serves it at that exact version).

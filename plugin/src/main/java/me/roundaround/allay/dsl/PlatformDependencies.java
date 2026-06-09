@@ -7,7 +7,7 @@ import java.util.Collections;
 
 /**
  * Shared {@code dependencies { … }} sub-block for every mod-hosting
- * platform (SPEC §4.6 / §4.7). Modrinth uses String IDs/slugs;
+ * platform. Modrinth uses String IDs/slugs;
  * CurseForge uses numeric project IDs. The four declared relationships
  * are identical across platforms — only the ID type differs — so the
  * collection plumbing lives here and the subclass just fixes {@code T}.
@@ -16,8 +16,8 @@ import java.util.Collections;
  * umbrella's {@code dependencies { … }} contributions inherit into every
  * loader subproject's extension <em>additively</em>: a subproject's
  * {@code required(id)} call appends to the inherited convention rather
- * than replacing it (SPEC §4.0 dependency-set inheritance — the AL-036
- * follow-on). Insertion order is preserved (Gradle's {@code SetProperty}
+ * than replacing it (additive inheritance). Insertion order is preserved
+ * (Gradle's {@code SetProperty}
  * is backed by {@code LinkedHashSet}) so generated upload payloads are
  * deterministic.
  */
@@ -68,7 +68,7 @@ public abstract class PlatformDependencies<T> {
     }
 
     /**
-     * AL-036 follow-on. Folds the parent's four dependency sets into
+     * Folds the parent's four dependency sets into
      * this one via {@link SetProperty#addAll(org.gradle.api.provider.Provider)}.
      * The {@code addAll} call captures the parent's {@code Provider}
      * lazily, so the umbrella's

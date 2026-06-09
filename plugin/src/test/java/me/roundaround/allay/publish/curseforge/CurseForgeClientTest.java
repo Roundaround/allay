@@ -111,7 +111,7 @@ class CurseForgeClientTest {
         assertTrue(childReq.body.contains("\"parentFileID\":11111"),
                 "Child references the primary's ID via parentFileID: " + childReq.body);
         assertTrue(childReq.body.contains("\"displayName\":\"Test (sources)\""),
-                "Child's displayName appends the attachment label per SPEC §5.14: " + childReq.body);
+                "Child's displayName appends the attachment label: " + childReq.body);
     }
 
     @Test
@@ -162,7 +162,7 @@ class CurseForgeClientTest {
         });
 
         // Best-effort: returns false rather than throwing — caller logs the project URL
-        // and falls back to a "manual edit" warning per SPEC §5.14 workflow 2 CF clause.
+        // and falls back to a "manual edit" warning (workflow 2 CF clause).
         boolean ok = client().tryUpdateFileGameVersions(67890, 12345, List.of(9990));
         assertFalse(ok);
     }

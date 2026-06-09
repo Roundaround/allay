@@ -17,7 +17,7 @@ import java.nio.file.Path;
 
 /**
  * Downloads the client and server JARs for the version metadata's
- * declared coordinates, SHA-1 verified (SPEC §5.15 step 3).
+ * declared coordinates, SHA-1 verified (step 3).
  *
  * <p>Both JARs are downloaded unconditionally — server is small and may be
  * needed by the run-config generator's server profile, and Mojang's CDN

@@ -103,7 +103,7 @@ class MixinConfigGeneratorTest {
         int mixinsAt = rendered.indexOf("\"mixins\"");
         int clientAt = rendered.indexOf("\"client\"");
         int serverAt = rendered.indexOf("\"server\"");
-        // SPEC §5.5: mixins → client → server → other (alpha)
+        // mixins → client → server → other (alpha)
         assertTrue(mixinsAt > 0 && mixinsAt < clientAt && clientAt < serverAt,
                 "Env keys should appear in canonical order, got: " + rendered);
     }

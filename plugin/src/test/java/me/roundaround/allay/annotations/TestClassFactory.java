@@ -174,7 +174,7 @@ final class TestClassFactory {
 
     /**
      * A class annotated with Fabric's {@code @Environment(EnvType.value)}. Used
-     * by the AL-017 game-class env scanner tests to synthesize a stripped
+     * by the game-class env scanner tests to synthesize a stripped
      * Mojang class without needing a real Fabric-built JAR.
      */
     static byte[] classWithFabricEnvironment(String fqn, String envValue) {

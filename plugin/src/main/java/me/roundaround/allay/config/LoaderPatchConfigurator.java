@@ -21,7 +21,7 @@ import java.nio.file.Path;
 import java.util.Set;
 
 /**
- * Wires the SPEC §5.20 source-patch pipeline for NeoForge / Forge
+ * Wires the source-patch pipeline for NeoForge / Forge
  * subprojects. Output is a per-loader patched .java tree consumed by
  * the IDE for source-attach; the binary classpath the loader actually
  * runs against comes from the production install (see
@@ -243,8 +243,8 @@ public final class LoaderPatchConfigurator implements Configurator {
         // success rate of a patch set against the current pipeline
         // (e.g. "how many of the 156 NeoForm patches apply right now?")
         // without needing to fix each blocker before seeing the next.
-        // Defaults false so the SPEC §5.20.3 "clean apply or build
-        // fail" contract holds for normal runs.
+        // Defaults false so the "clean apply or build fail" contract holds
+        // for normal runs.
         Provider<Boolean> continueOnError = project.getProviders()
                 .gradleProperty("allay.loaderpatch.continueOnError")
                 .map(Boolean::parseBoolean)

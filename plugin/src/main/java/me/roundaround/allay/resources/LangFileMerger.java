@@ -17,7 +17,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Loader-agnostic lang-file merge step from SPEC §5.5 step 1. Walks a list
+ * Loader-agnostic lang-file merge step. Walks a list
  * of {@code .json} sources (project resources, eventually library JAR
  * extracts during populateModResources), groups them by filename, unions their entries
  * (later sources win on key collisions), sorts by key, expands

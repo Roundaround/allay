@@ -5,7 +5,7 @@ import org.spongepowered.asm.mixin.Mixin;
 
 /**
  * Demo of the {@code @Mixin} + {@code implements InjectedInterface}
- * pattern (SPEC §5.13). The {@code updateInterfaceInjections} task
+ * pattern. The {@code updateInterfaceInjections} task
  * resolves {@code com.example.sampleconsumer.Mountable} as injected
  * into the targeted game class because both sides of the contract
  * appear together: this mixin targets a class AND implements an

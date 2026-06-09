@@ -17,9 +17,9 @@ import java.util.Map;
 /**
  * Registers the {@code generateConstants} task and wires its output
  * directory into the main source set so {@code compileJava} picks up the
- * generated constants class automatically (SPEC §5.7).
+ * generated constants class automatically.
  *
- * <p>AL-035 dual-mode operation:
+ * <p>Dual-mode operation:
  * <ul>
  *   <li><b>Per-loader mode</b> ({@code activeLoader != null}) — the
  *       historical path. Output dir
@@ -120,11 +120,11 @@ public final class ConstantsConfigurator implements Configurator {
                     if (isUmbrella) {
                         // Umbrella is loader-agnostic — getLoader() / getLoaderVersion()
                         // stay unset (both @Optional) and the task omits the LOADER /
-                        // LOADER_VERSION fields entirely. AL-035.
+                        // LOADER_VERSION fields entirely.
                         task.getIncludeLoaderFields().set(false);
                     } else {
                         task.getLoader().set(properties.loader);
-                        // AL-010 sentinel resolution — the resolved Provider's
+                        // Sentinel resolution — the resolved Provider's
                         // .map() materializes when the task input is queried,
                         // which is task-execution time (after validateRequired
                         // has confirmed minecraft_version is set).
@@ -140,10 +140,10 @@ public final class ConstantsConfigurator implements Configurator {
                     task.getUserValues().set(project.provider(() -> copyAsObjectMap(constants.getValues())));
                     task.getGenerateConstantsClass().set(project.provider(constants::isEnabled));
 
-                    // AL-035 clash check: when running on a per-loader subproject under
+                    // Clash check: when running on a per-loader subproject under
                     // an Allay umbrella, pass the umbrella's effective className as a
                     // lazy Provider. The task itself does the equality check at run
-                    // time (not config time) per the AL-035 design note.
+                    // time, not config time.
                     if (umbrellaExtension != null) {
                         task.getUmbrellaClassName().set(umbrellaExtension.getConstants().getClassName());
                         task.getUmbrellaProjectPath().set(parent.getPath());
@@ -154,7 +154,7 @@ public final class ConstantsConfigurator implements Configurator {
                 });
 
         // Wire the task's output dir into the main source set lazily so compileJava
-        // sees the generated sources. Skipped in library mode (SPEC §4.5). Umbrella
+        // sees the generated sources. Skipped in library mode. Umbrella
         // projects may not have java-library applied — in that case the source set
         // wiring is a no-op on the umbrella itself, but per-loader subprojects still
         // pull the umbrella's generated dir into their own source sets below.

@@ -12,7 +12,7 @@ import java.util.Map;
  * Surface implemented by each per-IDE run-config emitter
  * ({@link IntelliJRunConfigWriter}, {@link EclipseRunConfigWriter},
  * {@link VsCodeRunConfigWriter}). All three sit behind the same
- * {@code generateRunConfigs} task (SPEC §5.16); the writer's
+ * {@code generateRunConfigs} task; the writer's
  * {@link #isApplicable(File)} returns whether this IDE's marker file
  * exists ({@code .idea/}, {@code .project}, {@code .vscode/}) and
  * {@link #write(File, RunConfigSpec, ResolvedTokens)} renders one config.

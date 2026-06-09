@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 
 /**
  * Manifest patcher for Fabric's {@code fabric.mod.json}. Implements the
- * full SPEC §5.5 step-2 contract:
+ * full mod-manifest patching contract:
  *
  * <ol>
  *   <li>Top-level defaults filled in if missing ({@code schemaVersion: 1},
@@ -264,7 +264,7 @@ public final class FabricManifestPatcher implements ManifestPatcher {
     }
 
     /**
-     * SPEC §5.17 step 3 (Fabric): emit the top-level {@code accessWidener}
+     * Emit the top-level {@code accessWidener}
      * field pointing at the JAR-root file that
      * {@link PopulateModResourcesTask} copied through from the consumer's
      * {@code src/main/resources/}. The path argument is null when no AW

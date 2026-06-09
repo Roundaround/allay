@@ -16,15 +16,14 @@ import java.util.List;
 
 /**
  * Initializes the dev working directory ({@code {projectDir}/run/} by
- * default) by writing {@code options.txt} and {@code eula.txt} (SPEC
- * §5.11). Both files are gated by per-property toggles; {@code options.txt}
- * has a separate "overwrite if already exists" toggle so re-running the
- * task can either rewrite-in-place or leave a hand-tuned file alone.
+ * default) by writing {@code options.txt} and {@code eula.txt}. Both
+ * files are gated by per-property toggles; {@code options.txt} has a
+ * separate "overwrite if already exists" toggle so re-running the task
+ * can either rewrite-in-place or leave a hand-tuned file alone.
  *
  * <p>Inputs are property-shaped so consumers can override individual
  * defaults via {@code tasks.named<PrepareDevWorldTask>("prepareDevWorld")}
- * without needing a separate DSL extension. Defaults match the values
- * SPEC §5.11 calls out.
+ * without needing a separate DSL extension.
  *
  * <p>The task's output is the working directory itself — wired as
  * {@code @OutputDirectory} so re-runs are properly cached when nothing

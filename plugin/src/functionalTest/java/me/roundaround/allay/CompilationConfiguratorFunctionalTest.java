@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies the SPEC §5.3 (dependencies) and §5.2 (repositories) contracts
+ * Verifies the dependencies and repositories contracts
  * end-to-end. Each test sets up a consumer with a specific property
  * combination and inspects what Gradle reports — either via the standard
  * {@code dependencies} task (for declared coordinates) or via a tiny
@@ -82,7 +82,7 @@ class CompilationConfiguratorFunctionalTest {
         assertTrue(implementation.contains("net.fabricmc.fabric-api:fabric-api:0.100.0+26.1"),
                 "fabric-api gets +mc-version appended when fabric_version doesn't already contain +: " + implementation);
         assertTrue(implementation.contains("com.terraformersmc:modmenu:11.0.0"));
-        // DevLogin retired in favor of build-time auth (AL-032 / SPEC §5.12);
+        // DevLogin retired in favor of build-time auth;
         // the on-classpath runtime mod is no longer wired.
         assertFalse(implementation.contains("com.ptsmods:devlogin"),
                 "DevLogin runtime mod was retired in favor of :allayLogin + "
@@ -167,7 +167,7 @@ class CompilationConfiguratorFunctionalTest {
                 "fabric-api ignored when loader=neoforge: " + implementation);
         assertFalse(implementation.contains("com.terraformersmc:modmenu"),
                 "modmenu ignored when loader=neoforge: " + implementation);
-        // DevLogin retired in AL-032 — no longer wired on any loader.
+        // DevLogin retired — no longer wired on any loader.
         assertFalse(implementation.contains("com.ptsmods:devlogin"),
                 "DevLogin runtime mod is gone (build-time auth replaces it): " + implementation);
     }
@@ -275,8 +275,8 @@ class CompilationConfiguratorFunctionalTest {
 
     @Test
     void mavenCentralAlwaysRegistered() throws IOException {
-        // SPEC §5.2: Maven Central is registered as a project repository
-        // unconditionally. Without this, Allay's own JetBrains annotations
+        // Maven Central is registered as a project repository unconditionally.
+        // Without this, Allay's own JetBrains annotations
         // dependency fails to resolve, AND Fabric's installer-libraries
         // (sponge-mixin's Central transitives — Guava, Gson) fail too.
         // Originally registered with an exclusiveContent(org.jetbrains)
@@ -336,7 +336,7 @@ class CompilationConfiguratorFunctionalTest {
         writeGradleProperties("");
 
         // No selfHostedMavenUrl set — the plugin no longer ships with a
-        // single-tenant default URL, so the self-hosted Maven is absent (AL-006).
+        // single-tenant default URL, so the self-hosted Maven is absent.
         String repos = run("printRepos").getOutput();
         assertFalse(repos.contains("REPO: SelfHostedMaven"),
                 "Self-hosted Maven absent without selfHostedMavenUrl: " + repos);
@@ -387,8 +387,8 @@ class CompilationConfiguratorFunctionalTest {
 
     @Test
     void libraryModeRoutesLauncherToCompileOnlyAndTestScopes() throws IOException {
-        // SPEC §5.3.1: libraryMode() reroutes implementation-bound
-        // deps to compileOnly + testCompileOnly + testRuntimeOnly so the
+        // libraryMode() reroutes implementation-bound deps to compileOnly +
+        // testCompileOnly + testRuntimeOnly so the
         // published POM stays clean of loader / userdev / game / mixin /
         // addon deps. compileOnly handles main compile; the test scopes
         // restore compile + runtime visibility within the library's own
@@ -543,7 +543,7 @@ class CompilationConfiguratorFunctionalTest {
         assertFalse(pom.contains("<artifactId>modmenu</artifactId>"),
                 "POM excludes ModMenu: " + pom);
         assertFalse(pom.contains("<artifactId>devlogin</artifactId>"),
-                "POM excludes DevLogin (which is no longer wired at all post-AL-032): " + pom);
+                "POM excludes DevLogin (which is no longer wired at all): " + pom);
         assertFalse(pom.contains("<artifactId>sponge-mixin</artifactId>"),
                 "POM excludes sponge-mixin: " + pom);
     }
@@ -584,9 +584,8 @@ class CompilationConfiguratorFunctionalTest {
 
     @Test
     void latestSentinelResolvesAgainstVersionCache() throws IOException {
-        // AL-010 (redesigned): when loader_version, fabric_version, or
-        // mod_menu_version is set to the literal "latest", Allay resolves
-        // each against the per-user version cache at
+        // When loader_version, fabric_version, or mod_menu_version is set to the
+        // literal "latest", Allay resolves each against the per-user version cache at
         // {gradleUserHome}/caches/allay/versions/{mc}.json — the file
         // :allayResolveVersions populates. There is no baked-in curated
         // table anymore; with no cache, plugin apply throws an actionable
@@ -713,8 +712,8 @@ class CompilationConfiguratorFunctionalTest {
     }
 
     /**
-     * Seed the per-user version cache that the redesigned AL-010 resolver
-     * reads. Writes via the production {@link VersionDefaultsCache#write}
+     * Seed the per-user version cache that the version resolver reads.
+     * Writes via the production {@link VersionDefaultsCache#write}
      * helper (rather than hand-rolling JSON) so the test can't drift from
      * the on-disk schema. The file lands at
      * {@code {seededGradleUserHome}/caches/allay/versions/{mc}.json} —

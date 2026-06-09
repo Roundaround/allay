@@ -31,7 +31,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Workflow 1 (initial upload) for CurseForge (SPEC §5.14). Same shape as
+ * Workflow 1 (initial upload) for CurseForge. Same shape as
  * {@link me.roundaround.allay.publish.modrinth.PublishToModrinthTask}
  * but with the per-platform translations CurseForge requires:
  *
@@ -59,7 +59,7 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
 
     public PublishToCurseForgeTask() {
         setGroup(AllayTaskGroups.PUBLISHING);
-        setDescription("Uploads the current build's JAR(s) to CurseForge as a new file (SPEC §5.14, workflow 1).");
+        setDescription("Uploads the current build's JAR(s) to CurseForge as a new file (workflow 1).");
     }
 
     @Input
