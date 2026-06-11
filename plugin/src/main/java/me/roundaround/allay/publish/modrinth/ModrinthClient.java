@@ -110,17 +110,19 @@ public final class ModrinthClient {
         data.put("game_versions", metadata.gameVersions());
         data.put("file_parts", fileParts);
         data.put("primary_file", primaryFile);
+        // Also required server-side; never auto-feature an uploaded version.
+        data.put("featured", false);
         if (metadata.changelog() != null && !metadata.changelog().isEmpty()) {
             data.put("changelog", metadata.changelog());
         }
-        if (!dependencies.isEmpty()) {
-            List<ModrinthDependency> resolvedDeps = new ArrayList<>(dependencies.size());
-            for (ModrinthDependency dep : dependencies) {
-                resolvedDeps.add(new ModrinthDependency(
-                        resolveCached(idCache, dep.project_id()), dep.dependency_type()));
-            }
-            data.put("dependencies", resolvedDeps);
+        // `dependencies` is required server-side (no default) — always send it,
+        // empty array included, or Modrinth 400s with "missing field dependencies".
+        List<ModrinthDependency> resolvedDeps = new ArrayList<>(dependencies.size());
+        for (ModrinthDependency dep : dependencies) {
+            resolvedDeps.add(new ModrinthDependency(
+                    resolveCached(idCache, dep.project_id()), dep.dependency_type()));
         }
+        data.put("dependencies", resolvedDeps);
 
         MultipartBody body = new MultipartBody();
         body.addJsonPart("data", gson.toJson(data));

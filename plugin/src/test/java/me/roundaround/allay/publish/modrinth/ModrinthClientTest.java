@@ -81,6 +81,10 @@ class ModrinthClientTest {
                 "file_parts lists the JAR's filename: " + req.body);
         assertTrue(req.body.contains("\"primary_file\":\"testmod-0.1.0+26.1.jar\""),
                 "primary_file points at the first attachment");
+        assertTrue(req.body.contains("\"dependencies\":[]"),
+                "dependencies is required server-side — emitted as [] when none: " + req.body);
+        assertTrue(req.body.contains("\"featured\":false"),
+                "featured is required server-side: " + req.body);
         assertTrue(req.body.contains("fake jar bytes"),
                 "JAR bytes present in multipart body");
     }
