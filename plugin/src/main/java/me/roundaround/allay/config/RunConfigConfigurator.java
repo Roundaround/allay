@@ -411,12 +411,29 @@ public final class RunConfigConfigurator implements Configurator {
                 // diverging from what the consumer was compiled against. Keep all
                 // three Fabric stages (compile / decompile / runtime) on one jar.
                 if (activeLoader == LoaderProfile.FABRIC) {
-                    TaskProvider<me.roundaround.allay.game.MergeMinecraftJarsFabricTask> mergeJarsTask =
-                            project.getRootProject().getTasks().named(
-                                    "mergeMinecraftJarsFabric",
-                                    me.roundaround.allay.game.MergeMinecraftJarsFabricTask.class);
-                    task.classpath(project.files(mergeJarsTask.flatMap(
-                            me.roundaround.allay.game.MergeMinecraftJarsFabricTask::getJoinedJar)));
+                    if (kind == RunConfigSpec.Kind.SERVER) {
+                        // Dedicated server runs KnotServer against the raw
+                        // (client-stripped) vanilla server jar, NOT the merged
+                        // client+server jar the client run uses. It's already
+                        // Mojang-mapped (no remap), so it runs directly — and
+                        // running a client-stripped jar is what makes a
+                        // server-only ClassNotFoundException (e.g.
+                        // net.minecraft.client.KeyMapping from an unguarded
+                        // client reference) actually surface in dev.
+                        TaskProvider<me.roundaround.allay.game.FetchGameJarsTask> fetchGameJarsTask =
+                                project.getRootProject().getTasks().named(
+                                        "fetchGameJars",
+                                        me.roundaround.allay.game.FetchGameJarsTask.class);
+                        task.classpath(project.files(fetchGameJarsTask.flatMap(
+                                me.roundaround.allay.game.FetchGameJarsTask::getServerJarFile)));
+                    } else {
+                        TaskProvider<me.roundaround.allay.game.MergeMinecraftJarsFabricTask> mergeJarsTask =
+                                project.getRootProject().getTasks().named(
+                                        "mergeMinecraftJarsFabric",
+                                        me.roundaround.allay.game.MergeMinecraftJarsFabricTask.class);
+                        task.classpath(project.files(mergeJarsTask.flatMap(
+                                me.roundaround.allay.game.MergeMinecraftJarsFabricTask::getJoinedJar)));
+                    }
                     // Add Gradle's runtimeClasspath for consumer-declared
                     // deps that aren't part of the loader's install
                     // (notably fabric-api, ModMenu, Cloth Config, etc.
@@ -815,9 +832,18 @@ public final class RunConfigConfigurator implements Configurator {
         Path manifestFile = new File(project.getProjectDir(),
                 ".gradle/allay/install/launch-profile.json").toPath();
 
-        task.getMainClass().set(parseTask
-                .flatMap(ParseLaunchProfileTask::getManifestFile)
-                .map(rf -> readMainClass(rf.getAsFile().toPath())));
+        // Fabric's launch profile carries the client main class (KnotClient);
+        // a dedicated server needs KnotServer. Every other case reads the
+        // profile's own main class.
+        boolean fabricServer = activeLoader == LoaderProfile.FABRIC
+                && kind == RunConfigSpec.Kind.SERVER;
+        if (fabricServer) {
+            task.getMainClass().set(activeLoader.serverMainClass());
+        } else {
+            task.getMainClass().set(parseTask
+                    .flatMap(ParseLaunchProfileTask::getManifestFile)
+                    .map(rf -> readMainClass(rf.getAsFile().toPath())));
+        }
 
         task.jvmArgs("-Xmx2G");
         if (activeLoader == LoaderProfile.FABRIC) {
@@ -831,30 +857,38 @@ public final class RunConfigConfigurator implements Configurator {
             task.jvmArgs(activeLoader.developmentJvmArg());
         }
 
-        LaunchProfileArgs.AuthIdentity authIdentity = LaunchProfileArgs.AuthIdentity.placeholder();
+        if (fabricServer) {
+            // KnotServer needs none of the client profile's emulated-main JVM
+            // arg or its client game args (--username/--assetIndex/... would
+            // trip the dedicated-server arg parser). A bare `nogui` is all a
+            // Fabric dev server takes; the game dir is the task's working dir.
+            task.args("nogui");
+        } else {
+            LaunchProfileArgs.AuthIdentity authIdentity = LaunchProfileArgs.AuthIdentity.placeholder();
 
-        task.getJvmArgumentProviders().add(LaunchProfileArgs.jvmArgs(
-                manifestFile, installDir, profileId,
-                runDir, nativesDir, assetsDir, versionMetadataFile, authIdentity));
-        boolean useAuth = (kind == RunConfigSpec.Kind.CLIENT && authenticated);
-        // For the authenticated path, drop the profile's own
-        // --username/uuid/accessToken/userType pairs — AuthenticatedRunArgsProvider
-        // emits the live-credential versions a few lines down, and MC's
-        // joptsimple parser raises MultipleArgumentsForOptionException
-        // (not a last-wins) on the duplicate --uuid.
-        task.getArgumentProviders().add(useAuth
-                ? LaunchProfileArgs.gameArgsExcludingAuth(
-                        manifestFile, installDir, profileId,
-                        runDir, nativesDir, assetsDir, versionMetadataFile, authIdentity)
-                : LaunchProfileArgs.gameArgs(
-                        manifestFile, installDir, profileId,
-                        runDir, nativesDir, assetsDir, versionMetadataFile, authIdentity));
+            task.getJvmArgumentProviders().add(LaunchProfileArgs.jvmArgs(
+                    manifestFile, installDir, profileId,
+                    runDir, nativesDir, assetsDir, versionMetadataFile, authIdentity));
+            boolean useAuth = (kind == RunConfigSpec.Kind.CLIENT && authenticated);
+            // For the authenticated path, drop the profile's own
+            // --username/uuid/accessToken/userType pairs — AuthenticatedRunArgsProvider
+            // emits the live-credential versions a few lines down, and MC's
+            // joptsimple parser raises MultipleArgumentsForOptionException
+            // (not a last-wins) on the duplicate --uuid.
+            task.getArgumentProviders().add(useAuth
+                    ? LaunchProfileArgs.gameArgsExcludingAuth(
+                            manifestFile, installDir, profileId,
+                            runDir, nativesDir, assetsDir, versionMetadataFile, authIdentity)
+                    : LaunchProfileArgs.gameArgs(
+                            manifestFile, installDir, profileId,
+                            runDir, nativesDir, assetsDir, versionMetadataFile, authIdentity));
 
-        if (useAuth) {
-            task.getArgumentProviders().add(new AuthenticatedRunArgsProvider(credentialsFile));
-        }
-        if (kind == RunConfigSpec.Kind.SERVER) {
-            task.args("--nogui");
+            if (useAuth) {
+                task.getArgumentProviders().add(new AuthenticatedRunArgsProvider(credentialsFile));
+            }
+            if (kind == RunConfigSpec.Kind.SERVER) {
+                task.args("--nogui");
+            }
         }
     }
 
