@@ -66,8 +66,7 @@ class AllayDslFunctionalTest {
                     release {
                         sourcesJar = true
                         versionType = "beta"
-                        gameVersions.set(listOf("26.1", "26.1.1"))
-                        loaders.set(listOf("fabric"))
+                        minecraftVersions("26.1".."26.1.2")
                     }
                 }
                 """);
