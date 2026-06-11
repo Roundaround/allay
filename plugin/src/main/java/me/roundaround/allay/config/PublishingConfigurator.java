@@ -12,6 +12,7 @@ import org.gradle.api.provider.Provider;
 import org.gradle.api.publish.PublishingExtension;
 import org.gradle.api.publish.maven.MavenPublication;
 import org.gradle.api.tasks.TaskProvider;
+import org.gradle.api.tasks.bundling.Jar;
 
 /**
  * Maven publishing wiring. Owned by this
@@ -149,6 +150,8 @@ public final class PublishingConfigurator implements Configurator {
 
         boolean useShadow = !extension.isLibraryMode()
                 && LibraryBundleConfigurator.hasLibraryDeps(project);
+        boolean publishSources = Boolean.TRUE.equals(
+                extension.getRelease().getSourcesJar().getOrElse(false));
 
         publishing.getPublications().named(PUBLICATION_NAME, MavenPublication.class, publication -> {
             publication.setGroupId(properties.groupId.get());
@@ -164,6 +167,12 @@ public final class PublishingConfigurator implements Configurator {
                 TaskProvider<ShadowJar> shadowJarTask =
                         project.getTasks().named("shadowJar", ShadowJar.class);
                 publication.artifact(shadowJarTask.get());
+                // The java component (which carries the sources jar from
+                // withSourcesJar()) is bypassed here, so attach sources explicitly
+                // when the consumer opted in via release.sourcesJar.
+                if (publishSources) {
+                    publication.artifact(project.getTasks().named("sourcesJar", Jar.class).get());
+                }
             } else {
                 // Library mode or non-bundling consumer: standard java component
                 // (carries the jar + sources jar + a POM with runtime deps).
