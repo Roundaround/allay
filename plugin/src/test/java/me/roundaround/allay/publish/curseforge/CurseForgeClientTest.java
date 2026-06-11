@@ -91,7 +91,7 @@ class CurseForgeClientTest {
         Files.writeString(sources, "sources");
 
         ReleaseMetadata metadata = new ReleaseMetadata(
-                "Test", "0.1.0+26.1", List.of("26.1"), List.of("fabric"), "release", "",
+                "Test", "0.1.0+26.1", List.of("26.1"), List.of("fabric"), "release", "- Fixed crash",
                 List.of(
                         new ReleaseMetadata.Attachment(primary, "primary"),
                         new ReleaseMetadata.Attachment(sources, "sources")));
@@ -112,6 +112,12 @@ class CurseForgeClientTest {
                 "Child references the primary's ID via parentFileID: " + childReq.body);
         assertTrue(childReq.body.contains("\"displayName\":\"Test (sources)\""),
                 "Child's displayName appends the attachment label: " + childReq.body);
+        // CF requires changelog on EVERY file — the child must carry it too, else
+        // the additional-file upload fails with "missing changelog".
+        assertTrue(primaryReq.body.contains("\"changelog\":\"- Fixed crash\""));
+        assertTrue(childReq.body.contains("\"changelog\":\"- Fixed crash\""),
+                "Child file must carry the changelog (CF requires it on additional files): " + childReq.body);
+        assertTrue(childReq.body.contains("\"changelogType\":\"markdown\""), childReq.body);
     }
 
     @Test

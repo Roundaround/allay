@@ -290,14 +290,18 @@ public final class CurseForgeClient {
                 ? metadata.displayName()
                 : metadata.displayName() + " (" + attachment.label() + ")");
         meta.put("releaseType", metadata.versionType());
+        // CurseForge requires `changelog` on EVERY file upload, including
+        // additional (parented) files — they do NOT inherit it from the
+        // primary, and omitting it fails with "missing changelog". So set it
+        // on both the primary and each child.
+        if (metadata.changelog() != null && !metadata.changelog().isEmpty()) {
+            meta.put("changelog", metadata.changelog());
+            meta.put("changelogType", "markdown");
+        }
         if (parentFileId == null) {
-            // gameVersions only valid on the primary — children inherit.
+            // gameVersions + relations are primary-only (CF rejects gameVersions on children).
             if (!gameVersionIds.isEmpty()) {
                 meta.put("gameVersions", gameVersionIds);
-            }
-            if (metadata.changelog() != null && !metadata.changelog().isEmpty()) {
-                meta.put("changelog", metadata.changelog());
-                meta.put("changelogType", "markdown");
             }
             if (!relations.isEmpty()) {
                 Map<String, Object> rel = new LinkedHashMap<>();
