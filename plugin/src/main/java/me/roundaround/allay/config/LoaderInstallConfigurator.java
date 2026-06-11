@@ -160,12 +160,10 @@ public final class LoaderInstallConfigurator implements Configurator {
                                 "--installServer", serverInstallDir.toAbsolutePath().toString()));
                     });
 
-            String argfileRel = serverArgfileRelativePath(activeLoader, loaderVersion, mcSegment);
             project.getTasks().register(
                     PARSE_SERVER_ARGS_TASK, ParseServerArgsTask.class, task -> {
                         task.dependsOn(serverInstallTask);
                         task.getInstallDirectory().set(serverInstallDir.toFile());
-                        task.getArgfileRelativePath().set(argfileRel);
                         task.getManifestFile().fileValue(
                                 new File(parseOutDir, "server-launch-profile.json"));
                         task.getClasspathFile().fileValue(
@@ -187,26 +185,6 @@ public final class LoaderInstallConfigurator implements Configurator {
                 .resolve(loaderVer + "-mc" + mcVer + "-server");
     }
 
-    /**
-     * Install-relative path to the loader's {@code --installServer} launch
-     * argfile ({@code unix_args.txt}).
-     *
-     * <ul>
-     *   <li>NeoForge: {@code libraries/net/neoforged/neoforge/<loaderVer>/unix_args.txt}.</li>
-     *   <li>Forge: {@code libraries/net/minecraftforge/forge/<mcSegment>-<loaderVer>/unix_args.txt}.</li>
-     * </ul>
-     */
-    public static String serverArgfileRelativePath(
-            LoaderProfile loader, String loaderVersion, String mcSegment) {
-        return switch (loader) {
-            case NEOFORGE -> "libraries/net/neoforged/neoforge/"
-                    + loaderVersion + "/unix_args.txt";
-            case FORGE -> "libraries/net/minecraftforge/forge/"
-                    + mcSegment + "-" + loaderVersion + "/unix_args.txt";
-            case FABRIC -> throw new IllegalArgumentException(
-                    "Fabric has no server launch argfile (runs against vanilla server.jar).");
-        };
-    }
 
     /**
      * Per-loader Maven coordinate for the installer artifact.

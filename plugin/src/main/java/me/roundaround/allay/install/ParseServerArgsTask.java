@@ -5,21 +5,27 @@ import com.google.gson.GsonBuilder;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
-import org.gradle.api.provider.Property;
-import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputDirectory;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
+import java.util.stream.Stream;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 /**
  * Parse a NeoForge / Forge {@code --installServer} launch argfile (the
@@ -49,6 +55,14 @@ import java.util.Set;
  * install dir) and splits {@code --flag value} pairs back into discrete
  * tokens. The client-stripped patched server jar is NOT on the classpath —
  * FML resolves it from {@code -DlibraryDirectory} at runtime.
+ *
+ * <p>Forge instead launches a bootstrap-shim jar ({@code -jar
+ * forge-<ver>-shim.jar}); since the shim resolves its library list relative
+ * to the working dir (which differs from ours), this task reads the shim's
+ * embedded recipe ({@code bootstrap-shim.properties} + {@code
+ * bootstrap-shim.list}) and builds the absolute classpath + real main class
+ * directly, so the run can keep its working dir at {@code run/}. There the
+ * client-stripped {@code forge-<ver>-server.jar} IS on the classpath.
  */
 public abstract class ParseServerArgsTask extends DefaultTask {
 
@@ -72,14 +86,6 @@ public abstract class ParseServerArgsTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract DirectoryProperty getInstallDirectory();
 
-    /**
-     * Install-relative path to the loader's launch argfile, e.g.
-     * {@code libraries/net/neoforged/neoforge/<ver>/unix_args.txt}. Built
-     * in {@code LoaderInstallConfigurator} so the task stays loader-agnostic.
-     */
-    @Input
-    public abstract Property<String> getArgfileRelativePath();
-
     @OutputFile
     public abstract RegularFileProperty getManifestFile();
 
@@ -89,11 +95,7 @@ public abstract class ParseServerArgsTask extends DefaultTask {
     @TaskAction
     public void parse() throws IOException {
         Path installDir = getInstallDirectory().get().getAsFile().toPath().toAbsolutePath();
-        Path argfile = installDir.resolve(getArgfileRelativePath().get());
-        if (!Files.isRegularFile(argfile)) {
-            throw new IOException("Allay: server launch argfile not found at " + argfile
-                    + " — did --installServer run for this loader/version?");
-        }
+        Path argfile = findUnixArgsFile(installDir);
 
         String[] tokens = Files.readString(argfile).trim().split("\\s+");
 
@@ -114,6 +116,26 @@ public abstract class ParseServerArgsTask extends DefaultTask {
                     }
                 }
                 i += 2;
+            } else if (t.equals("-jar") && i + 1 < tokens.length) {
+                // Forge launches a bootstrap-shim jar (java -jar forge-<ver>-shim.jar)
+                // instead of -classpath. The shim resolves its library list relative
+                // to the CWD — which for our run is the consumer run/, not the install
+                // dir — so rather than run the shim we read its embedded recipe
+                // (bootstrap-shim.properties + bootstrap-shim.list) and build the
+                // absolute classpath + real main class ourselves, exactly as the
+                // -classpath path does. The run task then keeps its working dir at
+                // run/ (where mods + world live) while libraries resolve against the
+                // install dir. The recipe's classpath already includes the
+                // client-stripped forge-<ver>-server.jar.
+                ShimRecipe recipe = readForgeShim(installDir,
+                        Path.of(absolutize(installDir, tokens[i + 1])));
+                mainClass = recipe.mainClass();
+                classpath.addAll(recipe.classpath());
+                gameArgs.addAll(recipe.arguments());
+                for (int j = i + 2; j < tokens.length; j++) {
+                    gameArgs.add(tokens[j]);
+                }
+                break;
             } else if (VALUE_FLAGS.contains(t) && i + 1 < tokens.length) {
                 jvmArgs.add(t);
                 jvmArgs.add(tokens[i + 1]);
@@ -153,6 +175,88 @@ public abstract class ParseServerArgsTask extends DefaultTask {
         getLogger().lifecycle(
                 "Allay: parsed server launch argfile ({} classpath entries, mainClass={})",
                 classpath.size(), mainClass);
+    }
+
+    // Locate the loader's single launch argfile by name rather than a hardcoded
+    // version-keyed path — the installer names its dir after the full artifact
+    // version (e.g. Forge's 26.1.2-64.0.8), which doesn't always match the
+    // consumer's configured (mcVersion, loaderVersion) pair. There is exactly
+    // one unix_args.txt per server install.
+    private static Path findUnixArgsFile(Path installDir) throws IOException {
+        Path librariesDir = installDir.resolve("libraries");
+        if (!Files.isDirectory(librariesDir)) {
+            throw new IOException("Allay: server install has no libraries/ under " + installDir
+                    + " — did --installServer run?");
+        }
+        try (Stream<Path> stream = Files.walk(librariesDir)) {
+            List<Path> matches = stream
+                    .filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().equals("unix_args.txt"))
+                    .toList();
+            if (matches.isEmpty()) {
+                throw new IOException("Allay: no unix_args.txt under " + librariesDir
+                        + " — the loader's --installServer produced no launch argfile.");
+            }
+            if (matches.size() > 1) {
+                throw new IOException("Allay: multiple unix_args.txt under " + librariesDir
+                        + ": " + matches + " — ambiguous server launch argfile.");
+            }
+            return matches.get(0);
+        }
+    }
+
+    private record ShimRecipe(String mainClass, List<String> classpath, List<String> arguments) {}
+
+    /**
+     * Read a Forge bootstrap-shim jar's embedded launch recipe:
+     * {@code bootstrap-shim.properties} ({@code Main-Class} + {@code Arguments},
+     * e.g. {@code --launchTarget forge_server}) and {@code bootstrap-shim.list}
+     * (one library per line, tab-separated {@code sha\tgav\trelpath}, resolved
+     * under the install's {@code libraries/}).
+     */
+    private static ShimRecipe readForgeShim(Path installDir, Path shimJar) throws IOException {
+        Path librariesDir = installDir.resolve("libraries");
+        try (ZipFile zip = new ZipFile(shimJar.toFile())) {
+            ZipEntry propsEntry = zip.getEntry("bootstrap-shim.properties");
+            if (propsEntry == null) {
+                throw new IOException("Forge shim jar " + shimJar + " has no bootstrap-shim.properties");
+            }
+            Properties props = new Properties();
+            try (InputStream in = zip.getInputStream(propsEntry)) {
+                props.load(in);
+            }
+            String mainClass = props.getProperty("Main-Class");
+            if (mainClass == null || mainClass.isBlank()) {
+                throw new IOException("Forge shim bootstrap-shim.properties has no Main-Class");
+            }
+            List<String> arguments = new ArrayList<>();
+            String argLine = props.getProperty("Arguments", "").trim();
+            if (!argLine.isEmpty()) {
+                for (String a : argLine.split("\\s+")) {
+                    arguments.add(a);
+                }
+            }
+
+            ZipEntry listEntry = zip.getEntry("bootstrap-shim.list");
+            if (listEntry == null) {
+                throw new IOException("Forge shim jar " + shimJar + " has no bootstrap-shim.list");
+            }
+            List<String> classpath = new ArrayList<>();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(zip.getInputStream(listEntry), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (line.isBlank()) {
+                        continue;
+                    }
+                    // sha \t gav \t relative-path-under-libraries
+                    String[] cols = line.split("\t");
+                    String rel = cols[cols.length - 1].trim();
+                    classpath.add(librariesDir.resolve(rel).normalize().toString());
+                }
+            }
+            return new ShimRecipe(mainClass, classpath, arguments);
+        }
     }
 
     private static String absolutize(Path installDir, String entry) {
