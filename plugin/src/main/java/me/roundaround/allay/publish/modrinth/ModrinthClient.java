@@ -95,8 +95,14 @@ public final class ModrinthClient {
         }
         String primaryFile = fileParts.get(0);
 
+        // Modrinth base62-decodes the project_id BODY field (unlike its
+        // URL-path endpoints, which also accept a slug); a slug here fails
+        // with "Invalid character '-' in base62 encoding". Resolve slug→id
+        // for the version's project and every dependency, caching repeats.
+        Map<String, String> idCache = new LinkedHashMap<>();
+
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("project_id", projectIdOrSlug);
+        data.put("project_id", resolveCached(idCache, projectIdOrSlug));
         data.put("name", metadata.displayName());
         data.put("version_number", metadata.versionNumber());
         data.put("version_type", metadata.versionType());
@@ -108,7 +114,12 @@ public final class ModrinthClient {
             data.put("changelog", metadata.changelog());
         }
         if (!dependencies.isEmpty()) {
-            data.put("dependencies", dependencies);
+            List<ModrinthDependency> resolvedDeps = new ArrayList<>(dependencies.size());
+            for (ModrinthDependency dep : dependencies) {
+                resolvedDeps.add(new ModrinthDependency(
+                        resolveCached(idCache, dep.project_id()), dep.dependency_type()));
+            }
+            data.put("dependencies", resolvedDeps);
         }
 
         MultipartBody body = new MultipartBody();
@@ -206,6 +217,41 @@ public final class ModrinthClient {
             }
         }
         return null;
+    }
+
+    /**
+     * Resolve a project slug OR Base62 id to its canonical Base62 id.
+     * {@code GET /project/{idOrSlug}} accepts either form and echoes the
+     * project's {@code id}, so this is idempotent when passed an id already.
+     * Needed because the create-version body's {@code project_id} (and each
+     * dependency's {@code project_id}) is base62-decoded server-side.
+     */
+    public String resolveProjectId(String projectIdOrSlug) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/project/" + projectIdOrSlug))
+                .header("Authorization", token)
+                .GET()
+                .build();
+        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        ensure2xx("resolveProjectId", response);
+
+        JsonObject parsed = JsonParser.parseString(response.body()).getAsJsonObject();
+        if (!parsed.has("id")) {
+            throw new IOException("Modrinth project lookup for '" + projectIdOrSlug
+                    + "' returned no 'id': " + response.body());
+        }
+        return parsed.get("id").getAsString();
+    }
+
+    private String resolveCached(Map<String, String> cache, String projectIdOrSlug)
+            throws IOException, InterruptedException {
+        String cached = cache.get(projectIdOrSlug);
+        if (cached != null) {
+            return cached;
+        }
+        String resolved = resolveProjectId(projectIdOrSlug);
+        cache.put(projectIdOrSlug, resolved);
+        return resolved;
     }
 
     private void sendJsonPatch(String path, Map<String, Object> data, String contextLabel)

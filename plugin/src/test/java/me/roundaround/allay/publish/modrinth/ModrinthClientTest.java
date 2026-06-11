@@ -46,6 +46,7 @@ class ModrinthClientTest {
 
     @Test
     void createVersionPostsMultipartWithDataPartAndFileParts() throws Exception {
+        registerProject("testmod", "AABBCC11");
         register("/version", 200, "{\"id\":\"abc123XYZ\"}", req -> req.method.equals("POST"));
 
         Path jar = tempDir.resolve("testmod-0.1.0+26.1.jar");
@@ -72,8 +73,8 @@ class ModrinthClientTest {
         assertTrue(req.contentType.startsWith("multipart/form-data; boundary="),
                 "Multipart body: " + req.contentType);
         // Body should contain the JSON data + the file bytes.
-        assertTrue(req.body.contains("\"project_id\":\"testmod\""),
-                "Body has project_id: " + req.body);
+        assertTrue(req.body.contains("\"project_id\":\"AABBCC11\""),
+                "Body has the resolved base62 project_id (not the slug): " + req.body);
         assertTrue(req.body.contains("\"version_number\":\"0.1.0+26.1\""));
         assertTrue(req.body.contains("\"version_type\":\"release\""));
         assertTrue(req.body.contains("\"file_parts\":[\"testmod-0.1.0+26.1.jar\"]"),
@@ -86,6 +87,7 @@ class ModrinthClientTest {
 
     @Test
     void createVersionWithMultipleAttachmentsLabelsFirstAsPrimary() throws Exception {
+        registerProject("testmod", "AABBCC11");
         register("/version", 200, "{\"id\":\"v1\"}", req -> true);
 
         Path primary = tempDir.resolve("primary.jar");
@@ -132,6 +134,9 @@ class ModrinthClientTest {
 
     @Test
     void createVersionSerializesDependencies() throws Exception {
+        registerProject("testmod", "PROJ0000");
+        registerProject("fabric-api", "P7dRz8AS");
+        registerProject("modmenu", "mOgUt4GM");
         register("/version", 200, "{\"id\":\"v1\"}", req -> true);
 
         Path jar = tempDir.resolve("testmod.jar");
@@ -146,11 +151,38 @@ class ModrinthClientTest {
 
         client().createVersion("testmod", metadata, deps);
 
+        // Dependency slugs are resolved to base62 ids too — the dependency
+        // project_id field is base62-decoded just like the top-level one.
         String body = lastRequest.get().body;
-        assertTrue(body.contains("\"project_id\":\"fabric-api\""));
+        assertTrue(body.contains("\"project_id\":\"P7dRz8AS\""), body);
         assertTrue(body.contains("\"dependency_type\":\"required\""));
-        assertTrue(body.contains("\"project_id\":\"modmenu\""));
+        assertTrue(body.contains("\"project_id\":\"mOgUt4GM\""), body);
         assertTrue(body.contains("\"dependency_type\":\"optional\""));
+        assertTrue(!body.contains("fabric-api"), "Raw slug must not leak into the body: " + body);
+    }
+
+    @Test
+    void createVersionResolvesProjectSlugToBase62Id() throws Exception {
+        // Regression: a dashed slug must not be sent as project_id — Modrinth
+        // base62-decodes that body field and rejects the '-'. Allay resolves
+        // the slug to its id via GET /project/{slug} first.
+        registerProject("invisible-frames", "AABBCCDD");
+        register("/version", 200, "{\"id\":\"v1\"}", req -> req.method.equals("POST"));
+
+        Path jar = tempDir.resolve("invisible-frames.jar");
+        Files.writeString(jar, "x");
+        ReleaseMetadata metadata = new ReleaseMetadata(
+                "Invisible Frames 1.0", "1.0+26.1-fabric", List.of("26.1"),
+                List.of("fabric"), "release", "",
+                List.of(new ReleaseMetadata.Attachment(jar, "primary")));
+
+        client().createVersion("invisible-frames", metadata, List.of());
+
+        String body = lastRequest.get().body;
+        assertTrue(body.contains("\"project_id\":\"AABBCCDD\""),
+                "Slug resolved to base62 id in body: " + body);
+        assertTrue(!body.contains("\"project_id\":\"invisible-frames\""),
+                "Raw slug must not appear as project_id: " + body);
     }
 
     @Test
@@ -212,6 +244,7 @@ class ModrinthClientTest {
 
     @Test
     void non2xxResponsePropagatedAsIOException() throws Exception {
+        registerProject("testmod", "AABBCC11");
         register("/version", 401, "{\"error\":\"unauthorized\"}", req -> true);
 
         Path jar = tempDir.resolve("testmod.jar");
@@ -228,6 +261,12 @@ class ModrinthClientTest {
 
     private ModrinthClient client() {
         return new ModrinthClient("http://127.0.0.1:" + port, "test-token");
+    }
+
+    /** Stub {@code GET /project/{slugOrId}} to echo a base62 id (slug→id resolution). */
+    private void registerProject(String slugOrId, String base62Id) {
+        register("/project/" + slugOrId, 200, "{\"id\":\"" + base62Id + "\"}",
+                req -> req.method.equals("GET"));
     }
 
     /** Register a handler that records the incoming request and returns a fixed response. */
