@@ -23,6 +23,7 @@ class ReleaseExtensionTest {
         ReleaseExtension ext = newExtension();
         assertFalse(ext.getDescriptionFile().isPresent());
         assertFalse(ext.getChangelogFile().isPresent());
+        assertFalse(ext.getChangelogDir().isPresent());
         assertFalse(ext.getChangelog().isPresent() && !ext.getChangelog().get().isEmpty());
         assertFalse(ext.getVersionType().isPresent());
         assertFalse(ext.getGameVersions().isPresent() && !ext.getGameVersions().get().isEmpty());
@@ -46,6 +47,8 @@ class ReleaseExtensionTest {
         File changelog = new File("/tmp/allay-test-changelog.md").getAbsoluteFile();
         ext.getDescriptionFile().set(readme);
         ext.getChangelogFile().set(changelog);
+        File changelogDir = new File("/tmp/allay-test-changelogs").getAbsoluteFile();
+        ext.getChangelogDir().set(changelogDir);
 
         assertEquals("beta", ext.getVersionType().get());
         assertEquals(true, ext.getSourcesJar().get());
@@ -59,5 +62,6 @@ class ReleaseExtensionTest {
         // so this assertion only holds when the source File is already absolute.
         assertEquals(readme, ext.getDescriptionFile().getAsFile().get());
         assertEquals(changelog, ext.getChangelogFile().getAsFile().get());
+        assertEquals(changelogDir, ext.getChangelogDir().getAsFile().get());
     }
 }

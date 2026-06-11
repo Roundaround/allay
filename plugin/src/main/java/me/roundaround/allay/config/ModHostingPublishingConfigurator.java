@@ -345,25 +345,14 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         return result;
     }
 
-    /** Inline {@code release.changelog} entries (rendered to bullets) win; else the file; else empty. */
-    private static String resolveChangelog(ReleaseExtension release) {
-        String rendered = me.roundaround.allay.publish.ChangelogRenderer.toBulletedMarkdown(
-                release.getChangelog().getOrElse(List.of()));
-        if (!rendered.isEmpty()) {
-            return rendered;
-        }
-        return readChangelogFile(release);
-    }
-
-    private static String readChangelogFile(ReleaseExtension release) {
-        if (!release.getChangelogFile().isPresent()) return "";
-        File file = release.getChangelogFile().get().getAsFile();
-        if (!file.isFile()) return "";
-        try {
-            return java.nio.file.Files.readString(file.toPath());
-        } catch (java.io.IOException e) {
-            // Best-effort — empty changelog is the default.
-            return "";
-        }
+    /** Inline entries (bullets) win, then {@code changelogFile}, then {@code changelogDir/{version}.md}. */
+    private String resolveChangelog(ReleaseExtension release) {
+        File explicitFile = release.getChangelogFile().isPresent()
+                ? release.getChangelogFile().get().getAsFile() : null;
+        File changelogDir = release.getChangelogDir().isPresent()
+                ? release.getChangelogDir().get().getAsFile() : null;
+        return me.roundaround.allay.publish.ChangelogRenderer.resolve(
+                release.getChangelog().getOrElse(List.of()),
+                explicitFile, changelogDir, properties.modVersion.get());
     }
 }

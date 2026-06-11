@@ -51,8 +51,10 @@ allay {
         // For a multi-MC release, declare the span — it drives both the platform
         // game_versions and the "… for 26.1-26.1.2 …" version title:
         //   minecraftVersions("26.1".."26.1.2")
-        // Inline changelog as bullet entries (alternative to changelogFile):
-        //   changelog("Fixed X", "Added Y")
+        // Changelog, highest precedence first:
+        //   changelog("Fixed X", "Added Y")                 // inline bullets
+        //   changelogFile.set(file("CHANGELOG-1.2.0.md"))   // one explicit file
+        //   changelogDir.set(file("changelogs"))            // picks changelogs/{mod_version}.md
         sourcesJar.set(true)
     }
 }

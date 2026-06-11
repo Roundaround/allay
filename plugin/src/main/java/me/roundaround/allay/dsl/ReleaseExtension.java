@@ -1,5 +1,6 @@
 package me.roundaround.allay.dsl;
 
+import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
@@ -23,11 +24,20 @@ public abstract class ReleaseExtension {
     public abstract RegularFileProperty getChangelogFile();
 
     /**
+     * Directory of per-version changelog files. Allay picks the one matching
+     * the current {@code mod_version} — {@code {dir}/{mod_version}.md}
+     * (also tried: {@code .markdown}, {@code .txt}, no extension), contents
+     * used verbatim. Lower precedence than {@link #getChangelog()} and
+     * {@link #getChangelogFile()}, so the per-version file is the convention
+     * and the other two are overrides.
+     */
+    public abstract DirectoryProperty getChangelogDir();
+
+    /**
      * Inline changelog as a list of entries, each rendered to a markdown
-     * bullet ({@code "- {entry}"}). Takes precedence over
-     * {@link #getChangelogFile()} when non-empty. Set directly
-     * ({@code changelog.set(listOf("Fixed X", "Added Y"))}) or via the
-     * {@link #changelog(String...)} convenience.
+     * bullet ({@code "- {entry}"}). Highest-precedence changelog source. Set
+     * directly ({@code changelog.set(listOf("Fixed X", "Added Y"))}) or via
+     * the {@link #changelog(String...)} convenience.
      */
     public abstract ListProperty<String> getChangelog();
 
@@ -88,6 +98,7 @@ public abstract class ReleaseExtension {
     public void inheritFrom(ReleaseExtension parent) {
         getDescriptionFile().convention(parent.getDescriptionFile());
         getChangelogFile().convention(parent.getChangelogFile());
+        getChangelogDir().convention(parent.getChangelogDir());
         getChangelog().convention(parent.getChangelog());
         getVersionType().convention(parent.getVersionType());
         getGameVersions().convention(parent.getGameVersions());
