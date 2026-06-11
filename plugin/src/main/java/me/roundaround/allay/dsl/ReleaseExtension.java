@@ -22,6 +22,15 @@ public abstract class ReleaseExtension {
 
     public abstract RegularFileProperty getChangelogFile();
 
+    /**
+     * Inline changelog as a list of entries, each rendered to a markdown
+     * bullet ({@code "- {entry}"}). Takes precedence over
+     * {@link #getChangelogFile()} when non-empty. Set directly
+     * ({@code changelog.set(listOf("Fixed X", "Added Y"))}) or via the
+     * {@link #changelog(String...)} convenience.
+     */
+    public abstract ListProperty<String> getChangelog();
+
     public abstract Property<String> getVersionType();
 
     public abstract ListProperty<String> getGameVersions();
@@ -65,6 +74,11 @@ public abstract class ReleaseExtension {
         minecraftVersions(single, single);
     }
 
+    /** Convenience for {@link #getChangelog()}: {@code changelog("Fixed X", "Added Y")}. */
+    public void changelog(String... entries) {
+        getChangelog().set(java.util.List.of(entries));
+    }
+
     /**
      * DSL hoist. Wires this extension's managed Properties to
      * default to {@code parent}'s values via {@link Property#convention}.
@@ -74,6 +88,7 @@ public abstract class ReleaseExtension {
     public void inheritFrom(ReleaseExtension parent) {
         getDescriptionFile().convention(parent.getDescriptionFile());
         getChangelogFile().convention(parent.getChangelogFile());
+        getChangelog().convention(parent.getChangelog());
         getVersionType().convention(parent.getVersionType());
         getGameVersions().convention(parent.getGameVersions());
         getMinecraftVersionRangeStart().convention(parent.getMinecraftVersionRangeStart());

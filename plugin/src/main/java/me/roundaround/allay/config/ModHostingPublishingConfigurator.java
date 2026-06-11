@@ -219,7 +219,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         // Wire the per-platform tasks.
         String defaultVersionType = release.getVersionType().getOrElse(
                 ReleaseMetadata.inferVersionType(properties.modVersion.get()));
-        String changelog = readOptionalFile(release);
+        String changelog = resolveChangelog(release);
 
         // Platform loader-compatibility list (default the active loader). NOT the
         // name/slug — a Fabric build can mark itself fabric + quilt here.
@@ -345,7 +345,17 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         return result;
     }
 
-    private static String readOptionalFile(ReleaseExtension release) {
+    /** Inline {@code release.changelog} entries (rendered to bullets) win; else the file; else empty. */
+    private static String resolveChangelog(ReleaseExtension release) {
+        String rendered = me.roundaround.allay.publish.ChangelogRenderer.toBulletedMarkdown(
+                release.getChangelog().getOrElse(List.of()));
+        if (!rendered.isEmpty()) {
+            return rendered;
+        }
+        return readChangelogFile(release);
+    }
+
+    private static String readChangelogFile(ReleaseExtension release) {
         if (!release.getChangelogFile().isPresent()) return "";
         File file = release.getChangelogFile().get().getAsFile();
         if (!file.isFile()) return "";

@@ -51,6 +51,8 @@ allay {
         // For a multi-MC release, declare the span — it drives both the platform
         // game_versions and the "… for 26.1-26.1.2 …" version title:
         //   minecraftVersions("26.1".."26.1.2")
+        // Inline changelog as bullet entries (alternative to changelogFile):
+        //   changelog("Fixed X", "Added Y")
         sourcesJar.set(true)
     }
 }
