@@ -6,6 +6,7 @@ import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.game.MojangManifest;
 import me.roundaround.allay.publish.ChangelogRenderer;
 import me.roundaround.allay.publish.GameVersionResolver;
+import me.roundaround.allay.publish.PublishPreview;
 import me.roundaround.allay.publish.PublishedVersionsCache;
 import me.roundaround.allay.publish.ReleaseMetadata;
 import org.gradle.api.DefaultTask;
@@ -24,6 +25,7 @@ import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
+import org.gradle.api.tasks.options.Option;
 import org.gradle.work.DisableCachingByDefault;
 
 import java.io.IOException;
@@ -164,8 +166,21 @@ public abstract class PublishToModrinthTask extends DefaultTask {
     @Internal
     public abstract DirectoryProperty getCacheDirectory();
 
+    private boolean preview = false;
+
+    @Option(option = "preview",
+            description = "Dry run: print the resolved version metadata instead of uploading (no network, no credentials needed).")
+    public void setPreview(boolean preview) {
+        this.preview = preview;
+    }
+
     @TaskAction
     public void publish() throws IOException, InterruptedException {
+        if (preview) {
+            getLogger().lifecycle(renderPreview(buildMetadata()));
+            return;
+        }
+
         if (!getProjectId().isPresent() || getProjectId().get().isBlank()) {
             getLogger().lifecycle("Modrinth: projectId not set — skipping publish.");
             return;
@@ -232,6 +247,24 @@ public abstract class PublishToModrinthTask extends DefaultTask {
                 getVersionType().get(),
                 changelog,
                 attachments);
+    }
+
+    // Package-private for direct unit coverage of the --preview output.
+    String renderPreview(ReleaseMetadata metadata) {
+        List<PublishPreview.Row> rows = List.of(
+                new PublishPreview.Row("Project ID",
+                        getProjectId().isPresent() && !getProjectId().get().isBlank()
+                                ? getProjectId().get() : "(unset — publish would be skipped)"),
+                new PublishPreview.Row("API", getBaseUrl().get()),
+                new PublishPreview.Row("Title", metadata.displayName()),
+                new PublishPreview.Row("Version number", metadata.versionNumber()),
+                new PublishPreview.Row("Type", metadata.versionType()),
+                new PublishPreview.Row("Game versions", String.join(", ", metadata.gameVersions())),
+                new PublishPreview.Row("Loaders", String.join(", ", metadata.loaders())),
+                new PublishPreview.Row("Files", PublishPreview.files(metadata)),
+                new PublishPreview.Row("Dependencies", PublishPreview.deps(getDependencies().getOrElse(Map.of()))),
+                new PublishPreview.Row("Changelog", PublishPreview.orNone(metadata.changelog())));
+        return PublishPreview.render("Modrinth · dry run (no upload)", rows);
     }
 
     private MojangManifest readManifest() throws IOException {

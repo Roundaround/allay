@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * End-to-end coverage of the version title/slug/game-version composition
@@ -61,6 +62,7 @@ class PublishToModrinthTaskMetadataTest {
         task.getVersionType().set("release");
         task.getPrimaryJar().set(jar.toFile());
         task.getChangelogFile().set(changelog.toFile());
+        task.getBaseUrl().set("https://api.modrinth.com/v2");
 
         ReleaseMetadata md = task.buildMetadata();
 
@@ -74,6 +76,15 @@ class PublishToModrinthTaskMetadataTest {
                 "loaders[] advertises the extra-loader compatibility");
         assertEquals("- Fixed the flicker\n- Added a toggle", md.changelog(),
                 "changelog file contents are read at task time");
+
+        // --preview renders the same resolved values without a token/network.
+        String preview = task.renderPreview(md);
+        assertTrue(preview.contains("dry run"), "preview is labelled a dry run");
+        assertTrue(preview.contains("2.0.1 for 26.1-26.1.2 Fabric"), "title");
+        assertTrue(preview.contains("2.0.1+26.1-fabric"), "version number slug");
+        assertTrue(preview.contains("26.1, 26.1.1, 26.1.2"), "expanded game versions");
+        assertTrue(preview.contains("fabric, quilt"), "loaders");
+        assertTrue(preview.contains("- Fixed the flicker"), "rendered changelog");
     }
 
     @Test

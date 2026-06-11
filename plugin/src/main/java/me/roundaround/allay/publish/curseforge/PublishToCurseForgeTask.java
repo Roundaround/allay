@@ -6,6 +6,7 @@ import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.game.MojangManifest;
 import me.roundaround.allay.publish.ChangelogRenderer;
 import me.roundaround.allay.publish.GameVersionResolver;
+import me.roundaround.allay.publish.PublishPreview;
 import me.roundaround.allay.publish.PublishedVersionsCache;
 import me.roundaround.allay.publish.ReleaseMetadata;
 import org.gradle.api.DefaultTask;
@@ -21,6 +22,7 @@ import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.Optional;
+import org.gradle.api.tasks.options.Option;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
@@ -159,8 +161,29 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
     @Internal
     public abstract DirectoryProperty getCacheDirectory();
 
+    private boolean preview = false;
+
+    @Option(option = "preview",
+            description = "Dry run: print the resolved file metadata instead of uploading (no network, no credentials needed).")
+    public void setPreview(boolean preview) {
+        this.preview = preview;
+    }
+
     @TaskAction
     public void publish() throws IOException, InterruptedException {
+        if (preview) {
+            GameVersionResolver.Resolved resolved = GameVersionResolver.resolve(
+                    getGameVersionsExplicit().getOrElse(List.of()),
+                    getRangeStart().getOrNull(), getRangeEnd().getOrNull(),
+                    getMinecraftVersion().get(), readManifest());
+            List<String> loaderSlugs = getLoaderSlugs().getOrElse(List.of());
+            if (loaderSlugs.isEmpty()) {
+                loaderSlugs = List.of(getLoaderDisplayName().get());
+            }
+            getLogger().lifecycle(renderPreview(buildMetadata(resolved), resolved, loaderSlugs));
+            return;
+        }
+
         if (!getProjectId().isPresent()) {
             getLogger().lifecycle("CurseForge: projectId not set — skipping publish.");
             return;
@@ -243,6 +266,24 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
                 getVersionType().get(),
                 changelog,
                 attachments);
+    }
+
+    // Package-private for direct unit coverage of the --preview output.
+    String renderPreview(ReleaseMetadata metadata, GameVersionResolver.Resolved resolved, List<String> loaderSlugs) {
+        List<PublishPreview.Row> rows = List.of(
+                new PublishPreview.Row("Project ID",
+                        getProjectId().isPresent() ? String.valueOf(getProjectId().get())
+                                : "(unset — publish would be skipped)"),
+                new PublishPreview.Row("API", getBaseUrl().get()),
+                new PublishPreview.Row("File name", metadata.displayName()),
+                new PublishPreview.Row("Type", metadata.versionType()),
+                new PublishPreview.Row("Game versions", String.join(", ", resolved.gameVersions())),
+                new PublishPreview.Row("Loaders", String.join(", ", loaderSlugs)),
+                new PublishPreview.Row("Java", "Java " + getJavaVersion().get()),
+                new PublishPreview.Row("Files", PublishPreview.files(metadata)),
+                new PublishPreview.Row("Dependencies", PublishPreview.deps(getDependencies().getOrElse(Map.of()))),
+                new PublishPreview.Row("Changelog", PublishPreview.orNone(metadata.changelog())));
+        return PublishPreview.render("CurseForge · dry run (no upload)", rows);
     }
 
     private MojangManifest readManifest() throws IOException {
