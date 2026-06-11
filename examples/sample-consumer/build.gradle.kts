@@ -55,7 +55,8 @@ allay {
         //   changelog("Fixed X", "Added Y")                 // inline bullets
         //   changelogFile.set(file("CHANGELOG-1.2.0.md"))   // one explicit file
         //   changelogDir.set(file("changelogs"))            // picks changelogs/{mod_version}.md
-        sourcesJar.set(true)
+        sourcesJar.set(true)             // sources JAR with the Maven publication (publishLocal)
+        // uploadSourcesJar.set(true)    // opt-in: ALSO attach sources to Modrinth/CF (default off)
     }
 }
 

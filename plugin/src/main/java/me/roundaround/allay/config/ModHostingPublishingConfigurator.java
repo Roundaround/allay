@@ -208,9 +208,12 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                 : project.getTasks().named("jar", Jar.class)
                         .flatMap(Jar::getArchiveFile);
 
-        // Optional sources attachment — gated by release.sourcesJar.
+        // Optional sources attachment on the Modrinth/CF upload — gated by
+        // release.uploadSourcesJar (default false). release.sourcesJar controls
+        // only the Maven publication, so a sources-to-Maven-only setup attaches
+        // nothing here.
         List<File> sourcesJars = new ArrayList<>();
-        if (Boolean.TRUE.equals(release.getSourcesJar().getOrElse(false))) {
+        if (Boolean.TRUE.equals(release.getUploadSourcesJar().getOrElse(false))) {
             File sjar = project.getTasks().named("sourcesJar", Jar.class)
                     .flatMap(Jar::getArchiveFile).get().getAsFile();
             sourcesJars.add(sjar);

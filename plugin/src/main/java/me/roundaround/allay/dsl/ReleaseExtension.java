@@ -60,7 +60,21 @@ public abstract class ReleaseExtension {
      */
     public abstract ListProperty<String> getLoaders();
 
+    /**
+     * Publish a sources JAR with the <strong>Maven</strong> publication
+     * ({@code publishLocal} / self-hosted), for downstream IDE source
+     * attachment. Does NOT attach sources to the Modrinth / CurseForge
+     * upload — that's the separate {@link #getUploadSourcesJar()} opt-in.
+     */
     public abstract Property<Boolean> getSourcesJar();
+
+    /**
+     * Also attach the sources JAR as an additional file on the
+     * <strong>Modrinth / CurseForge</strong> upload. Default {@code false} —
+     * most mods ship sources only to Maven, not as a download on the mod
+     * page. Independent of {@link #getSourcesJar()} (the Maven one).
+     */
+    public abstract Property<Boolean> getUploadSourcesJar();
 
     /**
      * Declare the compatible MC range with Kotlin's {@code ".."} syntax:
@@ -106,5 +120,6 @@ public abstract class ReleaseExtension {
         getMinecraftVersionRangeEnd().convention(parent.getMinecraftVersionRangeEnd());
         getLoaders().convention(parent.getLoaders());
         getSourcesJar().convention(parent.getSourcesJar());
+        getUploadSourcesJar().convention(parent.getUploadSourcesJar());
     }
 }

@@ -31,6 +31,7 @@ class ReleaseExtensionTest {
         assertFalse(ext.getMinecraftVersionRangeEnd().isPresent());
         assertFalse(ext.getLoaders().isPresent() && !ext.getLoaders().get().isEmpty());
         assertFalse(ext.getSourcesJar().isPresent());
+        assertFalse(ext.getUploadSourcesJar().isPresent());
     }
 
     @Test
@@ -38,6 +39,7 @@ class ReleaseExtensionTest {
         ReleaseExtension ext = newExtension();
         ext.getVersionType().set("beta");
         ext.getSourcesJar().set(true);
+        ext.getUploadSourcesJar().set(true);
         ext.getGameVersions().set(List.of("26.1", "26.1.1"));
         ext.minecraftVersions("26.1", "26.1.2");
         ext.getLoaders().set(List.of("fabric", "quilt"));
@@ -52,6 +54,7 @@ class ReleaseExtensionTest {
 
         assertEquals("beta", ext.getVersionType().get());
         assertEquals(true, ext.getSourcesJar().get());
+        assertEquals(true, ext.getUploadSourcesJar().get());
         assertEquals(List.of("26.1", "26.1.1"), ext.getGameVersions().get());
         assertEquals("26.1", ext.getMinecraftVersionRangeStart().get());
         assertEquals("26.1.2", ext.getMinecraftVersionRangeEnd().get());

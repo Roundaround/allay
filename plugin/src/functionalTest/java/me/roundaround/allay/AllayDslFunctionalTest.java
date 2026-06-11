@@ -65,6 +65,7 @@ class AllayDslFunctionalTest {
 
                     release {
                         sourcesJar = true
+                        uploadSourcesJar = true
                         versionType = "beta"
                         minecraftVersions("26.1".."26.1.2")
                         loaders.set(listOf("fabric", "quilt"))
