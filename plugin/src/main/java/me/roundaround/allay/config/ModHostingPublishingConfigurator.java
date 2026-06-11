@@ -221,6 +221,14 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                 ReleaseMetadata.inferVersionType(properties.modVersion.get()));
         String changelog = readOptionalFile(release);
 
+        // Platform loader-compatibility list (default the active loader). NOT the
+        // name/slug — a Fabric build can mark itself fabric + quilt here.
+        List<String> declaredLoaders = release.getLoaders().getOrElse(List.of());
+        List<String> compatLoaders = declaredLoaders.isEmpty()
+                ? List.of(activeLoader.id()) : declaredLoaders;
+        List<String> curseforgeLoaderSlugs = compatLoaders.stream()
+                .map(ModHostingPublishingConfigurator::curseforgeLoaderSlug).toList();
+
         // Mojang manifest (root-hoisted task) enumerates the in-range point
         // releases for minecraftVersions("a".."b"). Optional — when the task
         // isn't present the title range falls back to the two endpoints.
@@ -239,6 +247,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
             task.getGameVersionsExplicit().set(release.getGameVersions());
             task.getRangeStart().set(release.getMinecraftVersionRangeStart());
             task.getRangeEnd().set(release.getMinecraftVersionRangeEnd());
+            task.getLoaders().set(compatLoaders);
             if (manifest != null) {
                 task.getVersionManifest().set(manifest);
                 task.dependsOn(manifestTask);
@@ -258,6 +267,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
             task.getGameVersionsExplicit().set(release.getGameVersions());
             task.getRangeStart().set(release.getMinecraftVersionRangeStart());
             task.getRangeEnd().set(release.getMinecraftVersionRangeEnd());
+            task.getLoaderSlugs().set(curseforgeLoaderSlugs);
             if (manifest != null) {
                 task.getVersionManifest().set(manifest);
                 task.dependsOn(manifestTask);
@@ -314,9 +324,14 @@ public final class ModHostingPublishingConfigurator implements Configurator {
     private static String curseforgeLoaderSlug(String loaderId) {
         return switch (loaderId) {
             case "fabric" -> "Fabric";
+            case "quilt" -> "Quilt";
             case "neoforge" -> "NeoForge";
             case "forge" -> "Forge";
-            default -> loaderId;
+            // Any other loader the consumer lists: capitalize first letter (CF's
+            // modloader slugs are capitalized). Unrecognized slugs are warned +
+            // dropped by the task, so a miss is non-fatal.
+            default -> loaderId.isEmpty() ? loaderId
+                    : Character.toUpperCase(loaderId.charAt(0)) + loaderId.substring(1);
         };
     }
 

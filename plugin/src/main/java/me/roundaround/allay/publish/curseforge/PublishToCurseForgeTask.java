@@ -92,9 +92,18 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
     @Input
     public abstract Property<String> getLoaderId();
 
-    /** Loader display name ({@code Fabric}/{@code NeoForge}/{@code Forge}) — title token + CF loader slug. */
+    /** Loader display name ({@code Fabric}/{@code NeoForge}/{@code Forge}) — the title's trailing token. */
     @Input
     public abstract Property<String> getLoaderDisplayName();
+
+    /**
+     * CF modloader slugs to mark this file compatible with ({@code Fabric},
+     * {@code Quilt}, …). From {@code release.loaders}, default the active
+     * loader. Independent of the name — a Fabric build may list both
+     * {@code Fabric} and {@code Quilt}.
+     */
+    @Input
+    public abstract ListProperty<String> getLoaderSlugs();
 
     /** Java version — folded into CF's gameVersions list as the {@code "Java N"} slug. */
     @Input
@@ -161,9 +170,10 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
                 getRangeStart().getOrNull(), getRangeEnd().getOrNull(),
                 getMinecraftVersion().get(), readManifest());
 
-        // CF's gameVersions list mixes MC + loader + Java in one numeric array.
+        // CF's gameVersions list mixes MC + loader(s) + Java in one numeric array.
         List<String> slugs = new ArrayList<>(resolved.gameVersions());
-        slugs.add(getLoaderDisplayName().get());
+        List<String> loaderSlugs = getLoaderSlugs().getOrElse(List.of());
+        slugs.addAll(loaderSlugs.isEmpty() ? List.of(getLoaderDisplayName().get()) : loaderSlugs);
         slugs.add("Java " + getJavaVersion().get());
 
         CurseForgeClient client = new CurseForgeClient(getBaseUrl().get(), getToken().get());

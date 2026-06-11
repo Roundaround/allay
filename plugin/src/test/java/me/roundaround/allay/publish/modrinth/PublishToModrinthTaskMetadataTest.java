@@ -51,6 +51,7 @@ class PublishToModrinthTaskMetadataTest {
         task.getMinecraftVersion().set("26.1");
         task.getLoaderId().set("fabric");
         task.getLoaderDisplayName().set("Fabric");
+        task.getLoaders().set(List.of("fabric", "quilt"));
         task.getGameVersionsExplicit().set(List.of());
         task.getRangeStart().set("26.1");
         task.getRangeEnd().set("26.1.2");
@@ -60,11 +61,14 @@ class PublishToModrinthTaskMetadataTest {
 
         ReleaseMetadata md = task.buildMetadata();
 
-        assertEquals("2.0.1 for 26.1-26.1.2 Fabric", md.displayName(), "version title");
-        assertEquals("2.0.1+26.1-fabric", md.versionNumber(), "unique loader-distinct slug");
+        assertEquals("2.0.1 for 26.1-26.1.2 Fabric", md.displayName(),
+                "title stays the active loader even when loaders[] lists more");
+        assertEquals("2.0.1+26.1-fabric", md.versionNumber(),
+                "slug stays the active loader (fabric), not quilt");
         assertEquals(List.of("26.1", "26.1.1", "26.1.2"), md.gameVersions(),
                 "range expands to every in-window release");
-        assertEquals(List.of("fabric"), md.loaders());
+        assertEquals(List.of("fabric", "quilt"), md.loaders(),
+                "loaders[] advertises the extra-loader compatibility");
     }
 
     @Test
@@ -88,5 +92,6 @@ class PublishToModrinthTaskMetadataTest {
         assertEquals("1.0.0 for 26.1 NeoForge", md.displayName(), "single MC → no dash, no manifest needed");
         assertEquals("1.0.0+26.1-neoforge", md.versionNumber());
         assertEquals(List.of("26.1"), md.gameVersions());
+        assertEquals(List.of("neoforge"), md.loaders(), "unset loaders[] falls back to the active loader");
     }
 }

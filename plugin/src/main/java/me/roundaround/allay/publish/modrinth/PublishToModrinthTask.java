@@ -90,13 +90,21 @@ public abstract class PublishToModrinthTask extends DefaultTask {
     @Input
     public abstract Property<String> getMinecraftVersion();
 
-    /** Loader id ({@code fabric}/{@code neoforge}/{@code forge}) — the slug suffix + the {@code loaders} entry. */
+    /** Loader id ({@code fabric}/{@code neoforge}/{@code forge}) — the {@code version_number} slug suffix. */
     @Input
     public abstract Property<String> getLoaderId();
 
     /** Loader display name ({@code Fabric}/{@code NeoForge}/{@code Forge}) — the trailing token of the title. */
     @Input
     public abstract Property<String> getLoaderDisplayName();
+
+    /**
+     * Modrinth {@code loaders[]} compatibility list. From {@code release.loaders},
+     * default the active loader. Independent of the name/slug — a Fabric build
+     * may list both {@code fabric} and {@code quilt}.
+     */
+    @Input
+    public abstract ListProperty<String> getLoaders();
 
     /** Explicit {@code release.gameVersions} list; empty when a range (or nothing) was declared instead. */
     @Input
@@ -196,12 +204,16 @@ public abstract class PublishToModrinthTask extends DefaultTask {
 
         String name = modVersion + " for " + resolved.displayRange() + " " + getLoaderDisplayName().get();
         String versionNumber = modVersion + "+" + getMinecraftVersion().get() + "-" + loaderId;
+        List<String> loaders = getLoaders().getOrElse(List.of());
+        if (loaders.isEmpty()) {
+            loaders = List.of(loaderId);
+        }
 
         return new ReleaseMetadata(
                 name,
                 versionNumber,
                 resolved.gameVersions(),
-                List.of(loaderId),
+                loaders,
                 getVersionType().get(),
                 getChangelog().getOrElse(""),
                 attachments);

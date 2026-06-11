@@ -27,6 +27,7 @@ class ReleaseExtensionTest {
         assertFalse(ext.getGameVersions().isPresent() && !ext.getGameVersions().get().isEmpty());
         assertFalse(ext.getMinecraftVersionRangeStart().isPresent());
         assertFalse(ext.getMinecraftVersionRangeEnd().isPresent());
+        assertFalse(ext.getLoaders().isPresent() && !ext.getLoaders().get().isEmpty());
         assertFalse(ext.getSourcesJar().isPresent());
     }
 
@@ -37,6 +38,7 @@ class ReleaseExtensionTest {
         ext.getSourcesJar().set(true);
         ext.getGameVersions().set(List.of("26.1", "26.1.1"));
         ext.minecraftVersions("26.1", "26.1.2");
+        ext.getLoaders().set(List.of("fabric", "quilt"));
 
         File readme = new File("/tmp/allay-test-readme.md").getAbsoluteFile();
         File changelog = new File("/tmp/allay-test-changelog.md").getAbsoluteFile();
@@ -48,6 +50,7 @@ class ReleaseExtensionTest {
         assertEquals(List.of("26.1", "26.1.1"), ext.getGameVersions().get());
         assertEquals("26.1", ext.getMinecraftVersionRangeStart().get());
         assertEquals("26.1.2", ext.getMinecraftVersionRangeEnd().get());
+        assertEquals(List.of("fabric", "quilt"), ext.getLoaders().get());
         // RegularFileProperty resolves relative paths against the project root,
         // so this assertion only holds when the source File is already absolute.
         assertEquals(readme, ext.getDescriptionFile().getAsFile().get());

@@ -32,6 +32,15 @@ public abstract class ReleaseExtension {
     /** Inclusive high MC id when a range was declared via {@link #minecraftVersions}. */
     public abstract Property<String> getMinecraftVersionRangeEnd();
 
+    /**
+     * Platform loader-compatibility list (Modrinth {@code loaders[]} / CF
+     * modloader slugs), default the active loader. Override to advertise
+     * extra-loader compatibility — e.g. a Fabric build that also runs on
+     * Quilt: {@code loaders.set(listOf("fabric", "quilt"))}. Does NOT change
+     * the version name, slug, or artifact id — those stay the active loader.
+     */
+    public abstract ListProperty<String> getLoaders();
+
     public abstract Property<Boolean> getSourcesJar();
 
     /**
@@ -69,6 +78,7 @@ public abstract class ReleaseExtension {
         getGameVersions().convention(parent.getGameVersions());
         getMinecraftVersionRangeStart().convention(parent.getMinecraftVersionRangeStart());
         getMinecraftVersionRangeEnd().convention(parent.getMinecraftVersionRangeEnd());
+        getLoaders().convention(parent.getLoaders());
         getSourcesJar().convention(parent.getSourcesJar());
     }
 }
