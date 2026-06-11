@@ -33,6 +33,11 @@ dependencies {
     // can apply it via PluginManager only when a consumer opts into library
     // bundling — keeps it off the classpath of consumers that don't bundle.
     implementation(libs.shadow)
+    // Gradle's embedded Kotlin (always on a consumer's build-script runtime)
+    // so the release DSL can accept a `ClosedRange<String>` for the
+    // `minecraftVersions("26.1".."26.1.2")` syntax. compileOnly — provided at
+    // runtime by every Gradle build that evaluates a Kotlin DSL script.
+    compileOnly(gradleKotlinDsl())
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

@@ -48,6 +48,9 @@ allay {
     release {
         versionType.set("beta")
         // gameVersions / loaders default to [minecraftVersion] / [activeLoader].
+        // For a multi-MC release, declare the span — it drives both the platform
+        // game_versions and the "… for 26.1-26.1.2 …" version title:
+        //   minecraftVersions("26.1".."26.1.2")
         sourcesJar.set(true)
     }
 }

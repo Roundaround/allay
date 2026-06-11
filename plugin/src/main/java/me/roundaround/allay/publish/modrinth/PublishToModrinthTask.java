@@ -1,7 +1,10 @@
 package me.roundaround.allay.publish.modrinth;
 
+import com.google.gson.Gson;
 import me.roundaround.allay.AllayTaskGroups;
 
+import me.roundaround.allay.game.MojangManifest;
+import me.roundaround.allay.publish.GameVersionResolver;
 import me.roundaround.allay.publish.PublishedVersionsCache;
 import me.roundaround.allay.publish.ReleaseMetadata;
 import org.gradle.api.DefaultTask;
@@ -26,7 +29,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -36,6 +38,13 @@ import java.util.Map;
  * the {@code release} DSL block, then caches the returned version ID at
  * {@code {projectCache}/release/published-versions.json} so the workflow
  * 2 + 3 tasks can reference the published artifact.
+ *
+ * <p>Naming: the version title ({@code name}) is
+ * {@code "{modVersion} for {mcRange} {Loader}"} (e.g.
+ * {@code "2.0.0 for 26.1-26.1.2 Fabric"}); the unique
+ * {@code version_number} slug is {@code "{modVersion}+{minecraftVersion}-{loaderId}"}
+ * (e.g. {@code "2.0.0+26.1-fabric"}), which stays loader-distinct so all
+ * loaders coexist in one project.
  *
  * <p>Skip rules: {@code projectId} unset → silent skip;
  * {@code projectId} set but {@code modrinth_token} unset → fail with a
@@ -69,21 +78,45 @@ public abstract class PublishToModrinthTask extends DefaultTask {
     @Input
     public abstract Property<String> getBaseUrl();
 
-    /** Mod display name (from {@code mod_id} unless overridden). */
+    /** Friendly mod display name (from {@code allay.displayName}, else {@code mod_id}). */
     @Input
     public abstract Property<String> getModName();
 
-    /** Full version string ({@code modVersion+minecraftVersion}). */
+    /** Bare mod version ({@code mod_version}, e.g. {@code 2.0.0}) — the leading token of both name + slug. */
     @Input
-    public abstract Property<String> getFullVersion();
+    public abstract Property<String> getModVersion();
 
-    /** Game-version slugs to attach to the upload. */
+    /** Build's {@code minecraft_version} — the primary MC baked into the {@code version_number} slug. */
     @Input
-    public abstract ListProperty<String> getGameVersions();
+    public abstract Property<String> getMinecraftVersion();
 
-    /** Loader slugs to attach. */
+    /** Loader id ({@code fabric}/{@code neoforge}/{@code forge}) — the slug suffix + the {@code loaders} entry. */
     @Input
-    public abstract ListProperty<String> getLoaders();
+    public abstract Property<String> getLoaderId();
+
+    /** Loader display name ({@code Fabric}/{@code NeoForge}/{@code Forge}) — the trailing token of the title. */
+    @Input
+    public abstract Property<String> getLoaderDisplayName();
+
+    /** Explicit {@code release.gameVersions} list; empty when a range (or nothing) was declared instead. */
+    @Input
+    public abstract ListProperty<String> getGameVersionsExplicit();
+
+    /** Inclusive low MC id of a declared {@code minecraftVersions} range. */
+    @Input
+    @Optional
+    public abstract Property<String> getRangeStart();
+
+    /** Inclusive high MC id of a declared {@code minecraftVersions} range. */
+    @Input
+    @Optional
+    public abstract Property<String> getRangeEnd();
+
+    /** Mojang version manifest — enumerates the in-range point releases. */
+    @InputFile
+    @Optional
+    @PathSensitive(PathSensitivity.NONE)
+    public abstract RegularFileProperty getVersionManifest();
 
     /** {@code release}, {@code beta}, or {@code alpha}. */
     @Input
@@ -144,7 +177,8 @@ public abstract class PublishToModrinthTask extends DefaultTask {
         cache.save();
     }
 
-    private ReleaseMetadata buildMetadata() {
+    // Package-private for direct unit coverage of the title/slug/game-version composition.
+    ReleaseMetadata buildMetadata() throws IOException {
         List<ReleaseMetadata.Attachment> attachments = new ArrayList<>();
         attachments.add(new ReleaseMetadata.Attachment(
                 getPrimaryJar().get().getAsFile().toPath(), "primary"));
@@ -153,14 +187,35 @@ public abstract class PublishToModrinthTask extends DefaultTask {
                     sourcesFile.toPath(), "sources"));
         }
 
+        String modVersion = getModVersion().get();
+        String loaderId = getLoaderId().get();
+        GameVersionResolver.Resolved resolved = GameVersionResolver.resolve(
+                getGameVersionsExplicit().getOrElse(List.of()),
+                getRangeStart().getOrNull(), getRangeEnd().getOrNull(),
+                getMinecraftVersion().get(), readManifest());
+
+        String name = modVersion + " for " + resolved.displayRange() + " " + getLoaderDisplayName().get();
+        String versionNumber = modVersion + "+" + getMinecraftVersion().get() + "-" + loaderId;
+
         return new ReleaseMetadata(
-                getModName().get() + " " + getFullVersion().get(),
-                getFullVersion().get(),
-                getGameVersions().get(),
-                getLoaders().get(),
+                name,
+                versionNumber,
+                resolved.gameVersions(),
+                List.of(loaderId),
                 getVersionType().get(),
                 getChangelog().getOrElse(""),
                 attachments);
+    }
+
+    private MojangManifest readManifest() throws IOException {
+        if (!getVersionManifest().isPresent()) {
+            return null;
+        }
+        Path file = getVersionManifest().get().getAsFile().toPath();
+        if (!Files.isRegularFile(file)) {
+            return null;
+        }
+        return new Gson().fromJson(Files.readString(file), MojangManifest.class);
     }
 
     private List<ModrinthDependency> buildDependencies() {

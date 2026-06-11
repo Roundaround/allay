@@ -1,7 +1,10 @@
 package me.roundaround.allay.publish.curseforge;
 
+import com.google.gson.Gson;
 import me.roundaround.allay.AllayTaskGroups;
 
+import me.roundaround.allay.game.MojangManifest;
+import me.roundaround.allay.publish.GameVersionResolver;
 import me.roundaround.allay.publish.PublishedVersionsCache;
 import me.roundaround.allay.publish.ReleaseMetadata;
 import org.gradle.api.DefaultTask;
@@ -23,6 +26,7 @@ import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -38,18 +42,18 @@ import java.util.Set;
  * <ul>
  *   <li><strong>Numeric project ID</strong> instead of slug.</li>
  *   <li><strong>Game-version slugs → numeric IDs</strong> via a
- *       {@code GET /api/game/versions} call. The slug list combines MC
- *       versions, loader names ({@code Fabric}, {@code NeoForge},
- *       {@code Forge}), and Java version ({@code Java 21}). Unknown
- *       slugs are warned and dropped — wrong slugs would still produce
- *       a valid upload, just with fewer attached versions.</li>
+ *       {@code GET /api/game/versions} call. The slug list combines the
+ *       resolved MC versions, the loader name ({@code Fabric},
+ *       {@code NeoForge}, {@code Forge}), and Java version
+ *       ({@code Java 25}). Unknown slugs are warned and dropped.</li>
  *   <li><strong>{@code parentFileID}</strong> for additional files
  *       (sources) — the client handles the upload sequencing.</li>
  *   <li><strong>Slug-based dependency relations</strong> (CF's one
- *       slug-accepting field). The DSL takes Integer project IDs, but
- *       the relations API needs slugs; the configurator passes
- *       slug-formatted strings via the dependencies map.</li>
+ *       slug-accepting field).</li>
  * </ul>
+ *
+ * <p>The file's {@code displayName} matches the Modrinth title —
+ * {@code "{modVersion} for {mcRange} {Loader}"}.
  *
  * <p>Same skip rules as the Modrinth task: missing projectId → silent
  * skip; projectId-set + missing token → fail loud.
@@ -72,15 +76,49 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
     @Input
     public abstract Property<String> getBaseUrl();
 
+    /** Friendly mod display name (from {@code allay.displayName}, else {@code mod_id}). */
     @Input
     public abstract Property<String> getModName();
 
+    /** Bare mod version ({@code mod_version}) — the leading token of the file displayName + cache slug. */
     @Input
-    public abstract Property<String> getFullVersion();
+    public abstract Property<String> getModVersion();
 
-    /** Game-version slugs (MC + loader + Java version). Resolved to CF numeric IDs at task time. */
+    /** Build's {@code minecraft_version} — the primary MC baked into the cache slug. */
     @Input
-    public abstract ListProperty<String> getGameVersionSlugs();
+    public abstract Property<String> getMinecraftVersion();
+
+    /** Loader id ({@code fabric}/{@code neoforge}/{@code forge}) — the cache slug suffix. */
+    @Input
+    public abstract Property<String> getLoaderId();
+
+    /** Loader display name ({@code Fabric}/{@code NeoForge}/{@code Forge}) — title token + CF loader slug. */
+    @Input
+    public abstract Property<String> getLoaderDisplayName();
+
+    /** Java version — folded into CF's gameVersions list as the {@code "Java N"} slug. */
+    @Input
+    public abstract Property<Integer> getJavaVersion();
+
+    /** Explicit {@code release.gameVersions} list; empty when a range (or nothing) was declared instead. */
+    @Input
+    public abstract ListProperty<String> getGameVersionsExplicit();
+
+    /** Inclusive low MC id of a declared {@code minecraftVersions} range. */
+    @Input
+    @Optional
+    public abstract Property<String> getRangeStart();
+
+    /** Inclusive high MC id of a declared {@code minecraftVersions} range. */
+    @Input
+    @Optional
+    public abstract Property<String> getRangeEnd();
+
+    /** Mojang version manifest — enumerates the in-range point releases. */
+    @InputFile
+    @Optional
+    @PathSensitive(PathSensitivity.NONE)
+    public abstract RegularFileProperty getVersionManifest();
 
     @Input
     public abstract Property<String> getVersionType();
@@ -118,23 +156,32 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
                             + "Add curseforge_token to gradle.properties or skip by clearing the projectId.");
         }
 
+        GameVersionResolver.Resolved resolved = GameVersionResolver.resolve(
+                getGameVersionsExplicit().getOrElse(List.of()),
+                getRangeStart().getOrNull(), getRangeEnd().getOrNull(),
+                getMinecraftVersion().get(), readManifest());
+
+        // CF's gameVersions list mixes MC + loader + Java in one numeric array.
+        List<String> slugs = new ArrayList<>(resolved.gameVersions());
+        slugs.add(getLoaderDisplayName().get());
+        slugs.add("Java " + getJavaVersion().get());
+
         CurseForgeClient client = new CurseForgeClient(getBaseUrl().get(), getToken().get());
 
         // Slug → ID lookup. Failure here is non-fatal (e.g. CF API down) — log and bail
         // rather than crashing the build, since the consumer can re-run the task.
-        List<String> slugs = getGameVersionSlugs().get();
-        Map<String, Integer> resolved = client.lookupGameVersionIds(slugs);
+        Map<String, Integer> resolvedIds = client.lookupGameVersionIds(slugs);
         Set<String> missing = new LinkedHashSet<>(slugs);
-        missing.removeAll(resolved.keySet());
+        missing.removeAll(resolvedIds.keySet());
         if (!missing.isEmpty()) {
             getLogger().warn(
                     "CurseForge: dropped unrecognized game-version slugs: {}. "
                             + "Check spelling against CurseForge's slug list at {}/api/game/versions.",
                     missing, getBaseUrl().get());
         }
-        List<Integer> gameVersionIds = new ArrayList<>(resolved.values());
+        List<Integer> gameVersionIds = new ArrayList<>(resolvedIds.values());
 
-        ReleaseMetadata metadata = buildMetadata();
+        ReleaseMetadata metadata = buildMetadata(resolved);
         List<CurseForgeRelation> relations = buildRelations();
 
         String fileId = client.uploadVersion(projectId, metadata, gameVersionIds, relations);
@@ -147,7 +194,7 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
         cache.save();
     }
 
-    private ReleaseMetadata buildMetadata() {
+    private ReleaseMetadata buildMetadata(GameVersionResolver.Resolved resolved) {
         List<ReleaseMetadata.Attachment> attachments = new ArrayList<>();
         attachments.add(new ReleaseMetadata.Attachment(
                 getPrimaryJar().get().getAsFile().toPath(), "primary"));
@@ -155,17 +202,36 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
             attachments.add(new ReleaseMetadata.Attachment(
                     sourcesFile.toPath(), "sources"));
         }
+
+        String modVersion = getModVersion().get();
+        String displayName = modVersion + " for " + resolved.displayRange() + " " + getLoaderDisplayName().get();
+        // version_number isn't a CF field, but the cache + log key on it; keep it
+        // loader-distinct like the Modrinth slug so the published-versions cache
+        // doesn't collide across loaders.
+        String versionNumber = modVersion + "+" + getMinecraftVersion().get() + "-" + getLoaderId().get();
+
         return new ReleaseMetadata(
-                getModName().get() + " " + getFullVersion().get(),
-                getFullVersion().get(),
+                displayName,
+                versionNumber,
                 // gameVersions in metadata is unused on the CF path (the numeric IDs go
                 // straight into uploadVersion(...)), but keep the field populated for
                 // log output + symmetry with the Modrinth path.
-                getGameVersionSlugs().get(),
+                resolved.gameVersions(),
                 List.of(),  // CF doesn't use loaders[] — they're folded into gameVersions.
                 getVersionType().get(),
                 getChangelog().getOrElse(""),
                 attachments);
+    }
+
+    private MojangManifest readManifest() throws IOException {
+        if (!getVersionManifest().isPresent()) {
+            return null;
+        }
+        Path file = getVersionManifest().get().getAsFile().toPath();
+        if (!Files.isRegularFile(file)) {
+            return null;
+        }
+        return new Gson().fromJson(Files.readString(file), MojangManifest.class);
     }
 
     private List<CurseForgeRelation> buildRelations() {

@@ -9,10 +9,13 @@ import java.util.List;
  * types, so the upload tasks can build it from extension state and the
  * platform clients can serialize it however they need.
  *
- * @param displayName        Composed as {@code "{modName} {fullVersion}"} for the
- *                           primary file. Additional attachments append
- *                           {@code " ({label})"}.
- * @param versionNumber      The {@code {fullVersion}} string.
+ * @param displayName        The version title, composed as
+ *                           {@code "{modVersion} for {mcRange} {Loader}"}
+ *                           (e.g. {@code "2.0.0 for 26.1-26.1.2 Fabric"}).
+ *                           Additional attachments append {@code " ({label})"}.
+ * @param versionNumber      The unique slug, composed as
+ *                           {@code "{modVersion}+{minecraftVersion}-{loaderId}"}
+ *                           (e.g. {@code "2.0.0+26.1-fabric"}).
  * @param gameVersions       From {@code release.gameVersions} (default
  *                           {@code [minecraftVersion]}).
  * @param loaders            From {@code release.loaders} (default {@code [activeLoaderId]}).

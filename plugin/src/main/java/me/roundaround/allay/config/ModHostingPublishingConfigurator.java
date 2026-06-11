@@ -8,6 +8,7 @@ import me.roundaround.allay.dsl.CurseForgeExtension;
 import me.roundaround.allay.dsl.ModrinthExtension;
 import me.roundaround.allay.dsl.PlatformDependencies;
 import me.roundaround.allay.dsl.ReleaseExtension;
+import me.roundaround.allay.game.FetchVersionManifestTask;
 import me.roundaround.allay.publish.ReleaseMetadata;
 import me.roundaround.allay.publish.UpdateCompatibilityTask;
 import me.roundaround.allay.publish.UpdateDescriptionTask;
@@ -91,7 +92,10 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                             me.roundaround.allay.publish.modrinth.ModrinthClient.DEFAULT_BASE_URL);
                     task.getCurseforgeBaseUrl().convention(
                             me.roundaround.allay.publish.curseforge.CurseForgeClient.DEFAULT_BASE_URL);
-                    task.getDefaultFullVersion().set(properties.fullVersion());
+                    // Default published version = the same loader-distinct slug
+                    // workflow 1 writes ({modVersion}+{minecraftVersion}-{loaderId}),
+                    // so a no-args updateCompatibility resolves the cache entry.
+                    task.getDefaultFullVersion().set(versionSlug());
                     task.getCacheDirectory().set(releaseCacheDir);
                     task.getModrinthToken().set(properties.modrinthToken);
                     task.getCurseforgeToken().set(properties.curseforgeToken);
@@ -146,20 +150,42 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         // concrete type at the call site — generics for two unrelated abstract task
         // shapes would just add ceremony.
         if (taskBase instanceof PublishToModrinthTask task) {
-            task.getModName().set(properties.modId);
-            task.getFullVersion().set(properties.fullVersion());
+            wireSharedNaming(task.getModName(), task.getModVersion(), task.getMinecraftVersion(),
+                    task.getLoaderId(), task.getLoaderDisplayName(), extension);
             task.getVersionType().convention(project.provider(() ->
                     ReleaseMetadata.inferVersionType(properties.modVersion.get())));
             task.getCacheDirectory().set(cacheDir);
             task.getToken().set(properties.modrinthToken);
         } else if (taskBase instanceof PublishToCurseForgeTask task) {
-            task.getModName().set(properties.modId);
-            task.getFullVersion().set(properties.fullVersion());
+            wireSharedNaming(task.getModName(), task.getModVersion(), task.getMinecraftVersion(),
+                    task.getLoaderId(), task.getLoaderDisplayName(), extension);
+            task.getJavaVersion().set(properties.javaVersion);
             task.getVersionType().convention(project.provider(() ->
                     ReleaseMetadata.inferVersionType(properties.modVersion.get())));
             task.getCacheDirectory().set(cacheDir);
             task.getToken().set(properties.curseforgeToken);
         }
+    }
+
+    /** Shared naming inputs: friendly name (displayName, else mod_id) + the slug/title tokens. */
+    private void wireSharedNaming(
+            org.gradle.api.provider.Property<String> modName,
+            org.gradle.api.provider.Property<String> modVersion,
+            org.gradle.api.provider.Property<String> minecraftVersion,
+            org.gradle.api.provider.Property<String> loaderId,
+            org.gradle.api.provider.Property<String> loaderDisplayName,
+            AllayExtension extension) {
+        modName.set(extension.getDisplayName().orElse(properties.modId));
+        modVersion.set(properties.modVersion);
+        minecraftVersion.set(properties.minecraftVersion);
+        loaderId.set(activeLoader.id());
+        loaderDisplayName.set(activeLoader.pascalCaseName());
+    }
+
+    /** The loader-distinct version slug: {@code {modVersion}+{minecraftVersion}-{loaderId}}. */
+    private Provider<String> versionSlug() {
+        return properties.modVersion.zip(properties.minecraftVersion,
+                (mv, mc) -> mv + "+" + mc + "-" + activeLoader.id());
     }
 
     private void wireDslState(
@@ -191,18 +217,32 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         }
 
         // Wire the per-platform tasks.
-        List<String> defaultGameVersions = release.getGameVersions().getOrElse(
-                List.of(properties.minecraftVersion.get()));
-        List<String> defaultLoaders = release.getLoaders().getOrElse(
-                List.of(activeLoader.id()));
         String defaultVersionType = release.getVersionType().getOrElse(
                 ReleaseMetadata.inferVersionType(properties.modVersion.get()));
         String changelog = readOptionalFile(release);
 
+        // Mojang manifest (root-hoisted task) enumerates the in-range point
+        // releases for minecraftVersions("a".."b"). Optional — when the task
+        // isn't present the title range falls back to the two endpoints.
+        Provider<RegularFile> manifestFile = null;
+        TaskProvider<FetchVersionManifestTask> fetchManifest = null;
+        if (project.getRootProject().getTasks().getNames().contains("fetchVersionManifest")) {
+            fetchManifest = project.getRootProject().getTasks()
+                    .named("fetchVersionManifest", FetchVersionManifestTask.class);
+            manifestFile = fetchManifest.flatMap(FetchVersionManifestTask::getOutputFile);
+        }
+        final Provider<RegularFile> manifest = manifestFile;
+        final TaskProvider<FetchVersionManifestTask> manifestTask = fetchManifest;
+
         publishToModrinth.configure(task -> {
             task.getProjectId().set(modrinth.getProjectId());
-            task.getGameVersions().set(defaultGameVersions);
-            task.getLoaders().set(defaultLoaders);
+            task.getGameVersionsExplicit().set(release.getGameVersions());
+            task.getRangeStart().set(release.getMinecraftVersionRangeStart());
+            task.getRangeEnd().set(release.getMinecraftVersionRangeEnd());
+            if (manifest != null) {
+                task.getVersionManifest().set(manifest);
+                task.dependsOn(manifestTask);
+            }
             task.getVersionType().set(defaultVersionType);
             task.getChangelog().set(changelog);
             task.getPrimaryJar().set(primaryJar);
@@ -215,8 +255,13 @@ public final class ModHostingPublishingConfigurator implements Configurator {
 
         publishToCurseForge.configure(task -> {
             task.getProjectId().set(curseforge.getProjectId());
-            // CF's gameVersionSlugs combines MC + loader + Java in a single list.
-            task.getGameVersionSlugs().set(buildCurseforgeUploadSlugs(defaultGameVersions, defaultLoaders));
+            task.getGameVersionsExplicit().set(release.getGameVersions());
+            task.getRangeStart().set(release.getMinecraftVersionRangeStart());
+            task.getRangeEnd().set(release.getMinecraftVersionRangeEnd());
+            if (manifest != null) {
+                task.getVersionManifest().set(manifest);
+                task.dependsOn(manifestTask);
+            }
             task.getVersionType().set(defaultVersionType);
             task.getChangelog().set(changelog);
             task.getPrimaryJar().set(primaryJar);
@@ -252,24 +297,6 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                 }
             }
         });
-    }
-
-    /**
-     * Combine MC versions + loader names + Java version into the single
-     * slug list CurseForge's upload-file expects.
-     */
-    private List<String> buildCurseforgeUploadSlugs(
-            List<String> mcVersions, List<String> loaders) {
-        List<String> slugs = new ArrayList<>();
-        slugs.addAll(mcVersions);
-        // CurseForge's loader slugs are capitalized display names: "Fabric", "NeoForge",
-        // "Forge". Translate the lowercase profile id to the CF form.
-        for (String loaderId : loaders) {
-            slugs.add(curseforgeLoaderSlug(loaderId));
-        }
-        // Java version: the configured java_version from properties (default 25).
-        slugs.add("Java " + properties.javaVersion.get());
-        return slugs;
     }
 
     /**

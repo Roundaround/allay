@@ -26,22 +26,51 @@ public abstract class ReleaseExtension {
 
     public abstract ListProperty<String> getGameVersions();
 
+    /** Inclusive low MC id when a range was declared via {@link #minecraftVersions}. */
+    public abstract Property<String> getMinecraftVersionRangeStart();
+
+    /** Inclusive high MC id when a range was declared via {@link #minecraftVersions}. */
+    public abstract Property<String> getMinecraftVersionRangeEnd();
+
     public abstract ListProperty<String> getLoaders();
 
     public abstract Property<Boolean> getSourcesJar();
 
     /**
+     * Declare the compatible MC range with Kotlin's {@code ".."} syntax:
+     * {@code minecraftVersions("26.1".."26.1.2")}. Both endpoints are
+     * inclusive; the publishing tasks expand the in-between point releases
+     * from the Mojang manifest so the jar attaches to every release in the
+     * window, and render the title range as {@code "26.1-26.1.2"}.
+     */
+    public void minecraftVersions(kotlin.ranges.ClosedRange<String> range) {
+        minecraftVersions(range.getStart(), range.getEndInclusive());
+    }
+
+    /** Declare the compatible MC range explicitly (both endpoints inclusive). */
+    public void minecraftVersions(String startInclusive, String endInclusive) {
+        getMinecraftVersionRangeStart().set(startInclusive);
+        getMinecraftVersionRangeEnd().set(endInclusive);
+    }
+
+    /** Declare a single compatible MC version (equivalent to a one-element range). */
+    public void minecraftVersions(String single) {
+        minecraftVersions(single, single);
+    }
+
+    /**
      * DSL hoist. Wires this extension's managed Properties to
      * default to {@code parent}'s values via {@link Property#convention}.
-     * All six fields are managed, so every release knob set on the
-     * umbrella's {@code allay { release { … } }} block flows into each
-     * loader subproject automatically.
+     * Every release knob set on the umbrella's {@code allay { release { … } }}
+     * block flows into each loader subproject automatically.
      */
     public void inheritFrom(ReleaseExtension parent) {
         getDescriptionFile().convention(parent.getDescriptionFile());
         getChangelogFile().convention(parent.getChangelogFile());
         getVersionType().convention(parent.getVersionType());
         getGameVersions().convention(parent.getGameVersions());
+        getMinecraftVersionRangeStart().convention(parent.getMinecraftVersionRangeStart());
+        getMinecraftVersionRangeEnd().convention(parent.getMinecraftVersionRangeEnd());
         getLoaders().convention(parent.getLoaders());
         getSourcesJar().convention(parent.getSourcesJar());
     }
