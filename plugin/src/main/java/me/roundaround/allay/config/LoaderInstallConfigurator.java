@@ -3,6 +3,7 @@ package me.roundaround.allay.config;
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.install.InstallLoaderHeadlessTask;
 import me.roundaround.allay.install.ParseLaunchProfileTask;
+import me.roundaround.allay.install.ParseServerArgsTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
@@ -42,6 +43,20 @@ public final class LoaderInstallConfigurator implements Configurator {
      * parsed manifest + classpath list.
      */
     public static final String PARSE_LAUNCH_PROFILE_TASK = "parseLaunchProfile";
+
+    /**
+     * Task name {@link RunConfigConfigurator} looks up to install the
+     * dedicated server (NeoForge / Forge {@code --installServer}). Fabric
+     * needs no server install — its {@code runServer} runs against the raw
+     * vanilla server jar.
+     */
+    public static final String INSTALL_PRODUCTION_LOADER_SERVER_TASK = "installProductionLoaderServer";
+
+    /**
+     * Task name the {@code runServer} wiring looks up to retrieve the parsed
+     * server launch argfile (NeoForge / Forge only).
+     */
+    public static final String PARSE_SERVER_ARGS_TASK = "parseServerArgs";
 
     /**
      * Maven classifier used to resolve NeoForge / Forge installer jars.
@@ -115,6 +130,82 @@ public final class LoaderInstallConfigurator implements Configurator {
                     task.getManifestFile().fileValue(new File(parseOutDir, "launch-profile.json"));
                     task.getClasspathFile().fileValue(new File(parseOutDir, "launch-classpath.txt"));
                 });
+
+        // Dedicated-server install track (NeoForge / Forge only). The server
+        // installer writes a self-contained launch argfile + a client-stripped
+        // patched MC jar into a sibling cache dir; parseServerArgs turns the
+        // argfile into the same manifest/classpath shape the client path uses.
+        // Fabric runs its server straight off the vanilla server jar (no install).
+        if (activeLoader == LoaderProfile.NEOFORGE || activeLoader == LoaderProfile.FORGE) {
+            Path serverInstallDir = serverInstallCacheRoot(
+                    project.getGradle().getGradleUserHomeDir().toPath(),
+                    activeLoader.id(), loaderVersion, mcVersion);
+            TaskProvider<InstallLoaderHeadlessTask> serverInstallTask = project.getTasks().register(
+                    INSTALL_PRODUCTION_LOADER_SERVER_TASK, InstallLoaderHeadlessTask.class, task -> {
+                        task.getInstallerJar().fileProvider(project.provider(() -> {
+                            Set<File> files = installerResolver.getFiles();
+                            if (files.isEmpty()) {
+                                throw new IllegalStateException(
+                                        "Allay: installer-jar resolution returned no files for "
+                                                + installerCoord + " (server install).");
+                            }
+                            return files.iterator().next();
+                        }));
+                        task.getLoaderDisplayName().set(activeLoader.pascalCaseName());
+                        task.getLoaderVersion().set(loaderVersion);
+                        task.getMinecraftVersion().set(mcVersion);
+                        task.getInstallDirectory().set(serverInstallDir.toFile());
+                        task.getServerInstall().set(true);
+                        task.getInstallArgs().set(List.of(
+                                "--installServer", serverInstallDir.toAbsolutePath().toString()));
+                    });
+
+            String argfileRel = serverArgfileRelativePath(activeLoader, loaderVersion, mcSegment);
+            project.getTasks().register(
+                    PARSE_SERVER_ARGS_TASK, ParseServerArgsTask.class, task -> {
+                        task.dependsOn(serverInstallTask);
+                        task.getInstallDirectory().set(serverInstallDir.toFile());
+                        task.getArgfileRelativePath().set(argfileRel);
+                        task.getManifestFile().fileValue(
+                                new File(parseOutDir, "server-launch-profile.json"));
+                        task.getClasspathFile().fileValue(
+                                new File(parseOutDir, "server-launch-classpath.txt"));
+                    });
+        }
+    }
+
+    /**
+     * Per-user cache root for the dedicated-server install — a sibling of
+     * {@link #installCacheRoot} suffixed {@code -server} so the client and
+     * server install trees coexist for the same {@code (loader, loaderVer,
+     * mcVer)} triple.
+     */
+    public static Path serverInstallCacheRoot(
+            Path gradleUserHome, String loaderId, String loaderVer, String mcVer) {
+        return gradleUserHome.resolve("caches/allay/loader-install")
+                .resolve(loaderId)
+                .resolve(loaderVer + "-mc" + mcVer + "-server");
+    }
+
+    /**
+     * Install-relative path to the loader's {@code --installServer} launch
+     * argfile ({@code unix_args.txt}).
+     *
+     * <ul>
+     *   <li>NeoForge: {@code libraries/net/neoforged/neoforge/<loaderVer>/unix_args.txt}.</li>
+     *   <li>Forge: {@code libraries/net/minecraftforge/forge/<mcSegment>-<loaderVer>/unix_args.txt}.</li>
+     * </ul>
+     */
+    public static String serverArgfileRelativePath(
+            LoaderProfile loader, String loaderVersion, String mcSegment) {
+        return switch (loader) {
+            case NEOFORGE -> "libraries/net/neoforged/neoforge/"
+                    + loaderVersion + "/unix_args.txt";
+            case FORGE -> "libraries/net/minecraftforge/forge/"
+                    + mcSegment + "-" + loaderVersion + "/unix_args.txt";
+            case FABRIC -> throw new IllegalArgumentException(
+                    "Fabric has no server launch argfile (runs against vanilla server.jar).");
+        };
     }
 
     /**

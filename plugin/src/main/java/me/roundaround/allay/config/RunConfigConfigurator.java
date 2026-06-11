@@ -13,6 +13,7 @@ import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.RuleEvaluator;
 import me.roundaround.allay.install.InstallLoaderHeadlessTask;
 import me.roundaround.allay.install.ParseLaunchProfileTask;
+import me.roundaround.allay.install.ParseServerArgsTask;
 import me.roundaround.allay.properties.LoaderUserdevRunsValueSource;
 import me.roundaround.allay.runs.GenerateRunConfigsTask;
 import me.roundaround.allay.runs.LaunchProfileArgs;
@@ -358,6 +359,34 @@ public final class RunConfigConfigurator implements Configurator {
             if (activeLoader == LoaderProfile.NEOFORGE
                     || activeLoader == LoaderProfile.FORGE
                     || activeLoader == LoaderProfile.FABRIC) {
+                boolean nfServer = (activeLoader == LoaderProfile.NEOFORGE
+                        || activeLoader == LoaderProfile.FORGE)
+                        && kind == RunConfigSpec.Kind.SERVER;
+                if (nfServer) {
+                    // Dedicated-server classpath is the parsed --installServer
+                    // argfile classpath (loader + its libs); the client-stripped
+                    // patched MC is resolved by FML via -DlibraryDirectory.
+                    // resolveGameLibraries / runtimeClasspath are intentionally
+                    // omitted — the argfile is self-contained, and they'd
+                    // re-introduce client libs + the launcher dep.
+                    TaskProvider<ParseServerArgsTask> parseServerTask = project.getTasks().named(
+                            LoaderInstallConfigurator.PARSE_SERVER_ARGS_TASK,
+                            ParseServerArgsTask.class);
+                    Provider<List<File>> serverClasspath = parseServerTask
+                            .flatMap(ParseServerArgsTask::getClasspathFile)
+                            .map(rf -> {
+                                try {
+                                    return java.nio.file.Files.readAllLines(rf.getAsFile().toPath())
+                                            .stream().map(File::new).filter(File::exists).toList();
+                                } catch (java.io.IOException e) {
+                                    throw new RuntimeException(
+                                            "Could not read server launch-classpath manifest from "
+                                                    + rf.getAsFile(), e);
+                                }
+                            });
+                    task.classpath(project.files(serverClasspath));
+                }
+                if (!nfServer) {
                 // Classpath = install's launch profile entries + Allay's
                 // resolveGameLibraries output (vanilla Mojang libs the
                 // installer doesn't fetch — lwjgl, log4j, joml, netty,
@@ -512,6 +541,7 @@ public final class RunConfigConfigurator implements Configurator {
                                     .toList());
                     task.classpath(project.files(runtimeClasspathDedupedProvider));
                 }
+                } // end !nfServer client/fabric classpath
                 Configuration libBundle = project.getConfigurations().findByName("libBundle");
                 if (!noMod) {
                     // Option B: all three loaders
@@ -678,8 +708,16 @@ public final class RunConfigConfigurator implements Configurator {
         if (activeLoader == LoaderProfile.NEOFORGE
                 || activeLoader == LoaderProfile.FORGE
                 || activeLoader == LoaderProfile.FABRIC) {
-            configureFromLaunchProfile(task, kind, runDir, nativesDir, assetsDir,
-                    versionMetadataFile, authenticated, credentialsFile);
+            if ((activeLoader == LoaderProfile.NEOFORGE || activeLoader == LoaderProfile.FORGE)
+                    && kind == RunConfigSpec.Kind.SERVER) {
+                // NeoForge / Forge dedicated server runs off the separate
+                // --installServer track (its own client-stripped patched MC +
+                // launch argfile), not the client launch profile.
+                configureFromServerProfile(task);
+            } else {
+                configureFromLaunchProfile(task, kind, runDir, nativesDir, assetsDir,
+                        versionMetadataFile, authenticated, credentialsFile);
+            }
             task.doFirst("createRunDir", t -> ensureExists(runDir));
             return;
         }
@@ -890,6 +928,45 @@ public final class RunConfigConfigurator implements Configurator {
                 task.args("--nogui");
             }
         }
+    }
+
+    /**
+     * Configure a NeoForge / Forge {@code runServer} from the dedicated
+     * server install ({@code --installServer}). Main class + jvm args +
+     * program args come from the parsed launch argfile ({@code
+     * ParseServerArgsTask}); the matching server classpath is set on the
+     * task back in {@link #registerJavaExecTask}. The patched, client-stripped
+     * server MC is found by FML through the argfile's absolute
+     * {@code -DlibraryDirectory}, so a server-only client reference (e.g.
+     * {@code net.minecraft.client.KeyMapping}) surfaces here exactly as it
+     * would on a production server.
+     */
+    private void configureFromServerProfile(JavaExec task) {
+        Project project = task.getProject();
+        TaskProvider<ParseServerArgsTask> parseServerTask = project.getTasks().named(
+                LoaderInstallConfigurator.PARSE_SERVER_ARGS_TASK, ParseServerArgsTask.class);
+        TaskProvider<InstallLoaderHeadlessTask> installServerTask = project.getTasks().named(
+                LoaderInstallConfigurator.INSTALL_PRODUCTION_LOADER_SERVER_TASK,
+                InstallLoaderHeadlessTask.class);
+        task.dependsOn(parseServerTask, installServerTask);
+
+        // Fixed location parseServerArgs writes its manifest to. Computed
+        // directly (not via the task-provider chain) to stay config-cache
+        // friendly, mirroring configureFromLaunchProfile.
+        Path manifestFile = new File(project.getProjectDir(),
+                ".gradle/allay/install/server-launch-profile.json").toPath();
+
+        task.getMainClass().set(parseServerTask
+                .flatMap(ParseServerArgsTask::getManifestFile)
+                .map(rf -> readMainClass(rf.getAsFile().toPath())));
+
+        task.jvmArgs("-Xmx2G");
+        // Argfile jvm args (module opens, absolute -DlibraryDirectory) and
+        // program args (--fml.* version pins) pass through verbatim; `nogui`
+        // makes it a headless dedicated server.
+        task.getJvmArgumentProviders().add(LaunchProfileArgs.serverJvmArgs(manifestFile));
+        task.getArgumentProviders().add(LaunchProfileArgs.serverGameArgs(manifestFile));
+        task.args("nogui");
     }
 
     private static String readMainClass(Path manifestFile) {

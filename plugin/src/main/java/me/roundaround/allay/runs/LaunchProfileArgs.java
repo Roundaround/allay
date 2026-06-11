@@ -130,6 +130,46 @@ public final class LaunchProfileArgs {
                 /*game*/ true, /*excludeAuthFlags*/ true);
     }
 
+    /**
+     * JVM args from a server launch manifest (parsed from the loader's
+     * {@code --installServer} argfile by {@code ParseServerArgsTask}).
+     * Unlike the client launch profile these need no {@code ${...}}
+     * substitution — {@code ParseServerArgsTask} already absolutized every
+     * path — so they pass through verbatim.
+     */
+    public static CommandLineArgumentProvider serverJvmArgs(Path manifestFile) {
+        return new LiteralArgsProvider(manifestFile, /*game*/ false);
+    }
+
+    /** Game/program args from a server launch manifest. See {@link #serverJvmArgs}. */
+    public static CommandLineArgumentProvider serverGameArgs(Path manifestFile) {
+        return new LiteralArgsProvider(manifestFile, /*game*/ true);
+    }
+
+    private static final class LiteralArgsProvider
+            implements CommandLineArgumentProvider, Serializable {
+        private static final long serialVersionUID = 1L;
+        private final String manifestPath;
+        private final boolean gameArgs;
+
+        LiteralArgsProvider(Path manifestFile, boolean gameArgs) {
+            this.manifestPath = manifestFile.toAbsolutePath().toString();
+            this.gameArgs = gameArgs;
+        }
+
+        @Override
+        public Iterable<String> asArguments() {
+            LaunchProfile profile;
+            try {
+                profile = LaunchProfileManifest.read(Path.of(manifestPath));
+            } catch (IOException e) {
+                throw new RuntimeException(
+                        "Could not read server launch manifest at " + manifestPath, e);
+            }
+            return gameArgs ? profile.gameArgs() : profile.jvmArgs();
+        }
+    }
+
     private static final class SubstitutedArgsProvider
             implements CommandLineArgumentProvider, Serializable {
         private static final long serialVersionUID = 1L;

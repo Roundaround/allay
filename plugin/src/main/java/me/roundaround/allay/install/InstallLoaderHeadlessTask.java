@@ -96,6 +96,7 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
                 "Invoke a loader's official installer headlessly to populate a "
                         + "Mojang-launcher-shaped install tree under "
                         + "<gradleUserHome>/caches/allay/loader-install/.");
+        getServerInstall().convention(false);
     }
 
     /**
@@ -155,6 +156,15 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
      */
     @Input
     public abstract ListProperty<String> getInstallArgs();
+
+    /**
+     * Whether this is a {@code --installServer} run. The server install
+     * lays out {@code libraries/} + the launch argfile but writes no
+     * {@code versions/} tree, so the success probe must not require one.
+     * Defaults to false (client install).
+     */
+    @Input
+    public abstract Property<Boolean> getServerInstall();
 
     @OutputDirectory
     public abstract DirectoryProperty getInstallDirectory();
@@ -224,16 +234,26 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
         }
 
         // Probe a few canonical install-tree files to confirm the
-        // installer didn't bail silently. Mojang-launcher layout: any
-        // successful install populates `versions/` and `libraries/`
-        // under the target dir.
-        Path versionsDir = installDir.resolve("versions");
+        // installer didn't bail silently. A client install populates
+        // `versions/` + `libraries/`; a server install (--installServer)
+        // writes only `libraries/` (+ the launch argfile + run scripts),
+        // no `versions/` tree.
         Path librariesDir = installDir.resolve("libraries");
-        if (!Files.isDirectory(versionsDir) || !Files.isDirectory(librariesDir)) {
-            throw new GradleException(
-                    "Allay: " + loaderName + " installer completed but did not write "
-                            + "versions/ or libraries/ under " + installDir + " — check "
-                            + logFile + " for installer-side errors.");
+        if (getServerInstall().get()) {
+            if (!Files.isDirectory(librariesDir)) {
+                throw new GradleException(
+                        "Allay: " + loaderName + " server installer completed but did not write "
+                                + "libraries/ under " + installDir + " — check "
+                                + logFile + " for installer-side errors.");
+            }
+        } else {
+            Path versionsDir = installDir.resolve("versions");
+            if (!Files.isDirectory(versionsDir) || !Files.isDirectory(librariesDir)) {
+                throw new GradleException(
+                        "Allay: " + loaderName + " installer completed but did not write "
+                                + "versions/ or libraries/ under " + installDir + " — check "
+                                + logFile + " for installer-side errors.");
+            }
         }
 
         // Write the marker last, with the (loader, version, mc) triple
