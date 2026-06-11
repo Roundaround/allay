@@ -236,29 +236,6 @@ class CurseForgeClientTest {
     }
 
     @Test
-    void lookupResolvesEnvironmentSlugs() throws Exception {
-        server.createContext("/api/game/version-types", exchange -> respond(exchange, """
-                [
-                  {"id": 1, "name": "Minecraft 26.1", "slug": "minecraft-26-1"},
-                  {"id": 5, "name": "Environment",    "slug": "environment"}
-                ]
-                """));
-        server.createContext("/api/game/versions", exchange -> respond(exchange, """
-                [
-                  {"id": 1001, "gameVersionTypeID": 1, "name": "26.1",   "slug": "26-1"},
-                  {"id": 75208, "gameVersionTypeID": 5, "name": "Client", "slug": "client"},
-                  {"id": 75209, "gameVersionTypeID": 5, "name": "Server", "slug": "server"}
-                ]
-                """));
-
-        Map<String, Integer> result = client().lookupGameVersionIds(List.of("26.1", "Client", "Server"));
-
-        assertEquals(1001, result.get("26.1"));
-        assertEquals(75208, result.get("Client"), "Client resolves against the Environment type");
-        assertEquals(75209, result.get("Server"));
-    }
-
-    @Test
     void classifyTypeBucketsByNameOrSlug() {
         assertEquals(CurseForgeClient.TypeClass.MINECRAFT,
                 CurseForgeClient.classifyType("Minecraft 26.1", "minecraft-26-1"));

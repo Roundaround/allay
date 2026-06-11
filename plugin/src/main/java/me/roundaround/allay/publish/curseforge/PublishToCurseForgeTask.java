@@ -46,9 +46,8 @@ import java.util.Set;
  *   <li><strong>Numeric project ID</strong> instead of slug.</li>
  *   <li><strong>Game-version slugs → numeric IDs</strong> via a
  *       {@code GET /api/game/versions} call. The slug list combines the
- *       resolved MC versions, the loader name ({@code Fabric},
- *       {@code NeoForge}, {@code Forge}), and the environment
- *       ({@code Client} / {@code Server}). Unknown slugs are warned and dropped.</li>
+ *       resolved MC versions and the loader name ({@code Fabric},
+ *       {@code NeoForge}, {@code Forge}). Unknown slugs are warned and dropped.</li>
  *   <li><strong>{@code parentFileID}</strong> for additional files
  *       (sources) — the client handles the upload sequencing.</li>
  *   <li><strong>Slug-based dependency relations</strong> (CF's one
@@ -107,10 +106,6 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
      */
     @Input
     public abstract ListProperty<String> getLoaderSlugs();
-
-    /** CF environment slugs the file supports ({@code Client} / {@code Server}); from {@code release.environment}. */
-    @Input
-    public abstract ListProperty<String> getEnvironmentSlugs();
 
     /** Explicit {@code release.gameVersions} list; empty when a range (or nothing) was declared instead. */
     @Input
@@ -176,8 +171,7 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
                     getGameVersionsExplicit().getOrElse(List.of()),
                     getRangeStart().getOrNull(), getRangeEnd().getOrNull(),
                     getMinecraftVersion().get(), readManifest());
-            getLogger().lifecycle(renderPreview(buildMetadata(resolved), resolved,
-                    effectiveLoaderSlugs(), getEnvironmentSlugs().getOrElse(List.of())));
+            getLogger().lifecycle(renderPreview(buildMetadata(resolved), resolved, effectiveLoaderSlugs()));
             return;
         }
 
@@ -198,11 +192,9 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
                 getRangeStart().getOrNull(), getRangeEnd().getOrNull(),
                 getMinecraftVersion().get(), readManifest());
 
-        // CF's gameVersions list mixes MC versions + loader(s) + environment
-        // (Client/Server) in one numeric array.
+        // CF's gameVersions list mixes MC versions + loader(s) in one numeric array.
         List<String> slugs = new ArrayList<>(resolved.gameVersions());
         slugs.addAll(effectiveLoaderSlugs());
-        slugs.addAll(getEnvironmentSlugs().getOrElse(List.of()));
 
         CurseForgeClient client = new CurseForgeClient(getBaseUrl().get(), getToken().get());
 
@@ -273,7 +265,7 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
 
     // Package-private for direct unit coverage of the --preview output.
     String renderPreview(ReleaseMetadata metadata, GameVersionResolver.Resolved resolved,
-            List<String> loaderSlugs, List<String> environmentSlugs) {
+            List<String> loaderSlugs) {
         List<PublishPreview.Row> rows = List.of(
                 new PublishPreview.Row("Project ID",
                         getProjectId().isPresent() ? String.valueOf(getProjectId().get())
@@ -283,7 +275,6 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
                 new PublishPreview.Row("Type", metadata.versionType()),
                 new PublishPreview.Row("Game versions", String.join(", ", resolved.gameVersions())),
                 new PublishPreview.Row("Loaders", String.join(", ", loaderSlugs)),
-                new PublishPreview.Row("Environment", PublishPreview.orNone(String.join(", ", environmentSlugs))),
                 new PublishPreview.Row("Files", PublishPreview.files(metadata)),
                 new PublishPreview.Row("Dependencies", PublishPreview.deps(getDependencies().getOrElse(Map.of()))),
                 new PublishPreview.Row("Changelog", PublishPreview.orNone(metadata.changelog())));

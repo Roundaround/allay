@@ -5,7 +5,6 @@ import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.CurseForgeExtension;
-import me.roundaround.allay.dsl.Environment;
 import me.roundaround.allay.dsl.ModrinthExtension;
 import me.roundaround.allay.dsl.PlatformDependencies;
 import me.roundaround.allay.dsl.ReleaseExtension;
@@ -100,11 +99,10 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                     task.getCacheDirectory().set(releaseCacheDir);
                     task.getModrinthToken().set(properties.modrinthToken);
                     task.getCurseforgeToken().set(properties.curseforgeToken);
-                    // Loader + environment slugs CF keeps alongside MC versions when
-                    // patching gameVersions (its array mixes MC + loader + environment
-                    // IDs). Active loader + release.environment (default CLIENT_AND_SERVER).
-                    task.getCurseforgeFixedSlugs().convention(project.provider(() ->
-                            buildCurseforgeFixedSlugs(extension)));
+                    // Loader slug CF keeps alongside MC versions when patching
+                    // gameVersions (its array mixes MC version + loader IDs).
+                    task.getCurseforgeFixedSlugs().convention(project.provider(
+                            this::buildCurseforgeFixedSlugs));
                 });
 
         TaskProvider<UpdateDescriptionTask> updateDescription =
@@ -240,11 +238,6 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         List<String> curseforgeLoaderSlugs = compatLoaders.stream()
                 .map(ModHostingPublishingConfigurator::curseforgeLoaderSlug).toList();
 
-        // CurseForge environment (Client/Server) from release.environment (one of
-        // Modrinth's nine named cases), default CLIENT_AND_SERVER.
-        List<String> curseforgeEnvironmentSlugs = release.getEnvironment()
-                .getOrElse(Environment.CLIENT_AND_SERVER).curseforgeSides();
-
         // Mojang manifest (root-hoisted task) enumerates the in-range point
         // releases for minecraftVersions("a".."b"). Optional — when the task
         // isn't present the title range falls back to the two endpoints.
@@ -287,7 +280,6 @@ public final class ModHostingPublishingConfigurator implements Configurator {
             task.getRangeStart().set(release.getMinecraftVersionRangeStart());
             task.getRangeEnd().set(release.getMinecraftVersionRangeEnd());
             task.getLoaderSlugs().set(curseforgeLoaderSlugs);
-            task.getEnvironmentSlugs().set(curseforgeEnvironmentSlugs);
             if (manifest != null) {
                 task.getVersionManifest().set(manifest);
                 task.dependsOn(manifestTask);
@@ -389,11 +381,9 @@ public final class ModHostingPublishingConfigurator implements Configurator {
      * compatibility-update keeps the loader + Java entries stable while
      * shifting only the MC version set.
      */
-    private List<String> buildCurseforgeFixedSlugs(AllayExtension extension) {
+    private List<String> buildCurseforgeFixedSlugs() {
         List<String> slugs = new ArrayList<>();
         slugs.add(curseforgeLoaderSlug(activeLoader.id()));
-        slugs.addAll(extension.getRelease().getEnvironment()
-                .getOrElse(Environment.CLIENT_AND_SERVER).curseforgeSides());
         return slugs;
     }
 
