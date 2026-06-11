@@ -53,13 +53,13 @@ class ChangelogRendererTest {
     void resolveFileExplicitWinsOverDir() throws IOException {
         File file = write("explicit.md", "from file");
         File dir = versionDir("2.0.1.md", "from dir");
-        assertEquals(file, ChangelogRenderer.resolveFile(file, dir, "2.0.1"));
+        assertEquals(file, ChangelogRenderer.resolveFile(file, dir, "2.0.1", "26.1"));
     }
 
     @Test
     void resolveFileMatchesVersionedDirFile() throws IOException {
         File dir = versionDir("2.0.1.md", "anything");
-        assertEquals(new File(dir, "2.0.1.md"), ChangelogRenderer.resolveFile(null, dir, "2.0.1"));
+        assertEquals(new File(dir, "2.0.1.md"), ChangelogRenderer.resolveFile(null, dir, "2.0.1", null));
     }
 
     @Test
@@ -68,18 +68,18 @@ class ChangelogRendererTest {
         dir.mkdirs();
         Files.writeString(new File(dir, "2.0.0.md").toPath(), "old");
         Files.writeString(new File(dir, "2.0.1.md").toPath(), "current");
-        assertEquals("2.0.1.md", ChangelogRenderer.resolveFile(null, dir, "2.0.1").getName());
+        assertEquals("2.0.1.md", ChangelogRenderer.resolveFile(null, dir, "2.0.1", "26.1").getName());
     }
 
     @Test
     void resolveFileNullWhenNoSource() {
-        assertNull(ChangelogRenderer.resolveFile(null, null, "2.0.1"));
+        assertNull(ChangelogRenderer.resolveFile(null, null, "2.0.1", "26.1"));
     }
 
     @Test
     void resolveFileNullWhenVersionMissing() throws IOException {
         File dir = versionDir("2.0.0.md", "old");
-        assertNull(ChangelogRenderer.resolveFile(null, dir, "9.9.9"));
+        assertNull(ChangelogRenderer.resolveFile(null, dir, "9.9.9", "26.1"));
     }
 
     // ---- render (task time): inline entries vs file contents ----
@@ -110,7 +110,7 @@ class ChangelogRendererTest {
         dir.mkdirs();
         Files.writeString(new File(dir, "1.0.0.txt").toPath(), "txt");
         Files.writeString(new File(dir, "1.0.0.md").toPath(), "md");
-        assertEquals("1.0.0.md", ChangelogRenderer.matchVersionFile(dir, "1.0.0").getName());
+        assertEquals("1.0.0.md", ChangelogRenderer.matchVersionFile(dir, "1.0.0", null).getName());
     }
 
     @Test
@@ -118,12 +118,54 @@ class ChangelogRendererTest {
         File txtDir = new File(tempDir, "txt");
         txtDir.mkdirs();
         Files.writeString(new File(txtDir, "1.0.0.txt").toPath(), "txt");
-        assertEquals("1.0.0.txt", ChangelogRenderer.matchVersionFile(txtDir, "1.0.0").getName());
+        assertEquals("1.0.0.txt", ChangelogRenderer.matchVersionFile(txtDir, "1.0.0", null).getName());
 
         File bareDir = new File(tempDir, "bare");
         bareDir.mkdirs();
         Files.writeString(new File(bareDir, "1.0.0").toPath(), "bare");
-        assertEquals("1.0.0", ChangelogRenderer.matchVersionFile(bareDir, "1.0.0").getName());
+        assertEquals("1.0.0", ChangelogRenderer.matchVersionFile(bareDir, "1.0.0", null).getName());
+    }
+
+    // ---- matchVersionFile MC-qualified stem ({version}+{mc}) ----
+
+    @Test
+    void matchPrefersMcQualifiedOverBareVersion() throws IOException {
+        File dir = new File(tempDir, "mc");
+        dir.mkdirs();
+        Files.writeString(new File(dir, "2.0.1.md").toPath(), "bare");
+        Files.writeString(new File(dir, "2.0.1+26.1.md").toPath(), "mc-qualified");
+        assertEquals("2.0.1+26.1.md",
+                ChangelogRenderer.matchVersionFile(dir, "2.0.1", "26.1").getName());
+    }
+
+    @Test
+    void matchFallsBackToBareVersionWhenNoMcQualified() throws IOException {
+        File dir = new File(tempDir, "fallback");
+        dir.mkdirs();
+        Files.writeString(new File(dir, "2.0.1.md").toPath(), "bare");
+        assertEquals("2.0.1.md",
+                ChangelogRenderer.matchVersionFile(dir, "2.0.1", "26.1").getName());
+    }
+
+    @Test
+    void matchMcQualifiedWinsAcrossExtensions() throws IOException {
+        // The more specific stem beats the bare stem even when the bare file
+        // has a higher-priority extension.
+        File dir = new File(tempDir, "ext");
+        dir.mkdirs();
+        Files.writeString(new File(dir, "2.0.1.md").toPath(), "bare-md");
+        Files.writeString(new File(dir, "2.0.1+26.1.txt").toPath(), "mc-txt");
+        assertEquals("2.0.1+26.1.txt",
+                ChangelogRenderer.matchVersionFile(dir, "2.0.1", "26.1").getName());
+    }
+
+    @Test
+    void matchNullMcDoesNotMatchMcQualifiedFile() throws IOException {
+        // Without an MC version, only the bare {version} stem is constructed.
+        File dir = new File(tempDir, "nomc");
+        dir.mkdirs();
+        Files.writeString(new File(dir, "2.0.1+26.1.md").toPath(), "mc-qualified");
+        assertNull(ChangelogRenderer.matchVersionFile(dir, "2.0.1", null));
     }
 
     private File write(String name, String content) throws IOException {

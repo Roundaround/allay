@@ -220,14 +220,16 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                 ReleaseMetadata.inferVersionType(properties.modVersion.get()));
 
         // Changelog: resolve WHICH file at config time (deterministic from
-        // mod_version); the tasks read its CONTENTS at execution so same-version
-        // edits always take effect. Inline entries override the file.
+        // mod_version + minecraft_version); the tasks read its CONTENTS at
+        // execution so same-version edits always take effect. A
+        // {version}+{mc} file wins over a bare {version} file, so an MC bump
+        // can carry its own notes. Inline entries override the file.
         File explicitChangelog = release.getChangelogFile().isPresent()
                 ? release.getChangelogFile().get().getAsFile() : null;
         File changelogDir = release.getChangelogDir().isPresent()
                 ? release.getChangelogDir().get().getAsFile() : null;
         File resolvedChangelogFile = me.roundaround.allay.publish.ChangelogRenderer.resolveFile(
-                explicitChangelog, changelogDir, properties.modVersion.get());
+                explicitChangelog, changelogDir, properties.modVersion.get(), properties.minecraftVersion.get());
         List<String> changelogEntries = release.getChangelog().getOrElse(List.of());
 
         // Platform loader-compatibility list (default the active loader). NOT the

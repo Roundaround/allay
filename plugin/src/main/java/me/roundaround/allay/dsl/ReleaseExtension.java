@@ -25,11 +25,14 @@ public abstract class ReleaseExtension {
 
     /**
      * Directory of per-version changelog files. Allay picks the one matching
-     * the current {@code mod_version} — {@code {dir}/{mod_version}.md}
-     * (also tried: {@code .markdown}, {@code .txt}, no extension), contents
-     * used verbatim. Lower precedence than {@link #getChangelog()} and
-     * {@link #getChangelogFile()}, so the per-version file is the convention
-     * and the other two are overrides.
+     * the current version, most-specific-first:
+     * {@code {dir}/{mod_version}+{minecraft_version}.md} (an MC-qualified file
+     * so an MC bump can carry its own notes without a {@code mod_version}
+     * bump), else {@code {dir}/{mod_version}.md}. Each also tried with
+     * {@code .markdown}, {@code .txt}, and no extension; the MC-qualified stem
+     * wins even across extensions. Contents used verbatim. Lower precedence
+     * than {@link #getChangelog()} and {@link #getChangelogFile()}, so the
+     * per-version file is the convention and the other two are overrides.
      */
     public abstract DirectoryProperty getChangelogDir();
 
