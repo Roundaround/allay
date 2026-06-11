@@ -323,6 +323,58 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                 }
             }
         });
+
+        configurePublishOrder(project, publishToModrinth, publishToCurseForge);
+    }
+
+    /**
+     * Under an umbrella, order this loader's upload tasks after the previous
+     * loader's in {@code allay.publishLoaderOrder} (default
+     * {@code [forge, neoforge, fabric]}) via {@code mustRunAfter}, so a single
+     * root invocation (e.g. {@code ./gradlew publishMod}) uploads loaders in a
+     * controlled sequence and the last one shows up as newest. Single-project
+     * consumers and loaders absent from the order/build are no-ops.
+     */
+    private void configurePublishOrder(
+            Project project,
+            TaskProvider<PublishToModrinthTask> publishToModrinth,
+            TaskProvider<PublishToCurseForgeTask> publishToCurseForge) {
+        Project root = project.getRootProject();
+        if (root == project) {
+            return;  // single-project consumer — one loader, nothing to order
+        }
+        AllayExtension rootExtension = root.getExtensions().findByType(AllayExtension.class);
+        List<String> order = rootExtension != null
+                ? rootExtension.getPublishLoaderOrder().getOrElse(List.of())
+                : List.of("forge", "neoforge", "fabric");
+        String previousLoaderId = previousLoaderId(activeLoader.id(), order);
+        if (previousLoaderId == null) {
+            return;  // first in the order, or this loader isn't listed
+        }
+        Project previous = findLoaderSubproject(root, previousLoaderId);
+        if (previous == null) {
+            return;  // the preceding loader isn't part of this build
+        }
+        String prev = previous.getPath().equals(":") ? "" : previous.getPath();
+        publishToModrinth.configure(task -> task.mustRunAfter(prev + ":publishToModrinth"));
+        publishToCurseForge.configure(task -> task.mustRunAfter(prev + ":publishToCurseForge"));
+    }
+
+    /** The loader id that should upload immediately before {@code loaderId} per {@code order}, or {@code null}. */
+    static String previousLoaderId(String loaderId, List<String> order) {
+        int index = order.indexOf(loaderId);
+        return index > 0 ? order.get(index - 1) : null;
+    }
+
+    /** The subproject whose resolved {@code loader} id matches, or {@code null}. */
+    private static Project findLoaderSubproject(Project root, String loaderId) {
+        for (Project subproject : root.getSubprojects()) {
+            Object loader = subproject.findProperty("loader");
+            if (loaderId.equals(loader != null ? loader.toString() : "fabric")) {
+                return subproject;
+            }
+        }
+        return null;
     }
 
     /**

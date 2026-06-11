@@ -58,6 +58,7 @@ public abstract class AllayExtension {
     private final Property<String> logoFile;
     private final Property<String> archivesSuffix;
     private final Property<String> commonSourcesDir;
+    private final ListProperty<String> publishLoaderOrder;
 
     private boolean libraryMode = false;
     private boolean loaderNeutralLibraryMode = false;
@@ -84,6 +85,8 @@ public abstract class AllayExtension {
         this.archivesSuffix = objects.property(String.class);
         this.commonSourcesDir = objects.property(String.class);
         this.commonSourcesDir.convention("common");
+        this.publishLoaderOrder = objects.listProperty(String.class);
+        this.publishLoaderOrder.convention(java.util.List.of("forge", "neoforge", "fabric"));
     }
 
     /**
@@ -199,6 +202,18 @@ public abstract class AllayExtension {
      */
     public ListProperty<String> getAuthors() {
         return authors;
+    }
+
+    /**
+     * Umbrella-only: the order (by loader id) in which the per-loader
+     * {@code publishToModrinth} / {@code publishToCurseForge} uploads run
+     * when a single root invocation publishes every loader. Default
+     * {@code [forge, neoforge, fabric]}, so Fabric uploads last and shows up
+     * as the newest version. Realised via {@code mustRunAfter} on the
+     * per-loader publish tasks; loaders absent from the build are skipped.
+     */
+    public ListProperty<String> getPublishLoaderOrder() {
+        return publishLoaderOrder;
     }
 
     /**
