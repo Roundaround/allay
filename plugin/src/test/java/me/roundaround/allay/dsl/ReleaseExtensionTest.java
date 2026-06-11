@@ -30,8 +30,8 @@ class ReleaseExtensionTest {
         assertFalse(ext.getMinecraftVersionRangeStart().isPresent());
         assertFalse(ext.getMinecraftVersionRangeEnd().isPresent());
         assertFalse(ext.getLoaders().isPresent() && !ext.getLoaders().get().isEmpty());
+        assertFalse(ext.getEnvironments().isPresent() && !ext.getEnvironments().get().isEmpty());
         assertFalse(ext.getSourcesJar().isPresent());
-        assertFalse(ext.getUploadSourcesJar().isPresent());
     }
 
     @Test
@@ -39,10 +39,10 @@ class ReleaseExtensionTest {
         ReleaseExtension ext = newExtension();
         ext.getVersionType().set("beta");
         ext.getSourcesJar().set(true);
-        ext.getUploadSourcesJar().set(true);
         ext.getGameVersions().set(List.of("26.1", "26.1.1"));
         ext.minecraftVersions("26.1", "26.1.2");
         ext.getLoaders().set(List.of("fabric", "quilt"));
+        ext.getEnvironments().set(List.of("client", "server"));
         ext.changelog("Fixed X", "Added Y");
 
         File readme = new File("/tmp/allay-test-readme.md").getAbsoluteFile();
@@ -54,11 +54,11 @@ class ReleaseExtensionTest {
 
         assertEquals("beta", ext.getVersionType().get());
         assertEquals(true, ext.getSourcesJar().get());
-        assertEquals(true, ext.getUploadSourcesJar().get());
         assertEquals(List.of("26.1", "26.1.1"), ext.getGameVersions().get());
         assertEquals("26.1", ext.getMinecraftVersionRangeStart().get());
         assertEquals("26.1.2", ext.getMinecraftVersionRangeEnd().get());
         assertEquals(List.of("fabric", "quilt"), ext.getLoaders().get());
+        assertEquals(List.of("client", "server"), ext.getEnvironments().get());
         assertEquals(List.of("Fixed X", "Added Y"), ext.getChangelog().get(),
                 "changelog(...) varargs sets the entry list");
         // RegularFileProperty resolves relative paths against the project root,

@@ -65,10 +65,10 @@ class AllayDslFunctionalTest {
 
                     release {
                         sourcesJar = true
-                        uploadSourcesJar = true
                         versionType = "beta"
                         minecraftVersions("26.1".."26.1.2")
                         loaders.set(listOf("fabric", "quilt"))
+                        environments.set(listOf("client", "server"))
                         changelog("Fixed a thing", "Added another thing")
                         changelogDir.set(layout.projectDirectory.dir("changelogs"))
                     }

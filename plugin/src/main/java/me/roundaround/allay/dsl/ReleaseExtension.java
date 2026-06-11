@@ -61,20 +61,22 @@ public abstract class ReleaseExtension {
     public abstract ListProperty<String> getLoaders();
 
     /**
-     * Publish a sources JAR with the <strong>Maven</strong> publication
-     * ({@code publishLocal} / self-hosted), for downstream IDE source
-     * attachment. Does NOT attach sources to the Modrinth / CurseForge
-     * upload — that's the separate {@link #getUploadSourcesJar()} opt-in.
+     * Physical side(s) the mod supports — sent as the CurseForge environment
+     * ({@code Client} / {@code Server}) on the upload. Values: {@code "client"},
+     * {@code "server"}; default both (a universal mod). Modrinth has no
+     * per-version environment, so this is CurseForge-only.
      */
-    public abstract Property<Boolean> getSourcesJar();
+    public abstract ListProperty<String> getEnvironments();
 
     /**
-     * Also attach the sources JAR as an additional file on the
-     * <strong>Modrinth / CurseForge</strong> upload. Default {@code false} —
-     * most mods ship sources only to Maven, not as a download on the mod
-     * page. Independent of {@link #getSourcesJar()} (the Maven one).
+     * Attach the sources JAR to the <strong>Modrinth / CurseForge</strong>
+     * upload (default {@code false} — most mods ship sources only to Maven,
+     * not as a download on the mod page). The <strong>Maven</strong>
+     * publication ({@code publishLocal} / self-hosted) ALWAYS includes a
+     * sources JAR regardless of this flag, so this controls only the
+     * mod-hosting upload.
      */
-    public abstract Property<Boolean> getUploadSourcesJar();
+    public abstract Property<Boolean> getSourcesJar();
 
     /**
      * Declare the compatible MC range with Kotlin's {@code ".."} syntax:
@@ -119,7 +121,7 @@ public abstract class ReleaseExtension {
         getMinecraftVersionRangeStart().convention(parent.getMinecraftVersionRangeStart());
         getMinecraftVersionRangeEnd().convention(parent.getMinecraftVersionRangeEnd());
         getLoaders().convention(parent.getLoaders());
+        getEnvironments().convention(parent.getEnvironments());
         getSourcesJar().convention(parent.getSourcesJar());
-        getUploadSourcesJar().convention(parent.getUploadSourcesJar());
     }
 }

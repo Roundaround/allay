@@ -99,12 +99,11 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                     task.getCacheDirectory().set(releaseCacheDir);
                     task.getModrinthToken().set(properties.modrinthToken);
                     task.getCurseforgeToken().set(properties.curseforgeToken);
-                    // Loader + Java slugs that CF needs to keep alongside MC versions
-                    // when patching gameVersions (CF's gameVersions array mixes MC + loader
-                    // + Java IDs). Default to the active loader's display name + the
-                    // configured Java version.
+                    // Loader + environment slugs CF keeps alongside MC versions when
+                    // patching gameVersions (its array mixes MC + loader + environment
+                    // IDs). Active loader + release.environments (default Client+Server).
                     task.getCurseforgeFixedSlugs().convention(project.provider(() ->
-                            buildCurseforgeFixedSlugs()));
+                            buildCurseforgeFixedSlugs(extension)));
                 });
 
         TaskProvider<UpdateDescriptionTask> updateDescription =
@@ -159,7 +158,6 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         } else if (taskBase instanceof PublishToCurseForgeTask task) {
             wireSharedNaming(task.getModName(), task.getModVersion(), task.getMinecraftVersion(),
                     task.getLoaderId(), task.getLoaderDisplayName(), extension);
-            task.getJavaVersion().set(properties.javaVersion);
             task.getVersionType().convention(project.provider(() ->
                     ReleaseMetadata.inferVersionType(properties.modVersion.get())));
             task.getCacheDirectory().set(cacheDir);
@@ -209,11 +207,10 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                         .flatMap(Jar::getArchiveFile);
 
         // Optional sources attachment on the Modrinth/CF upload — gated by
-        // release.uploadSourcesJar (default false). release.sourcesJar controls
-        // only the Maven publication, so a sources-to-Maven-only setup attaches
-        // nothing here.
+        // release.sourcesJar (default false). The Maven publication always
+        // includes a sources JAR regardless; this controls only the upload.
         List<File> sourcesJars = new ArrayList<>();
-        if (Boolean.TRUE.equals(release.getUploadSourcesJar().getOrElse(false))) {
+        if (Boolean.TRUE.equals(release.getSourcesJar().getOrElse(false))) {
             File sjar = project.getTasks().named("sourcesJar", Jar.class)
                     .flatMap(Jar::getArchiveFile).get().getAsFile();
             sourcesJars.add(sjar);
@@ -241,6 +238,14 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                 ? List.of(activeLoader.id()) : declaredLoaders;
         List<String> curseforgeLoaderSlugs = compatLoaders.stream()
                 .map(ModHostingPublishingConfigurator::curseforgeLoaderSlug).toList();
+
+        // CurseForge environment (Client/Server), default both. release.environments
+        // holds lowercase side ids; CF's slugs are capitalized ("Client"/"Server").
+        List<String> declaredEnvironments = release.getEnvironments().getOrElse(List.of());
+        List<String> environments = declaredEnvironments.isEmpty()
+                ? List.of("client", "server") : declaredEnvironments;
+        List<String> curseforgeEnvironmentSlugs = environments.stream()
+                .map(ModHostingPublishingConfigurator::curseforgeEnvironmentSlug).toList();
 
         // Mojang manifest (root-hoisted task) enumerates the in-range point
         // releases for minecraftVersions("a".."b"). Optional — when the task
@@ -284,6 +289,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
             task.getRangeStart().set(release.getMinecraftVersionRangeStart());
             task.getRangeEnd().set(release.getMinecraftVersionRangeEnd());
             task.getLoaderSlugs().set(curseforgeLoaderSlugs);
+            task.getEnvironmentSlugs().set(curseforgeEnvironmentSlugs);
             if (manifest != null) {
                 task.getVersionManifest().set(manifest);
                 task.dependsOn(manifestTask);
@@ -385,11 +391,20 @@ public final class ModHostingPublishingConfigurator implements Configurator {
      * compatibility-update keeps the loader + Java entries stable while
      * shifting only the MC version set.
      */
-    private List<String> buildCurseforgeFixedSlugs() {
+    private List<String> buildCurseforgeFixedSlugs(AllayExtension extension) {
+        List<String> environments = extension.getRelease().getEnvironments().getOrElse(List.of());
+        if (environments.isEmpty()) {
+            environments = List.of("client", "server");
+        }
         List<String> slugs = new ArrayList<>();
         slugs.add(curseforgeLoaderSlug(activeLoader.id()));
-        slugs.add("Java " + properties.javaVersion.get());
+        environments.stream().map(ModHostingPublishingConfigurator::curseforgeEnvironmentSlug).forEach(slugs::add);
         return slugs;
+    }
+
+    /** CF environment slug: {@code "client"} → {@code "Client"}, {@code "server"} → {@code "Server"}. */
+    private static String curseforgeEnvironmentSlug(String env) {
+        return env.isEmpty() ? env : Character.toUpperCase(env.charAt(0)) + env.substring(1).toLowerCase();
     }
 
     private static String curseforgeLoaderSlug(String loaderId) {
