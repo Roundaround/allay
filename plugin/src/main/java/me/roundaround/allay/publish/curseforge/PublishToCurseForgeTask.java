@@ -108,7 +108,7 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
     @Input
     public abstract ListProperty<String> getLoaderSlugs();
 
-    /** CF environment slugs the file supports ({@code Client} / {@code Server}); from {@code release.environments}. */
+    /** CF environment slugs the file supports ({@code Client} / {@code Server}); from {@code release.environment}. */
     @Input
     public abstract ListProperty<String> getEnvironmentSlugs();
 

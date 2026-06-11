@@ -61,12 +61,13 @@ public abstract class ReleaseExtension {
     public abstract ListProperty<String> getLoaders();
 
     /**
-     * Physical side(s) the mod supports — sent as the CurseForge environment
-     * ({@code Client} / {@code Server}) on the upload. Values: {@code "client"},
-     * {@code "server"}; default both (a universal mod). Modrinth has no
-     * per-version environment, so this is CurseForge-only.
+     * Physical environment the mod supports, as one of Modrinth's nine named
+     * {@link Environment} cases (default {@link Environment#CLIENT_AND_SERVER}).
+     * Drives the CurseForge per-file environment ({@code Client} / {@code Server}).
+     * {@code import me.roundaround.allay.dsl.Environment} then e.g.
+     * {@code environment.set(Environment.SERVER_ONLY)}.
      */
-    public abstract ListProperty<String> getEnvironments();
+    public abstract Property<Environment> getEnvironment();
 
     /**
      * Attach the sources JAR to the <strong>Modrinth / CurseForge</strong>
@@ -121,7 +122,7 @@ public abstract class ReleaseExtension {
         getMinecraftVersionRangeStart().convention(parent.getMinecraftVersionRangeStart());
         getMinecraftVersionRangeEnd().convention(parent.getMinecraftVersionRangeEnd());
         getLoaders().convention(parent.getLoaders());
-        getEnvironments().convention(parent.getEnvironments());
+        getEnvironment().convention(parent.getEnvironment());
         getSourcesJar().convention(parent.getSourcesJar());
     }
 }

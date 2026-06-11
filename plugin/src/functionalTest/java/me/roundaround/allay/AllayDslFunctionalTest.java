@@ -32,6 +32,8 @@ class AllayDslFunctionalTest {
         // DSL-only surface, so no libBundle deps are declared.
         writeGradleProperties("");
         write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.dsl.Environment
+
                 plugins {
                     id("me.roundaround.allay")
                 }
@@ -68,7 +70,7 @@ class AllayDslFunctionalTest {
                         versionType = "beta"
                         minecraftVersions("26.1".."26.1.2")
                         loaders.set(listOf("fabric", "quilt"))
-                        environments.set(listOf("client", "server"))
+                        environment.set(Environment.CLIENT_AND_SERVER)
                         changelog("Fixed a thing", "Added another thing")
                         changelogDir.set(layout.projectDirectory.dir("changelogs"))
                     }

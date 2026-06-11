@@ -5,6 +5,7 @@ import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.CurseForgeExtension;
+import me.roundaround.allay.dsl.Environment;
 import me.roundaround.allay.dsl.ModrinthExtension;
 import me.roundaround.allay.dsl.PlatformDependencies;
 import me.roundaround.allay.dsl.ReleaseExtension;
@@ -101,7 +102,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                     task.getCurseforgeToken().set(properties.curseforgeToken);
                     // Loader + environment slugs CF keeps alongside MC versions when
                     // patching gameVersions (its array mixes MC + loader + environment
-                    // IDs). Active loader + release.environments (default Client+Server).
+                    // IDs). Active loader + release.environment (default CLIENT_AND_SERVER).
                     task.getCurseforgeFixedSlugs().convention(project.provider(() ->
                             buildCurseforgeFixedSlugs(extension)));
                 });
@@ -239,13 +240,10 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         List<String> curseforgeLoaderSlugs = compatLoaders.stream()
                 .map(ModHostingPublishingConfigurator::curseforgeLoaderSlug).toList();
 
-        // CurseForge environment (Client/Server), default both. release.environments
-        // holds lowercase side ids; CF's slugs are capitalized ("Client"/"Server").
-        List<String> declaredEnvironments = release.getEnvironments().getOrElse(List.of());
-        List<String> environments = declaredEnvironments.isEmpty()
-                ? List.of("client", "server") : declaredEnvironments;
-        List<String> curseforgeEnvironmentSlugs = environments.stream()
-                .map(ModHostingPublishingConfigurator::curseforgeEnvironmentSlug).toList();
+        // CurseForge environment (Client/Server) from release.environment (one of
+        // Modrinth's nine named cases), default CLIENT_AND_SERVER.
+        List<String> curseforgeEnvironmentSlugs = release.getEnvironment()
+                .getOrElse(Environment.CLIENT_AND_SERVER).curseforgeSides();
 
         // Mojang manifest (root-hoisted task) enumerates the in-range point
         // releases for minecraftVersions("a".."b"). Optional — when the task
@@ -392,19 +390,11 @@ public final class ModHostingPublishingConfigurator implements Configurator {
      * shifting only the MC version set.
      */
     private List<String> buildCurseforgeFixedSlugs(AllayExtension extension) {
-        List<String> environments = extension.getRelease().getEnvironments().getOrElse(List.of());
-        if (environments.isEmpty()) {
-            environments = List.of("client", "server");
-        }
         List<String> slugs = new ArrayList<>();
         slugs.add(curseforgeLoaderSlug(activeLoader.id()));
-        environments.stream().map(ModHostingPublishingConfigurator::curseforgeEnvironmentSlug).forEach(slugs::add);
+        slugs.addAll(extension.getRelease().getEnvironment()
+                .getOrElse(Environment.CLIENT_AND_SERVER).curseforgeSides());
         return slugs;
-    }
-
-    /** CF environment slug: {@code "client"} → {@code "Client"}, {@code "server"} → {@code "Server"}. */
-    private static String curseforgeEnvironmentSlug(String env) {
-        return env.isEmpty() ? env : Character.toUpperCase(env.charAt(0)) + env.substring(1).toLowerCase();
     }
 
     private static String curseforgeLoaderSlug(String loaderId) {
