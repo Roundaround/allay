@@ -28,7 +28,9 @@ public final class AllayTaskGroups {
     /**
      * Maven + mod-hosting publishing tasks ({@code publishLocal},
      * {@code publishRelease}, {@code publishMod}, {@code publishToModrinth},
-     * {@code publishToCurseForge}, {@code updateCompatibility},
+     * {@code publishToCurseForge}, {@code updateModrinthCompatibility},
+     * {@code updateCurseForgeCompatibility}, {@code updateCompatibility},
+     * {@code updateModrinthDescription}, {@code updateCurseForgeDescription},
      * {@code updateDescription}, {@code openMavenLocalRepo}).
      */
     public static final String PUBLISHING = "allay publishing";

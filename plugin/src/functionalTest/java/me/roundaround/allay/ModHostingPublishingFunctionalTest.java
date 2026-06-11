@@ -24,19 +24,16 @@ class ModHostingPublishingFunctionalTest {
     File projectDir;
 
     @Test
-    void allFiveTasksRegisteredUnderAllayGroup() throws IOException {
+    void allTasksRegisteredUnderAllayGroup() throws IOException {
         writeBuild("");
         String out = run("tasks", "--all").getOutput();
-        assertTrue(out.contains("publishToModrinth"),
-                "publishToModrinth: " + out);
-        assertTrue(out.contains("publishToCurseForge"),
-                "publishToCurseForge: " + out);
-        assertTrue(out.contains("updateCompatibility"),
-                "updateCompatibility: " + out);
-        assertTrue(out.contains("updateDescription"),
-                "updateDescription: " + out);
-        assertTrue(out.contains("publishMod"),
-                "publishMod: " + out);
+        for (String task : new String[]{
+                "publishToModrinth", "publishToCurseForge",
+                "updateModrinthCompatibility", "updateCurseForgeCompatibility", "updateCompatibility",
+                "updateModrinthDescription", "updateCurseForgeDescription", "updateDescription",
+                "publishMod"}) {
+            assertTrue(out.contains(task), task + " registered: " + out);
+        }
     }
 
     @Test
@@ -183,6 +180,28 @@ class ModHostingPublishingFunctionalTest {
                 "Modrinth path executed: " + out);
         assertTrue(!out.contains("CurseForge: skipped"),
                 "CurseForge path NOT executed when --platform=modrinth: " + out);
+    }
+
+    @Test
+    void updateCompatibilityPreviewPrintsDryRunWithoutCredentials() throws IOException {
+        // No platforms, no tokens — --preview must still render and touch no network.
+        writeBuild("");
+        String out = run("updateCompatibility", "--preview", "--add-version=26.1.2").getOutput();
+        assertTrue(out.contains("BUILD SUCCESSFUL"), "preview needs no credentials: " + out);
+        assertTrue(out.contains("dry run"), "labelled a dry run: " + out);
+        assertTrue(out.contains("26.1.2"), "echoes the requested add: " + out);
+        assertTrue(out.contains("unset"), "unconfigured platform flagged as would-skip: " + out);
+    }
+
+    @Test
+    void updateModrinthDescriptionPreviewRendersBody() throws IOException {
+        writeBuild("");
+        // README with a token — preview must show the post-pipeline body (token expanded).
+        write(new File(projectDir, "README.md"), "# ${MOD_ID} docs\n");
+        String out = run("updateModrinthDescription", "--preview").getOutput();
+        assertTrue(out.contains("BUILD SUCCESSFUL"), "preview needs no credentials: " + out);
+        assertTrue(out.contains("dry run"), "labelled a dry run: " + out);
+        assertTrue(out.contains("testmod docs"), "token expanded in the rendered body: " + out);
     }
 
     private BuildResult run(String... args) {

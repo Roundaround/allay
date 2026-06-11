@@ -24,7 +24,7 @@ import java.util.Map;
  * Thin CurseForge upload-API client covering workflow 1 (initial upload)
  * and the best-effort workflow 2 (compatibility update). Workflow 3
  * (description refresh) is intentionally absent — CurseForge's upload
- * API has no project-body PATCH endpoint, so the {@code UpdateDescriptionTask}
+ * API has no project-body PATCH endpoint, so the {@code UpdateCurseForgeDescriptionTask}
  * handles that fallback by writing the rendered markdown to disk and
  * pointing the user at the project page.
  *
