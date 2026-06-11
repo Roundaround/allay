@@ -7,8 +7,17 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * Resolves the final changelog markdown for a release from its three
- * sources and renders inline entries as a bulleted list.
+ * Changelog resolution split across the two phases so file <em>contents</em>
+ * are read at task execution (a tracked {@code @InputFile}), not baked in at
+ * configuration time:
+ *
+ * <ul>
+ *   <li>{@link #resolveFile} (config time) — picks <em>which</em> file to
+ *       read: the explicit {@code changelogFile}, else the version-matched
+ *       {@code changelogDir/{version}.{ext}}.</li>
+ *   <li>{@link #render} (task time) — turns the inline entries / resolved
+ *       file into the final markdown, reading the file fresh each run.</li>
+ * </ul>
  */
 public final class ChangelogRenderer {
 
@@ -19,25 +28,27 @@ public final class ChangelogRenderer {
     }
 
     /**
-     * Resolve the changelog markdown, most-specific source first:
-     * inline {@code entries} (rendered to bullets) → explicit
-     * {@code changelogFile} → {@code changelogDir/{version}.{ext}} → empty.
-     *
-     * @param entries       {@code release.changelog} inline entries (may be empty)
-     * @param explicitFile  {@code release.changelogFile}, or {@code null}
-     * @param changelogDir  {@code release.changelogDir}, or {@code null}
-     * @param version       the version key used to match a file in {@code changelogDir}
+     * Config-time: the changelog file to read — explicit {@code changelogFile}
+     * wins, else the version-matched file in {@code changelogDir}, else
+     * {@code null} (inline entries / no changelog).
      */
-    public static String resolve(List<String> entries, File explicitFile, File changelogDir, String version) {
+    public static File resolveFile(File explicitFile, File changelogDir, String version) {
+        if (explicitFile != null && explicitFile.isFile()) {
+            return explicitFile;
+        }
+        return matchVersionFile(changelogDir, version);
+    }
+
+    /**
+     * Task-time: inline {@code entries} (rendered to bullets) win, else the
+     * resolved file's contents (read fresh), else {@code ""}.
+     */
+    public static String render(List<String> entries, File fileOrNull) {
         String rendered = toBulletedMarkdown(entries);
         if (!rendered.isEmpty()) {
             return rendered;
         }
-        if (explicitFile != null && explicitFile.isFile()) {
-            return readOrEmpty(explicitFile);
-        }
-        File matched = matchVersionFile(changelogDir, version);
-        return matched != null ? readOrEmpty(matched) : "";
+        return (fileOrNull != null && fileOrNull.isFile()) ? readOrEmpty(fileOrNull) : "";
     }
 
     /** Each non-blank entry → a {@code "- {entry}"} line. Null/empty/all-blank → {@code ""}. */

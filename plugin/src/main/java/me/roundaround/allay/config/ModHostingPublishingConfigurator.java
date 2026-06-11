@@ -219,7 +219,17 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         // Wire the per-platform tasks.
         String defaultVersionType = release.getVersionType().getOrElse(
                 ReleaseMetadata.inferVersionType(properties.modVersion.get()));
-        String changelog = resolveChangelog(release);
+
+        // Changelog: resolve WHICH file at config time (deterministic from
+        // mod_version); the tasks read its CONTENTS at execution so same-version
+        // edits always take effect. Inline entries override the file.
+        File explicitChangelog = release.getChangelogFile().isPresent()
+                ? release.getChangelogFile().get().getAsFile() : null;
+        File changelogDir = release.getChangelogDir().isPresent()
+                ? release.getChangelogDir().get().getAsFile() : null;
+        File resolvedChangelogFile = me.roundaround.allay.publish.ChangelogRenderer.resolveFile(
+                explicitChangelog, changelogDir, properties.modVersion.get());
+        List<String> changelogEntries = release.getChangelog().getOrElse(List.of());
 
         // Platform loader-compatibility list (default the active loader). NOT the
         // name/slug — a Fabric build can mark itself fabric + quilt here.
@@ -253,7 +263,10 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                 task.dependsOn(manifestTask);
             }
             task.getVersionType().set(defaultVersionType);
-            task.getChangelog().set(changelog);
+            task.getChangelogEntries().set(changelogEntries);
+            if (resolvedChangelogFile != null) {
+                task.getChangelogFile().set(resolvedChangelogFile);
+            }
             task.getPrimaryJar().set(primaryJar);
             task.getSourcesJar().setFrom(sourcesJars);
             task.getDependencies().set(toBucketMap(modrinth.getDependencies(), Object::toString));
@@ -273,7 +286,10 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                 task.dependsOn(manifestTask);
             }
             task.getVersionType().set(defaultVersionType);
-            task.getChangelog().set(changelog);
+            task.getChangelogEntries().set(changelogEntries);
+            if (resolvedChangelogFile != null) {
+                task.getChangelogFile().set(resolvedChangelogFile);
+            }
             task.getPrimaryJar().set(primaryJar);
             task.getSourcesJar().setFrom(sourcesJars);
             // CurseForgeDependencies stores Integer project IDs; the relations API takes
@@ -343,16 +359,5 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         result.put("incompatible", deps.getIncompatible().get().stream().map(stringify).toList());
         result.put("embedded", deps.getEmbedded().get().stream().map(stringify).toList());
         return result;
-    }
-
-    /** Inline entries (bullets) win, then {@code changelogFile}, then {@code changelogDir/{version}.md}. */
-    private String resolveChangelog(ReleaseExtension release) {
-        File explicitFile = release.getChangelogFile().isPresent()
-                ? release.getChangelogFile().get().getAsFile() : null;
-        File changelogDir = release.getChangelogDir().isPresent()
-                ? release.getChangelogDir().get().getAsFile() : null;
-        return me.roundaround.allay.publish.ChangelogRenderer.resolve(
-                release.getChangelog().getOrElse(List.of()),
-                explicitFile, changelogDir, properties.modVersion.get());
     }
 }

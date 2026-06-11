@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import me.roundaround.allay.AllayTaskGroups;
 
 import me.roundaround.allay.game.MojangManifest;
+import me.roundaround.allay.publish.ChangelogRenderer;
 import me.roundaround.allay.publish.GameVersionResolver;
 import me.roundaround.allay.publish.PublishedVersionsCache;
 import me.roundaround.allay.publish.ReleaseMetadata;
@@ -132,9 +133,16 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
     @Input
     public abstract Property<String> getVersionType();
 
+    /** Inline {@code release.changelog} entries — rendered to bullets at task time. Highest precedence. */
     @Input
     @Optional
-    public abstract Property<String> getChangelog();
+    public abstract ListProperty<String> getChangelogEntries();
+
+    /** Resolved changelog file (explicit or version-matched). Tracked + read at task time. */
+    @InputFile
+    @Optional
+    @PathSensitive(PathSensitivity.NONE)
+    public abstract RegularFileProperty getChangelogFile();
 
     @InputFile
     @PathSensitive(PathSensitivity.NONE)
@@ -220,6 +228,10 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
         // doesn't collide across loaders.
         String versionNumber = modVersion + "+" + getMinecraftVersion().get() + "-" + getLoaderId().get();
 
+        String changelog = ChangelogRenderer.render(
+                getChangelogEntries().getOrElse(List.of()),
+                getChangelogFile().isPresent() ? getChangelogFile().get().getAsFile() : null);
+
         return new ReleaseMetadata(
                 displayName,
                 versionNumber,
@@ -229,7 +241,7 @@ public abstract class PublishToCurseForgeTask extends DefaultTask {
                 resolved.gameVersions(),
                 List.of(),  // CF doesn't use loaders[] — they're folded into gameVersions.
                 getVersionType().get(),
-                getChangelog().getOrElse(""),
+                changelog,
                 attachments);
     }
 

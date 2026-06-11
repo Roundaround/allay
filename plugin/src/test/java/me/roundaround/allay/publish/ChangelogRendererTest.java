@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class ChangelogRendererTest {
 
@@ -46,50 +47,59 @@ class ChangelogRendererTest {
         assertEquals("", ChangelogRenderer.toBulletedMarkdown(null));
     }
 
-    // ---- resolve precedence ----
+    // ---- resolveFile (config time): which file ----
 
     @Test
-    void resolvePrefersInlineEntries() throws IOException {
+    void resolveFileExplicitWinsOverDir() throws IOException {
         File file = write("explicit.md", "from file");
         File dir = versionDir("2.0.1.md", "from dir");
-        assertEquals("- inline",
-                ChangelogRenderer.resolve(List.of("inline"), file, dir, "2.0.1"));
+        assertEquals(file, ChangelogRenderer.resolveFile(file, dir, "2.0.1"));
     }
 
     @Test
-    void resolveFallsBackToExplicitFile() throws IOException {
-        File file = write("explicit.md", "from file");
-        File dir = versionDir("2.0.1.md", "from dir");
-        assertEquals("from file",
-                ChangelogRenderer.resolve(List.of(), file, dir, "2.0.1"),
-                "explicit changelogFile beats the versioned dir");
+    void resolveFileMatchesVersionedDirFile() throws IOException {
+        File dir = versionDir("2.0.1.md", "anything");
+        assertEquals(new File(dir, "2.0.1.md"), ChangelogRenderer.resolveFile(null, dir, "2.0.1"));
     }
 
     @Test
-    void resolveFallsBackToVersionedDirFile() throws IOException {
-        File dir = versionDir("2.0.1.md", "- Fixed the crash\n- Added a setting");
-        assertEquals("- Fixed the crash\n- Added a setting",
-                ChangelogRenderer.resolve(List.of(), null, dir, "2.0.1"));
-    }
-
-    @Test
-    void resolveMatchesByVersionNotOtherFiles() throws IOException {
+    void resolveFileMatchesByVersionNotOtherFiles() throws IOException {
         File dir = new File(tempDir, "changelogs");
         dir.mkdirs();
         Files.writeString(new File(dir, "2.0.0.md").toPath(), "old");
         Files.writeString(new File(dir, "2.0.1.md").toPath(), "current");
-        assertEquals("current", ChangelogRenderer.resolve(List.of(), null, dir, "2.0.1"));
+        assertEquals("2.0.1.md", ChangelogRenderer.resolveFile(null, dir, "2.0.1").getName());
     }
 
     @Test
-    void resolveEmptyWhenNoSource() {
-        assertEquals("", ChangelogRenderer.resolve(List.of(), null, null, "2.0.1"));
+    void resolveFileNullWhenNoSource() {
+        assertNull(ChangelogRenderer.resolveFile(null, null, "2.0.1"));
     }
 
     @Test
-    void resolveEmptyWhenVersionFileMissing() throws IOException {
+    void resolveFileNullWhenVersionMissing() throws IOException {
         File dir = versionDir("2.0.0.md", "old");
-        assertEquals("", ChangelogRenderer.resolve(List.of(), null, dir, "9.9.9"));
+        assertNull(ChangelogRenderer.resolveFile(null, dir, "9.9.9"));
+    }
+
+    // ---- render (task time): inline entries vs file contents ----
+
+    @Test
+    void renderInlineEntriesWinOverFile() throws IOException {
+        File file = write("cl.md", "from file");
+        assertEquals("- inline", ChangelogRenderer.render(List.of("inline"), file));
+    }
+
+    @Test
+    void renderReadsFileContentsWhenNoEntries() throws IOException {
+        File file = write("cl.md", "- Fixed the crash\n- Added a setting");
+        assertEquals("- Fixed the crash\n- Added a setting",
+                ChangelogRenderer.render(List.of(), file));
+    }
+
+    @Test
+    void renderEmptyWhenNoEntriesAndNoFile() {
+        assertEquals("", ChangelogRenderer.render(List.of(), null));
     }
 
     // ---- matchVersionFile extension candidates ----

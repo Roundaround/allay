@@ -43,6 +43,8 @@ class PublishToModrinthTaskMetadataTest {
         Files.writeString(manifest, MANIFEST);
         Path jar = tempDir.toPath().resolve("invisibleframes-fabric-2.0.1+26.1.jar");
         Files.writeString(jar, "x");
+        Path changelog = tempDir.toPath().resolve("2.0.1.md");
+        Files.writeString(changelog, "- Fixed the flicker\n- Added a toggle");
 
         Project project = ProjectBuilder.builder().withProjectDir(tempDir).build();
         PublishToModrinthTask task = project.getTasks().register("pub", PublishToModrinthTask.class).get();
@@ -58,6 +60,7 @@ class PublishToModrinthTaskMetadataTest {
         task.getVersionManifest().set(manifest.toFile());
         task.getVersionType().set("release");
         task.getPrimaryJar().set(jar.toFile());
+        task.getChangelogFile().set(changelog.toFile());
 
         ReleaseMetadata md = task.buildMetadata();
 
@@ -69,6 +72,8 @@ class PublishToModrinthTaskMetadataTest {
                 "range expands to every in-window release");
         assertEquals(List.of("fabric", "quilt"), md.loaders(),
                 "loaders[] advertises the extra-loader compatibility");
+        assertEquals("- Fixed the flicker\n- Added a toggle", md.changelog(),
+                "changelog file contents are read at task time");
     }
 
     @Test
@@ -86,6 +91,7 @@ class PublishToModrinthTaskMetadataTest {
         task.getGameVersionsExplicit().set(List.of());
         task.getVersionType().set("release");
         task.getPrimaryJar().set(jar.toFile());
+        task.getChangelogEntries().set(List.of("Initial release"));
 
         ReleaseMetadata md = task.buildMetadata();
 
@@ -93,5 +99,6 @@ class PublishToModrinthTaskMetadataTest {
         assertEquals("1.0.0+26.1-neoforge", md.versionNumber());
         assertEquals(List.of("26.1"), md.gameVersions());
         assertEquals(List.of("neoforge"), md.loaders(), "unset loaders[] falls back to the active loader");
+        assertEquals("- Initial release", md.changelog(), "inline entries render to bullets at task time");
     }
 }
