@@ -197,6 +197,55 @@ class CurseForgeClientTest {
         assertEquals(8000, result.get("Java 21"));
     }
 
+    @Test
+    void lookupResolvesAgainstTheCorrectVersionTypeNotAnInvalidDuplicate() throws Exception {
+        // The same MC version exists under both a real "Minecraft 26.1" type and a
+        // Bukkit type; sending the Bukkit id (16128) is what CF rejects with 1009.
+        server.createContext("/api/game/version-types", exchange -> respond(exchange, """
+                [
+                  {"id": 1,     "name": "Bukkit",         "slug": "bukkit"},
+                  {"id": 75125, "name": "Minecraft 26.1", "slug": "minecraft-26-1"},
+                  {"id": 68441, "name": "Modloader",      "slug": "modloader"},
+                  {"id": 73247, "name": "Java",           "slug": "java"}
+                ]
+                """));
+        server.createContext("/api/game/versions", exchange -> respond(exchange, """
+                [
+                  {"id": 16128, "gameVersionTypeID": 1,     "slug": "26-1",    "name": "26.1"},
+                  {"id": 9990,  "gameVersionTypeID": 75125, "slug": "26-1",    "name": "26.1"},
+                  {"id": 9991,  "gameVersionTypeID": 75125, "slug": "26-1-1",  "name": "26.1.1"},
+                  {"id": 7000,  "gameVersionTypeID": 68441, "slug": "fabric",  "name": "Fabric"},
+                  {"id": 8000,  "gameVersionTypeID": 73247, "slug": "java-25", "name": "Java 25"}
+                ]
+                """));
+
+        Map<String, Integer> result = client().lookupGameVersionIds(
+                List.of("26.1", "26.1.1", "Fabric", "Java 25"));
+
+        assertEquals(9990, result.get("26.1"),
+                "26.1 resolves to the Minecraft-type id, NOT the Bukkit duplicate 16128 (avoids error 1009)");
+        assertEquals(9991, result.get("26.1.1"));
+        assertEquals(7000, result.get("Fabric"));
+        assertEquals(8000, result.get("Java 25"));
+    }
+
+    @Test
+    void classifyTypeBucketsByNameOrSlug() {
+        assertEquals(CurseForgeClient.TypeClass.MINECRAFT,
+                CurseForgeClient.classifyType("Minecraft 26.1", "minecraft-26-1"));
+        assertEquals(CurseForgeClient.TypeClass.MODLOADER, CurseForgeClient.classifyType("Modloader", "modloader"));
+        assertEquals(CurseForgeClient.TypeClass.JAVA, CurseForgeClient.classifyType("Java", "java"));
+        assertEquals(CurseForgeClient.TypeClass.ENVIRONMENT, CurseForgeClient.classifyType("Environment", "environment"));
+        assertEquals(CurseForgeClient.TypeClass.OTHER, CurseForgeClient.classifyType("Bukkit", "bukkit"));
+    }
+
+    private static void respond(HttpExchange exchange, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.sendResponseHeaders(200, bytes.length);
+        exchange.getResponseBody().write(bytes);
+        exchange.close();
+    }
+
     private CurseForgeClient client() {
         return new CurseForgeClient("http://127.0.0.1:" + port, "test-token");
     }

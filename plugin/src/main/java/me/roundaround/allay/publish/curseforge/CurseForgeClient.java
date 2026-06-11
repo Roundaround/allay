@@ -15,10 +15,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 
 /**
  * Thin CurseForge upload-API client covering workflow 1 (initial upload)
@@ -136,41 +136,146 @@ public final class CurseForgeClient {
     }
 
     /**
-     * Resolve a list of game-version slugs (e.g. {@code ["1.21", "Fabric", "Java 21"]})
-     * to CurseForge numeric IDs in one round trip. Unknown slugs are
-     * silently dropped — the upload task logs a warning naming the
-     * skipped entries.
+     * Resolve a list of game-version slugs (e.g. {@code ["26.1", "Fabric", "Java 21"]})
+     * to CurseForge numeric IDs in one round trip. Unknown slugs are silently
+     * dropped — the upload task logs a warning naming the skipped entries.
+     *
+     * <p>A single version name/slug can map to MULTIPLE ids under different
+     * version types — CurseForge lists e.g. {@code "1.12"} separately under
+     * {@code Minecraft 1.12}, {@code Bukkit}, etc. Sending an id from the wrong
+     * type triggers HTTP 400 {@code errorCode 1009} ("game version ID … belongs
+     * to an invalid dependency"). So each requested slug is resolved against its
+     * expected version <em>type</em> ({@code Minecraft} version line for MC
+     * versions, {@code Modloader} for loaders, {@code Java} for Java versions),
+     * read from {@code /api/game/version-types}; an {@code OTHER}-type match is
+     * never used. If the version-types endpoint is unavailable the resolver
+     * degrades to the first match (legacy behaviour).
      */
     public Map<String, Integer> lookupGameVersionIds(List<String> slugs)
             throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/api/game/versions"))
-                .header("X-Api-Token", token)
-                .GET()
-                .build();
-        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        Map<Integer, TypeClass> typeClassByTypeId = fetchTypeClasses();
+        boolean typesKnown = !typeClassByTypeId.isEmpty();
+
+        HttpResponse<String> response = httpGet("/api/game/versions");
         ensure2xx("lookupGameVersions", response);
 
-        // The endpoint returns a flat array of {id, name, slug, gameVersionTypeID}.
-        // We match by name OR slug to be friendly to either form the consumer used.
-        TreeMap<String, Integer> bySlug = new TreeMap<>();
-        TreeMap<String, Integer> byName = new TreeMap<>();
+        // name + slug → every candidate id with its resolved version-type class.
+        Map<String, List<Candidate>> candidates = new LinkedHashMap<>();
         for (JsonElement el : JsonParser.parseString(response.body()).getAsJsonArray()) {
             JsonObject obj = el.getAsJsonObject();
             int id = obj.get("id").getAsInt();
-            if (obj.has("slug")) bySlug.put(obj.get("slug").getAsString(), id);
-            if (obj.has("name")) byName.put(obj.get("name").getAsString(), id);
+            int typeId = obj.has("gameVersionTypeID") ? obj.get("gameVersionTypeID").getAsInt() : -1;
+            Candidate candidate = new Candidate(id, typeClassByTypeId.getOrDefault(typeId, TypeClass.OTHER));
+            if (obj.has("slug")) {
+                candidates.computeIfAbsent(obj.get("slug").getAsString(), k -> new ArrayList<>()).add(candidate);
+            }
+            if (obj.has("name")) {
+                candidates.computeIfAbsent(obj.get("name").getAsString(), k -> new ArrayList<>()).add(candidate);
+            }
         }
 
         Map<String, Integer> result = new LinkedHashMap<>();
         for (String slug : slugs) {
-            Integer id = bySlug.get(slug);
-            if (id == null) id = byName.get(slug);
+            Integer id = pickId(candidates.getOrDefault(slug, List.of()),
+                    classifyRequestedSlug(slug), typesKnown);
             if (id != null) {
                 result.put(slug, id);
             }
         }
         return result;
+    }
+
+    /** Pick the id whose version type matches {@code want}; never an {@code OTHER}-type id (the 1009 cause). */
+    private static Integer pickId(List<Candidate> candidates, TypeClass want, boolean typesKnown) {
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        if (!typesKnown) {
+            return candidates.get(0).id();  // no type info — degrade to first match
+        }
+        for (Candidate c : candidates) {
+            if (c.typeClass() == want) {
+                return c.id();
+            }
+        }
+        for (Candidate c : candidates) {
+            if (c.typeClass() != TypeClass.OTHER) {
+                return c.id();  // a recognised type — tolerates a slightly-off `want`
+            }
+        }
+        return null;  // only Bukkit/addon/dependency-type matches → drop rather than 400
+    }
+
+    /** Which version type a requested slug is expected to belong to. */
+    private static TypeClass classifyRequestedSlug(String slug) {
+        String s = slug.trim();
+        if (s.regionMatches(true, 0, "Java ", 0, 5)) {
+            return TypeClass.JAVA;
+        }
+        return switch (s.toLowerCase()) {
+            case "fabric", "forge", "neoforge", "quilt" -> TypeClass.MODLOADER;
+            case "client", "server" -> TypeClass.ENVIRONMENT;
+            default -> TypeClass.MINECRAFT;
+        };
+    }
+
+    /** Read {@code /api/game/version-types}; empty on any failure so resolution degrades gracefully. */
+    private Map<Integer, TypeClass> fetchTypeClasses() {
+        try {
+            HttpResponse<String> response = httpGet("/api/game/version-types");
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                return Map.of();
+            }
+            Map<Integer, TypeClass> map = new HashMap<>();
+            for (JsonElement el : JsonParser.parseString(response.body()).getAsJsonArray()) {
+                JsonObject obj = el.getAsJsonObject();
+                if (!obj.has("id")) {
+                    continue;
+                }
+                String name = obj.has("name") ? obj.get("name").getAsString() : "";
+                String slug = obj.has("slug") ? obj.get("slug").getAsString() : "";
+                map.put(obj.get("id").getAsInt(), classifyType(name, slug));
+            }
+            return map;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Map.of();
+        } catch (IOException | RuntimeException e) {
+            return Map.of();
+        }
+    }
+
+    /** Bucket a CurseForge version type by its name/slug. */
+    static TypeClass classifyType(String name, String slug) {
+        String n = name.toLowerCase();
+        String s = slug.toLowerCase();
+        if (n.equals("java") || s.equals("java")) {
+            return TypeClass.JAVA;
+        }
+        if (n.equals("modloader") || s.equals("modloader")) {
+            return TypeClass.MODLOADER;
+        }
+        if (n.equals("environment") || s.equals("environment")) {
+            return TypeClass.ENVIRONMENT;
+        }
+        if (n.startsWith("minecraft") || s.startsWith("minecraft")) {
+            return TypeClass.MINECRAFT;
+        }
+        return TypeClass.OTHER;
+    }
+
+    private HttpResponse<String> httpGet(String path) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + path))
+                .header("X-Api-Token", token)
+                .GET()
+                .build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    enum TypeClass { MINECRAFT, MODLOADER, JAVA, ENVIRONMENT, OTHER }
+
+    private record Candidate(int id, TypeClass typeClass) {
     }
 
     private int uploadFile(
