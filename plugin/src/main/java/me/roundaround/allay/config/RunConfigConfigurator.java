@@ -153,7 +153,7 @@ public final class RunConfigConfigurator implements Configurator {
             UserdevRunConfig client = userdev.getOrDefault("client", UserdevRunConfig.empty());
             UserdevRunConfig server = userdev.getOrDefault("server", UserdevRunConfig.empty());
 
-            List<RunConfigSpec> specs = new ArrayList<>(5);
+            List<RunConfigSpec> specs = new ArrayList<>(6);
             specs.add(buildSpec(project, RunConfigSpec.Kind.CLIENT, "runClient",
                     "client", client, runDir, version));
             specs.add(buildSpec(project, RunConfigSpec.Kind.SERVER, "runServer",
@@ -177,6 +177,8 @@ public final class RunConfigConfigurator implements Configurator {
                     "runClientNoMod", "client (no mod)"));
             specs.add(buildNoModSpec(project, RunConfigSpec.Kind.SERVER,
                     "runServerNoMod", "server (no mod)"));
+            specs.add(buildNoModAuthenticatedSpec(project, "runClientNoModAuthenticated",
+                    "client (no mod, authenticated)"));
             return specs;
         });
 
@@ -225,6 +227,15 @@ public final class RunConfigConfigurator implements Configurator {
                 runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
                 sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
                 /*authenticated*/ false, credentialsFile, /*noMod*/ true);
+
+        // No-mod + authenticated: the consumer mod is pruned from run/mods
+        // (noMod) AND the cached Microsoft account is used (authenticated) — for
+        // reproducing an account-only issue against a clean, mod-free client.
+        // Same "run :allayLogin once" failure mode as runClientAuthenticated.
+        registerJavaExecTask(project, "runClientNoModAuthenticated", RunConfigSpec.Kind.CLIENT,
+                runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
+                sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
+                /*authenticated*/ true, credentialsFile, /*noMod*/ true);
 
         registerJavaExecTask(project, "runServerNoMod", RunConfigSpec.Kind.SERVER,
                 runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
@@ -542,7 +553,6 @@ public final class RunConfigConfigurator implements Configurator {
                     task.classpath(project.files(runtimeClasspathDedupedProvider));
                 }
                 } // end !nfServer client/fabric classpath
-                Configuration libBundle = project.getConfigurations().findByName("libBundle");
                 if (!noMod) {
                     // Option B: all three loaders
                     // deliver the consumer mod the same way — stage the built
@@ -598,11 +608,44 @@ public final class RunConfigConfigurator implements Configurator {
                     task.doFirst("stageConsumerModJar", t -> RunModsStaging.stage(
                             modsDir, stagedModArchive.get(), stagedVersion.get(),
                             stagedClassifier.get(), stagedExtension.get(), t.getLogger()));
-                } else if (libBundle != null) {
-                    // noMod: consumer's mod isn't loaded, so libBundle
-                    // routing is irrelevant — fall through to system
-                    // classpath (no consumer code runs in no-mod mode).
-                    task.classpath(libBundle);
+                } else {
+                    // noMod: actively prune any consumer mod jar a prior
+                    // run staged into run/mods, so "no mod" really means the
+                    // loader discovers no consumer mod. Option B delivers the
+                    // mod as a staged jar (not on the classpath), so skipping
+                    // staging alone leaves a previous runClient's jar behind and
+                    // it still loads. Read the archive's identity to know what to
+                    // prune; do NOT depend on the archive task — noMod
+                    // deliberately doesn't build the mod.
+                    boolean bundling = LibraryBundleConfigurator.hasLibraryDeps(project);
+                    TaskProvider<? extends org.gradle.api.tasks.bundling.AbstractArchiveTask> archiveTask =
+                            bundling
+                                    ? project.getTasks().named("shadowJar",
+                                            com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar.class)
+                                    : project.getTasks().named("jar",
+                                            org.gradle.api.tasks.bundling.Jar.class);
+                    Provider<String> stagedName = archiveTask
+                            .flatMap(org.gradle.api.tasks.bundling.AbstractArchiveTask::getArchiveFileName);
+                    Provider<String> stagedVersion = archiveTask
+                            .flatMap(org.gradle.api.tasks.bundling.AbstractArchiveTask::getArchiveVersion)
+                            .orElse("");
+                    Provider<String> stagedClassifier = archiveTask
+                            .flatMap(org.gradle.api.tasks.bundling.AbstractArchiveTask::getArchiveClassifier)
+                            .orElse("");
+                    Provider<String> stagedExtension = archiveTask
+                            .flatMap(org.gradle.api.tasks.bundling.AbstractArchiveTask::getArchiveExtension)
+                            .orElse("jar");
+                    java.io.File modsDir = new java.io.File(runDir, "mods");
+                    task.doFirst("unstageConsumerModJar", t -> RunModsStaging.unstage(
+                            modsDir, stagedName.get(), stagedVersion.get(),
+                            stagedClassifier.get(), stagedExtension.get(), t.getLogger()));
+                    // Intentionally do NOT add libBundle to the classpath: in a
+                    // real run the bundled libraries are relocated INSIDE the
+                    // consumer jar, never standalone mods. Adding the raw libBundle
+                    // would surface e.g. trove-fabric-core as its own Fabric mod
+                    // (its fabric.mod.json gets discovered) — neither the consumer
+                    // mod nor a clean no-mod env. Leave it off so no-mod is just
+                    // loader + game + the consumer's own implementation deps.
                 }
                 return;
             }
@@ -697,9 +740,9 @@ public final class RunConfigConfigurator implements Configurator {
             Path credentialsFile,
             boolean noMod) {
         task.setGroup(AllayTaskGroups.RUN);
-        String descriptionSuffix = authenticated
-                ? " using the cached Microsoft account (run :allayLogin once)"
-                : (noMod ? " WITHOUT the consumer's mod loaded — useful for A/B repros" : "");
+        String descriptionSuffix = (noMod ? " WITHOUT the consumer's mod loaded" : "")
+                + (authenticated ? " using the cached Microsoft account (run :allayLogin once)"
+                        : (noMod ? " — useful for A/B repros" : ""));
         task.setDescription("Launches the Minecraft "
                 + (kind == RunConfigSpec.Kind.CLIENT ? "client" : "server")
                 + " (" + activeLoader.id() + " loader)" + descriptionSuffix + ".");
@@ -1146,6 +1189,36 @@ public final class RunConfigConfigurator implements Configurator {
                         + " loader) WITHOUT the consumer's mod loaded — useful for A/B repros.",
                 kind,
                 mainClass,
+                new File(project.getProjectDir(), "run"),
+                List.of(),
+                List.of(),
+                Map.of(),
+                Map.of(),
+                List.of(),
+                "runtimeClasspath",
+                ideaModuleName(project),
+                project.getName(),
+                RunConfigSpec.LaunchStyle.GRADLE_TASK,
+                project.getPath());
+    }
+
+    /**
+     * Build the spec for {@code runClientNoModAuthenticated} — the no-mod +
+     * authenticated client sibling. {@link RunConfigSpec.LaunchStyle#GRADLE_TASK}
+     * for the same reason as {@link #buildNoModSpec} (the {@code noMod=true}
+     * branch's run/mods prune + classpath shaping live in the Gradle task) and
+     * {@link #buildAuthenticatedSpec} (credentials resolve at task time).
+     */
+    private RunConfigSpec buildNoModAuthenticatedSpec(
+            Project project, String taskName, String displayName) {
+        return new RunConfigSpec(
+                taskName,
+                displayName,
+                "Launches the Minecraft client (" + activeLoader.id()
+                        + " loader) WITHOUT the consumer's mod, using the cached Microsoft "
+                        + "account; run :allayLogin once.",
+                RunConfigSpec.Kind.CLIENT,
+                activeLoader.clientMainClass(),
                 new File(project.getProjectDir(), "run"),
                 List.of(),
                 List.of(),

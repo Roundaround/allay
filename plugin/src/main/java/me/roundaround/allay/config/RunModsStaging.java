@@ -79,6 +79,40 @@ final class RunModsStaging {
     }
 
     /**
+     * Remove the consumer mod jar that {@link #stage} would place — the
+     * {@code currentName} jar plus any prior-version sibling of it — from
+     * {@code modsDir}, without staging anything in its place. Used by the
+     * {@code *NoMod} run tasks: under Option B the consumer mod is delivered as
+     * a staged jar in {@code run/mods/}, not on the classpath, so "no mod" has
+     * to mean "the mods dir holds no consumer jar", not merely "don't add one" —
+     * otherwise a jar a prior {@code runClient}/{@code runServer} staged lingers
+     * and the loader still discovers it. Same artifact-identity matching as
+     * {@link #staleVersionedSiblings} (so a {@code -gametest} sibling or an
+     * unrelated jar is left alone); a no-op if the dir or jar is absent.
+     */
+    static void unstage(File modsDir, String currentName, String version, String classifier,
+            String extension, Logger log) {
+        if (!modsDir.isDirectory()) {
+            return;
+        }
+        String[] present = modsDir.list();
+        List<String> existing = present == null ? List.of() : Arrays.asList(present);
+        List<String> toRemove = new ArrayList<>(
+                staleVersionedSiblings(existing, currentName, version, classifier, extension));
+        if (existing.contains(currentName)) {
+            toRemove.add(currentName);
+        }
+        for (String name : toRemove) {
+            File jar = new File(modsDir, name);
+            if (jar.delete()) {
+                log.lifecycle("Allay: removed staged consumer mod jar {} from run/mods (no-mod run)", name);
+            } else if (jar.exists()) {
+                log.warn("Allay: could not delete staged consumer mod jar {} from run/mods", jar);
+            }
+        }
+    }
+
+    /**
      * From {@code existingNames} (the bare filenames currently in {@code modsDir}),
      * pick the prior-version siblings of {@code currentName} — the jars that are
      * the same staged artifact at a different version and would therefore boot as
