@@ -1,5 +1,6 @@
 package me.roundaround.allay.loaderpatch;
 
+import me.roundaround.allay.game.SharedCacheGuard;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.DirectoryProperty;
@@ -158,6 +159,21 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
                             + "(have sourceJar=" + haveJar + ", sourceDirectory=" + haveDir + ").");
         }
 
+        Path source = haveJar
+                ? getSourceJar().get().getAsFile().toPath()
+                : getSourceDirectory().get().getAsFile().toPath();
+        String fingerprint = "patch|ctx=" + ctx
+                + "|src=" + SharedCacheGuard.inputId(source)
+                + "|patches=" + SharedCacheGuard.dirDigest(patchesDir)
+                + "|continueOnError=" + continueOnError;
+        if (SharedCacheGuard.isFresh(outDir, fingerprint)) {
+            getLogger().lifecycle(
+                    "Allay: reusing cached patched sources from the shared cache → {} ({})",
+                    outDir.getFileName(), ctx);
+            return;
+        }
+        SharedCacheGuard.invalidate(outDir);
+
         cleanDirectory(outDir);
 
         Map<String, byte[]> sources = haveJar
@@ -209,6 +225,7 @@ public abstract class ApplyLoaderPatchesTask extends DefaultTask {
                             + "directory contains " + totalPatchFiles + " *.java.patch files. Orphan "
                             + "patches:\n" + describeOrphans(patchesDir, sources.keySet()));
         }
+        SharedCacheGuard.markFresh(outDir, fingerprint);
 
         getLogger().lifecycle(
                 "Allay: applied {} of {} patches against {} .java sources ({} skipped due to continue-on-error) ({})",

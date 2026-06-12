@@ -1,5 +1,6 @@
 package me.roundaround.allay.loaderpatch;
 
+import me.roundaround.allay.game.SharedCacheGuard;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
@@ -115,6 +116,18 @@ public abstract class ApplyLoaderAccessTransformersTask extends DefaultTask {
         Path atsDir = getAtsDirectory().get().getAsFile().toPath();
         Path outDir = getOutputDirectory().get().getAsFile().toPath();
 
+        String fingerprint = "jst|tool="
+                + SharedCacheGuard.classpath(getJstClasspath().getFiles())
+                + "|src=" + SharedCacheGuard.inputId(srcDir)
+                + "|ats=" + SharedCacheGuard.dirDigest(atsDir);
+        if (SharedCacheGuard.isFresh(outDir, fingerprint)) {
+            getLogger().lifecycle(
+                    "Allay: reusing cached access-transformed sources from the shared cache → {}",
+                    outDir.getFileName());
+            return;
+        }
+        SharedCacheGuard.invalidate(outDir);
+
         cleanDirectory(outDir);
 
         List<Path> atFiles = listAts(atsDir);
@@ -125,6 +138,7 @@ public abstract class ApplyLoaderAccessTransformersTask extends DefaultTask {
                     "Allay: no access-transformer files under {}; passing source through unchanged",
                     atsDir);
             copyTree(srcDir, outDir);
+            SharedCacheGuard.markFresh(outDir, fingerprint);
             return;
         }
 
@@ -163,6 +177,8 @@ public abstract class ApplyLoaderAccessTransformersTask extends DefaultTask {
             // sets on its JST forks.
             spec.jvmArgs("-Xmx2g");
         });
+
+        SharedCacheGuard.markFresh(outDir, fingerprint);
     }
 
     private static List<Path> listAts(Path atsDir) throws IOException {

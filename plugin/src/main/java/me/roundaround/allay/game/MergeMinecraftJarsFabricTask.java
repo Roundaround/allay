@@ -106,6 +106,18 @@ public abstract class MergeMinecraftJarsFabricTask extends DefaultTask {
         Path outJar = getJoinedJar().get().getAsFile().toPath();
         Files.createDirectories(outJar.getParent());
 
+        String fingerprint = "merge-fabric|tool="
+                + SharedCacheGuard.classpath(getStitchClasspath().getFiles())
+                + "|client=" + SharedCacheGuard.inputId(clientJar)
+                + "|bundler=" + SharedCacheGuard.inputId(bundlerJar);
+        if (SharedCacheGuard.isFresh(outJar, fingerprint)) {
+            getLogger().lifecycle(
+                    "Allay: reusing cached Fabric merged client+server JAR from the shared cache → {}",
+                    outJar.getFileName());
+            return;
+        }
+        SharedCacheGuard.invalidate(outJar);
+
         Path extractedServer = outJar.getParent()
                 .resolve("server-" + getMinecraftVersion().get() + "-extracted.jar");
         extractBundledServer(bundlerJar, extractedServer);
@@ -136,6 +148,7 @@ public abstract class MergeMinecraftJarsFabricTask extends DefaultTask {
                     "stitch mergeJar completed but did not write " + outJar
                             + " — check the build log for tool errors.");
         }
+        SharedCacheGuard.markFresh(outJar, fingerprint);
         getLogger().lifecycle(
                 "Allay: wrote Fabric merged client+server JAR ({} bytes)", Files.size(outJar));
     }

@@ -107,6 +107,18 @@ public abstract class MergeMinecraftJarsTask extends DefaultTask {
         Path outJar = getJoinedJar().get().getAsFile().toPath();
         Files.createDirectories(outJar.getParent());
 
+        String fingerprint = "merge|tool="
+                + SharedCacheGuard.classpath(getInstallertoolsClasspath().getFiles())
+                + "|client=" + SharedCacheGuard.inputId(clientJar)
+                + "|server=" + SharedCacheGuard.inputId(serverJar);
+        if (SharedCacheGuard.isFresh(outJar, fingerprint)) {
+            getLogger().lifecycle(
+                    "Allay: reusing cached merged client+server JAR from the shared cache → {}",
+                    outJar.getFileName());
+            return;
+        }
+        SharedCacheGuard.invalidate(outJar);
+
         // Stale leftover from a partial prior run would make
         // installertools append-or-refuse; wipe first.
         if (Files.exists(outJar)) {
@@ -139,6 +151,7 @@ public abstract class MergeMinecraftJarsTask extends DefaultTask {
                     "installertools PROCESS_MINECRAFT_JAR completed but did not write "
                             + outJar + " — check the build log for tool errors.");
         }
+        SharedCacheGuard.markFresh(outJar, fingerprint);
 
         getLogger().lifecycle(
                 "Allay: wrote merged client+server JAR ({} bytes)", Files.size(outJar));

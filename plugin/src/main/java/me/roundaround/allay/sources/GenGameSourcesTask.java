@@ -1,5 +1,6 @@
 package me.roundaround.allay.sources;
 
+import me.roundaround.allay.game.SharedCacheGuard;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.RegularFileProperty;
@@ -127,11 +128,6 @@ public abstract class GenGameSourcesTask extends DefaultTask {
         // (and Loom's older genSources) used the dest-dir form because
         // older Vineflower auto-packed to a JAR named after the input.
         // 1.11.x no longer does that, so pass the JAR filename directly.
-        // A stale leftover from a partial prior run would make Vineflower
-        // append to / refuse the existing JAR, so wipe first.
-        if (Files.exists(outJar)) {
-            Files.delete(outJar);
-        }
 
         List<String> args = new ArrayList<>();
         // Flag set mirrors NeoForm 26.1.2-1's `decompile` function
@@ -175,6 +171,27 @@ public abstract class GenGameSourcesTask extends DefaultTask {
         // NeoForm and keeps the build log readable.
         args.add("--log-level=WARN");
 
+        // `args` holds only the stable flag set here (the cfg / input / output
+        // paths are appended below), so it fingerprints a Vineflower-version or
+        // flag-set change — either of which must re-decompile even when an
+        // older client.jar already sits in the shared cache.
+        String fingerprint = "decompile|tool="
+                + SharedCacheGuard.classpath(getVineflowerClasspath().getFiles())
+                + "|in=" + SharedCacheGuard.inputId(clientJar)
+                + "|flags=" + String.join(",", args);
+        if (SharedCacheGuard.isFresh(outJar, fingerprint)) {
+            getLogger().lifecycle(
+                    "Allay: reusing cached decompiled sources from the shared cache → {}",
+                    outJar.getFileName());
+            return;
+        }
+        SharedCacheGuard.invalidate(outJar);
+        // A stale leftover from a partial prior run would make Vineflower
+        // append to / refuse the existing JAR, so wipe first.
+        if (Files.exists(outJar)) {
+            Files.delete(outJar);
+        }
+
         // NeoForm passes libraries via `-cfg=<file>` — a text file with
         // one library JAR path per line — rather than repeating `-e=`
         // per JAR. Functionally similar but the `-cfg` path tends to be
@@ -217,6 +234,7 @@ public abstract class GenGameSourcesTask extends DefaultTask {
                     "Vineflower completed but did not emit "
                             + outJar + " — check the build log for decompiler errors.");
         }
+        SharedCacheGuard.markFresh(outJar, fingerprint);
 
         getLogger().lifecycle(
                 "Allay: wrote {} ({} bytes) to the shared game sources cache",

@@ -37,10 +37,19 @@ public final class MojangDownloader {
      * GET {@code url}, SHA-1 verify against {@code expectedSha1}, and write
      * atomically to {@code target}. Parent directories are created on demand.
      *
+     * <p>If {@code target} already exists with a matching SHA-1, the GET is
+     * skipped — the shared cache may already hold it from another build tree
+     * (Gradle's per-build-tree UP-TO-DATE check doesn't see global-cache files).
+     *
      * @throws IOException on HTTP failure, hash mismatch, or filesystem error.
      */
     public void downloadVerified(URI url, String expectedSha1, Path target)
             throws IOException, InterruptedException {
+        if (Files.exists(target)
+                && sha1Hex(Files.readAllBytes(target)).equalsIgnoreCase(expectedSha1)) {
+            return;
+        }
+
         HttpRequest request = HttpRequest.newBuilder(url)
                 .GET()
                 .timeout(Duration.ofMinutes(5))
