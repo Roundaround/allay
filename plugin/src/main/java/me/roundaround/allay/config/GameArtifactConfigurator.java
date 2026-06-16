@@ -255,7 +255,7 @@ public final class GameArtifactConfigurator implements Configurator {
                 ResolveGameLibrariesTask.class, task -> {
                     task.getVersionMetadataFile().set(
                             fetchMetadata.flatMap(FetchVersionMetadataTask::getOutputFile));
-                    task.getLibrariesDirectory().fileValue(paths.librariesDir().toFile());
+                    task.getLibrariesDirectory().fileValue(paths.librariesDir(version).toFile());
                     task.getNativeJarsListFile().fileValue(paths.nativesListFile(version).toFile());
                 });
 

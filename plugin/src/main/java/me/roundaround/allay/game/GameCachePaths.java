@@ -108,8 +108,13 @@ public final class GameCachePaths {
         return root.resolve("assets/objects");
     }
 
-    public Path librariesDir() {
-        return root.resolve("libraries");
+    // Version-scoped, NOT a shared root/libraries/ accumulator: every consumer of
+    // this dir builds a classpath by globbing it (run / compile / datagen / sources
+    // / loader-patch), so mixing two MC versions' libs here puts both (e.g.
+    // authlib 7.0.63 AND 9.0.75) on one classpath and the stale one shadows the
+    // current — a NoSuchMethodError at runtime. Keep each version's libs isolated.
+    public Path librariesDir(String version) {
+        return root.resolve("versions").resolve(version).resolve("libraries");
     }
 
     public Path nativesListFile(String version) {
