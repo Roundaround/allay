@@ -1,5 +1,6 @@
 package me.roundaround.allay.install;
 
+import me.roundaround.allay.game.SharedCacheGuard;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.DirectoryProperty;
@@ -8,7 +9,7 @@ import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.Input;
-import org.gradle.api.tasks.OutputDirectory;
+import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.process.ExecOperations;
 
@@ -19,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 
@@ -65,12 +67,19 @@ import java.util.jar.Manifest;
  * {@code <gradleUserHome>/caches/allay/loader-install/<loader>/<loaderVer>-mc<mcVer>/}
  * — keyed the same way's
  * {@link me.roundaround.allay.config.LoaderPatchConfigurator#loaderCacheRoot}
- * keys its outputs, so multiple consumer projects on the same triple
- * share one install. Gradle's standard incremental-task semantics handle
- * UP-TO-DATE detection via the {@code installerJar} hash + the output
- * dir's existence; a stale install dir from a prior run gets the marker
- * deleted at the top of the action so the installer re-runs cleanly
- * rather than tripping its own "already installed" guard.
+ * keys its outputs, so multiple consumer projects — and multiple subprojects
+ * of one build — on the same triple share one install. The directory is
+ * {@code @Internal}, deliberately NOT a tracked {@code @OutputDirectory}: N
+ * same-triple subprojects each register their own install task pointing at the
+ * same global path, and two tasks declaring one {@code @OutputDirectory} trips
+ * Gradle's overlapping-output / implicit-dependency validation (a downstream
+ * {@code parseLaunchProfile} in subproject A reads the tree subproject B's
+ * install wrote, with no declared dependency). Instead the action serializes
+ * same-dir installs with an in-daemon lock (parallel builds run task actions on
+ * daemon threads) and short-circuits on a {@link SharedCacheGuard} freshness
+ * marker — the same fingerprint-marker skip the merge / decompile / patch
+ * caches use — so a second subproject or a second build tree reuses the tree
+ * instead of re-running the installer.
  *
  * <h2>Headless invocation</h2>
  *
@@ -84,12 +93,18 @@ import java.util.jar.Manifest;
 public abstract class InstallLoaderHeadlessTask extends DefaultTask {
 
     /**
-     * Marker filename Allay writes inside the install dir on success.
-     * Presence indicates a complete prior run; absence forces a clean
-     * re-install. The installer doesn't write a comparable marker (its
-     * own {@code installer.log} is partial-state on a failed run).
+     * Per-(loader, version, mc) install dirs are a shared global cache, so N
+     * same-triple subprojects' install tasks target one directory. Their actions
+     * run on parallel daemon threads; this map hands out one monitor per absolute
+     * install path so only one installs at a time (the rest reuse via
+     * {@link SharedCacheGuard}). JVM-scoped — covers within-build parallelism,
+     * which is where the collision happens.
      */
-    public static final String INSTALL_MARKER = ".allay-install-complete";
+    private static final ConcurrentHashMap<String, Object> INSTALL_LOCKS = new ConcurrentHashMap<>();
+
+    private static Object lockFor(Path installDir) {
+        return INSTALL_LOCKS.computeIfAbsent(installDir.toAbsolutePath().toString(), key -> new Object());
+    }
 
     public InstallLoaderHeadlessTask() {
         setDescription(
@@ -123,7 +138,7 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
     public abstract Property<String> getLoaderDisplayName();
 
     /**
-     * Loader version string for log lines and the marker payload. Not
+     * Loader version string for log lines and the freshness fingerprint. Not
      * passed to the installer (the installer reads its own version
      * from its embedded {@code install_profile.json}).
      */
@@ -131,7 +146,7 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
     public abstract Property<String> getLoaderVersion();
 
     /**
-     * Minecraft version string for log lines and the marker payload.
+     * Minecraft version string for log lines and the freshness fingerprint.
      * Same reasoning as {@link #getLoaderVersion()}.
      */
     @Input
@@ -166,7 +181,14 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
     @Input
     public abstract Property<Boolean> getServerInstall();
 
-    @OutputDirectory
+    /**
+     * The shared global install tree. {@code @Internal} (not
+     * {@code @OutputDirectory}) so the N same-triple subprojects that each point
+     * an install task here don't collide as N declared producers of one output —
+     * see the class-level Caching note. Freshness + serialization are handled in
+     * the action via {@link SharedCacheGuard} + {@link #lockFor(Path)}.
+     */
+    @Internal
     public abstract DirectoryProperty getInstallDirectory();
 
     @Inject
@@ -180,13 +202,50 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
         String loaderVer = getLoaderVersion().get();
         String mcVer = getMinecraftVersion().get();
 
-        // Wipe any prior marker before re-running so a partial install
-        // from a failed previous attempt doesn't masquerade as complete.
-        // Re-creating the dir is fine — the installer reuses an
-        // existing dir.
+        String fingerprint = installFingerprint(installerJar, loaderName, loaderVer, mcVer);
+
+        // The install dir is a global shared cache keyed by (loader, ver, mc):
+        // multiple subprojects on one triple each run an install task here. Hold a
+        // per-dir monitor so two installers never write the tree at once, and skip
+        // the work when a prior run (this build or another) already left a fresh
+        // tree behind. See the class-level Caching note.
+        synchronized (lockFor(installDir)) {
+            if (SharedCacheGuard.isFresh(installDir, fingerprint)) {
+                getLogger().lifecycle(
+                        "Allay: reusing cached {} {} install ({})", loaderName, loaderVer, installDir);
+                return;
+            }
+            SharedCacheGuard.invalidate(installDir);
+            runInstaller(installDir, installerJar, loaderName, loaderVer, mcVer);
+            SharedCacheGuard.markFresh(installDir, fingerprint);
+        }
+
+        getLogger().lifecycle(
+                "Allay: {} {} install complete ({})", loaderName, loaderVer, installDir);
+    }
+
+    /**
+     * Fingerprint of everything that determines the install tree's content: the
+     * installer jar (its file name carries the version) plus the
+     * (loader, version, mc, server, args) tuple. A change busts the
+     * {@link SharedCacheGuard} marker so the installer re-runs.
+     */
+    private String installFingerprint(Path installerJar, String loaderName, String loaderVer, String mcVer) {
+        return SharedCacheGuard.classpath(List.of(installerJar.toFile()))
+                + ";loader=" + loaderName
+                + ";loaderVersion=" + loaderVer
+                + ";minecraftVersion=" + mcVer
+                + ";server=" + getServerInstall().get()
+                + ";args=" + String.join(",", getInstallArgs().get());
+    }
+
+    /**
+     * Invoke the loader installer into {@code installDir} and probe the result.
+     * Caller holds {@link #lockFor(Path)} and has invalidated the freshness marker.
+     */
+    private void runInstaller(Path installDir, Path installerJar, String loaderName, String loaderVer, String mcVer)
+            throws IOException {
         Files.createDirectories(installDir);
-        Path marker = installDir.resolve(INSTALL_MARKER);
-        Files.deleteIfExists(marker);
 
         // Both installers refuse to run with "There is no minecraft
         // launcher profile in <dir>, you need to run the launcher
@@ -255,16 +314,6 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
                                 + logFile + " for installer-side errors.");
             }
         }
-
-        // Write the marker last, with the (loader, version, mc) triple
-        // baked in so a tampered marker is obviously stale.
-        Files.writeString(marker,
-                "loader=" + loaderName + "\n"
-                        + "loaderVersion=" + loaderVer + "\n"
-                        + "minecraftVersion=" + mcVer + "\n");
-
-        getLogger().lifecycle(
-                "Allay: {} {} install complete ({})", loaderName, loaderVer, installDir);
     }
 
     private static String resolveMainClass(Path jar) throws IOException {
