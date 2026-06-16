@@ -5,6 +5,7 @@ import org.gradle.api.GradleException;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
+import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.TaskAction;
 
@@ -26,6 +27,14 @@ import java.time.Duration;
  * <p>Configuration-cache friendly: all I/O happens at task execution. The
  * URL is a {@link Property} with a convention pointing at Mojang's
  * well-known endpoint, overridable for testing.
+ *
+ * <p>The registering configurator pins this task always-stale
+ * ({@code upToDateWhen(false)}): the ETag revalidation above is the whole
+ * point, and Gradle's {@code UP-TO-DATE} short-circuit would otherwise skip
+ * the action entirely once the outputs exist — leaving a newly-released
+ * Minecraft version invisible until the cache is manually busted. The
+ * revalidation is cheap (a {@code 304} when unchanged) and degrades to the
+ * cached copy when {@code --offline} or the network is unreachable.
  */
 public abstract class FetchVersionManifestTask extends DefaultTask {
 
@@ -35,10 +44,16 @@ public abstract class FetchVersionManifestTask extends DefaultTask {
     public FetchVersionManifestTask() {
         setDescription("Downloads Mojang's version_manifest_v2.json (ETag-cached).");
         getManifestUrl().convention(MANIFEST_URL);
+        getOffline().convention(false);
     }
 
     @Input
     public abstract Property<String> getManifestUrl();
+
+    /** Set from Gradle's {@code --offline} flag; skips the network when a cached manifest exists. */
+    @Input
+    @Optional
+    public abstract Property<Boolean> getOffline();
 
     @OutputFile
     public abstract RegularFileProperty getOutputFile();
@@ -52,7 +67,20 @@ public abstract class FetchVersionManifestTask extends DefaultTask {
         Path etagFile = getEtagFile().get().getAsFile().toPath();
         Files.createDirectories(output.getParent());
 
-        String etag = (Files.exists(etagFile) && Files.exists(output))
+        boolean haveCache = Files.exists(output);
+
+        // --offline: never touch the network; reuse the cache or fail loudly.
+        if (Boolean.TRUE.equals(getOffline().getOrElse(false))) {
+            if (haveCache) {
+                getLogger().info("Offline: reusing cached Mojang version manifest");
+                return;
+            }
+            throw new GradleException(
+                    "Offline and no cached Mojang version manifest at " + output
+                            + " — run once online to populate the cache.");
+        }
+
+        String etag = (Files.exists(etagFile) && haveCache)
                 ? Files.readString(etagFile).trim()
                 : null;
 
@@ -66,7 +94,21 @@ public abstract class FetchVersionManifestTask extends DefaultTask {
         HttpClient client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(30))
                 .build();
-        HttpResponse<byte[]> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
+        HttpResponse<byte[]> response;
+        try {
+            response = client.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray());
+        } catch (IOException | InterruptedException e) {
+            // Network unreachable but not --offline: a stale manifest beats a failed build.
+            if (haveCache) {
+                getLogger().warn(
+                        "Could not refresh Mojang version manifest ({}); reusing cached copy",
+                        e.getMessage());
+                return;
+            }
+            throw new GradleException(
+                    "Failed to fetch Mojang version manifest and no cached copy exists: "
+                            + e.getMessage(), e);
+        }
         int status = response.statusCode();
 
         if (status == 304) {

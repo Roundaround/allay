@@ -157,10 +157,16 @@ public final class GameArtifactConfigurator implements Configurator {
                             + "patched on compileOnly, raw on runtimeOnly.");
         });
 
+        boolean offline = root.getGradle().getStartParameter().isOffline();
         TaskProvider<FetchVersionManifestTask> fetchManifest = ensureRegistered(
                 root, "fetchVersionManifest", FetchVersionManifestTask.class, task -> {
                     task.getOutputFile().fileValue(paths.versionManifest().toFile());
                     task.getEtagFile().fileValue(paths.versionManifestEtag().toFile());
+                    task.getOffline().set(offline);
+                    // Always run the (cheap, ETag-revalidating) action so a newly
+                    // released MC version is picked up instead of being masked by a
+                    // stale UP-TO-DATE cache. Degrades to the cache when offline.
+                    task.getOutputs().upToDateWhen(t -> false);
                 });
 
         TaskProvider<FetchVersionMetadataTask> fetchMetadata = ensureRegistered(

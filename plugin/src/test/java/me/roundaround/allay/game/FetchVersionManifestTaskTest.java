@@ -126,6 +126,45 @@ class FetchVersionManifestTaskTest {
                 "If-None-Match suppressed because cached body was missing");
     }
 
+    @Test
+    void offlineWithCacheSkipsNetwork() throws Exception {
+        FetchVersionManifestTask task = newTask();
+        File output = new File(tempDir, "manifest.json");
+        File etag = new File(tempDir, "manifest.json.etag");
+        Files.write(output.toPath(), BODY);
+        Files.writeString(etag.toPath(), ETAG);
+        task.getManifestUrl().set("http://127.0.0.1:" + port + "/manifest");
+        task.getOutputFile().set(output);
+        task.getEtagFile().set(etag);
+        task.getOffline().set(true);
+
+        task.fetch();
+
+        assertEquals(0, requestCount.get(), "offline build must not hit the network");
+        assertTrue(output.exists(), "cached manifest left in place");
+    }
+
+    @Test
+    void networkFailureWithCacheFallsBack() throws Exception {
+        FetchVersionManifestTask task = newTask();
+        File output = new File(tempDir, "manifest.json");
+        File etag = new File(tempDir, "manifest.json.etag");
+        Files.write(output.toPath(), BODY);
+        Files.writeString(etag.toPath(), ETAG);
+        // Point at the server's port AFTER stopping it → connection refused.
+        server.stop(0);
+        task.getManifestUrl().set("http://127.0.0.1:" + port + "/manifest");
+        task.getOutputFile().set(output);
+        task.getEtagFile().set(etag);
+
+        // Unreachable network must NOT fail the build when a cached copy exists.
+        task.fetch();
+
+        assertTrue(output.exists(), "cached manifest reused after network failure");
+        assertEquals(new String(BODY, StandardCharsets.UTF_8),
+                Files.readString(output.toPath()), "cached body untouched");
+    }
+
     private FetchVersionManifestTask newTask() {
         Project project = ProjectBuilder.builder().build();
         TaskProvider<FetchVersionManifestTask> provider =
