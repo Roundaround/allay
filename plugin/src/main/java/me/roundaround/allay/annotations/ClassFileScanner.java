@@ -354,15 +354,14 @@ public final class ClassFileScanner {
      *   <li>{@code @net.minecraftforge.api.distmarker.OnlyIn(Dist.CLIENT|DEDICATED_SERVER)} —
      *       Forge's marker on the userdev JAR.</li>
      * </ul>
-     * Mojang's raw client JAR (which Allay's {@code fetchGameJars} downloads
-     * straight from launcher.mojang.com today) carries none of these by
-     * construction — vanilla doesn't ship loader-side annotations. Calling
-     * this method against the raw JAR returns an empty map, which propagates
-     * through {@link #build(Function)} as "every mixin defaults to common" —
-     * the safe outcome. The substrate exists so that future game-JAR sources
-     * that DO carry env-strip annotations (e.g. a loader-stripped JAR, or a
-     * interface-injection-patched JAR) refine envs automatically
-     * without re-touching the scanner.
+     * Allay wires this against the interface-injection-patched joined MC JAR
+     * (a stitch-merged jar on Fabric, an installertools / binpatched jar on
+     * NeoForge / Forge), which DOES carry the loader's env-strip annotations on
+     * side-specific classes — so refinement is live. Mojang's raw download
+     * carries none of these by construction (vanilla ships no loader-side
+     * annotations); pointing this method at it returns an empty map, which
+     * propagates through {@link #build(Function)} as "every mixin defaults to
+     * common" — the safe degenerate outcome.
      */
     public static Map<String, String> scanGameClassesForEnv(Path gameJar, Set<String> targetFqns)
             throws IOException {

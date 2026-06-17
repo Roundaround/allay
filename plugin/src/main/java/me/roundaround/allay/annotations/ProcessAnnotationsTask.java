@@ -37,11 +37,13 @@ import java.util.Set;
  * consensus rule (all targets agree → use that env; any disagreement /
  * unannotated target → common) drives every mixin that doesn't carry an
  * explicit {@code @MixinEnv} override. The substrate accepts both Fabric's
- * {@code @Environment} and NeoForge / Forge's {@code @OnlyIn}; today's raw
- * Mojang JAR carries neither and refinement is a no-op, but the
- * implementation is loader-agnostic so a later swap to a loader-annotated
- * game-JAR source (e.g. the interface-injection-patched JAR) lights
- * env detection up without touching the scanner.
+ * {@code @Environment} and NeoForge / Forge's {@code @OnlyIn}. The wired
+ * source is this subproject's interface-injection-patched MC JAR
+ * (see {@code PatchGameJarConfigurator}), which carries those annotations on
+ * side-specific game classes — so refinement is live; a mixin targeting only
+ * {@code net.minecraft.client.*} classes resolves to {@code client} with no
+ * {@code @MixinEnv} needed. (The raw Mojang download carries no loader-side
+ * annotations; pointing this at it would make refinement a silent no-op.)
  *
  * <p>Library JAR scanning folds the bundled library's
  * {@code @InjectedInterface} declarations into the consumer's manifest
@@ -83,12 +85,15 @@ public abstract class ProcessAnnotationsTask extends DefaultTask {
     public abstract ConfigurableFileCollection getLibraryBundleJars();
 
     /**
-     * The Minecraft client JAR resolved by {@code fetchGameJars}.
-     * Optional — when unset (e.g. unit tests, or a future config that
-     * doesn't wire game artifacts) the env-refinement pass is skipped and
-     * every non-overridden mixin defaults to common. The client JAR
+     * The game JAR scanned for target-class env-strip annotations —
+     * normally this subproject's injection-patched joined MC JAR
+     * (see {@code AnnotationsConfigurator#wireGameClientJar}). Named
+     * {@code gameClientJar} for historical reasons; the joined JAR
      * superset-contains every common class the server JAR carries, so a
-     * second {@code gameServerJar} input would be redundant.
+     * second {@code gameServerJar} input would be redundant. Optional —
+     * when unset (e.g. unit tests, or a config without game artifacts) the
+     * env-refinement pass is skipped and every non-overridden mixin defaults
+     * to common.
      */
     @InputFile
     @Optional

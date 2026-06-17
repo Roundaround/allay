@@ -5,6 +5,7 @@ import me.roundaround.allay.annotations.ProcessAnnotationsTask;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
 import me.roundaround.allay.game.FetchGameJarsTask;
+import me.roundaround.allay.gamepatch.PatchGameJarForInjectionTask;
 import org.gradle.api.Project;
 import org.gradle.api.UnknownTaskException;
 import org.gradle.api.artifacts.Configuration;
@@ -32,14 +33,18 @@ import org.gradle.api.tasks.TaskProvider;
  * {@link ResourcesConfigurator#wireLibraryBundleJars} uses for lang-merge
  * + mixin-config extraction.
  *
- * <p>The game client JAR resolved by {@code fetchGameJars} on the
- * root project (see {@link GameArtifactConfigurator}) is wired onto the
- * task as {@code gameClientJar} at apply time — {@code GameArtifactConfigurator}
- * registers earlier in the configurator chain in {@code AllayPlugin}, so
- * the task always exists by the time this runs. The cross-project
- * task-provider wiring (per-loader {@code :fabric:processAnnotations}
- * pulling the root project's {@code fetchGameJars} output) is a standard
- * Gradle pattern and doesn't need an afterEvaluate fence.
+ * <p>The game JAR scanned for mixin env auto-detection is this
+ * subproject's injection-patched MC JAR (see {@link PatchGameJarConfigurator}),
+ * wired onto the task as {@code gameClientJar}. That JAR — unlike the raw
+ * Mojang download — carries the loader's env-strip annotations
+ * (Fabric {@code @Environment} / NeoForge + Forge {@code @OnlyIn}) on
+ * side-specific game classes, which is exactly the signal
+ * {@code ClassFileScanner} reads to bucket each mixin client/server/common.
+ * {@code PatchGameJarConfigurator} registers {@code patchGameJarForInjection}
+ * <em>after</em> this configurator in {@code AllayPlugin}'s chain, so the
+ * lookup runs in {@code afterEvaluate}; it falls back to the raw root
+ * {@code fetchGameJars} JAR (refinement then no-ops) when no patch task
+ * exists — e.g. a {@code ProjectBuilder} unit-test project.
  */
 public final class AnnotationsConfigurator implements Configurator {
 
@@ -115,28 +120,46 @@ public final class AnnotationsConfigurator implements Configurator {
     }
 
     /**
-     * Thread the root project's {@code fetchGameJars} output into the
-     * task's {@code gameClientJar} input so the env-refinement pass has the
-     * Minecraft client JAR to scan. {@code GameArtifactConfigurator} hoists
-     * the fetch task onto the root project (so multi-loader builds share one
-     * download); the cross-project wiring via {@code flatMap} is a standard
-     * Gradle pattern. {@code fetchGameJars} registers earlier in
-     * {@code AllayPlugin}'s configurator list, so {@code findByName} on the
-     * root's tasks should always hit; the {@link UnknownTaskException} guard
-     * is defensive (and matters for unit tests that apply Allay to a
-     * {@code ProjectBuilder} project without the artifact configurator).
+     * Feed the game JAR that drives mixin env auto-detection onto
+     * {@code processAnnotations}.
+     *
+     * <p>Prefers this subproject's {@code patchGameJarForInjection} output:
+     * it's the actual compile-target MC JAR and — unlike the raw Mojang
+     * download — carries the loader's env-strip annotations (Fabric
+     * {@code @Environment} / NeoForge + Forge {@code @OnlyIn}) on side-specific
+     * game classes. {@code PatchGameJarConfigurator} already selects the
+     * correct per-loader annotated source, so consuming its output inherits
+     * that for free and lights up the consensus rule in
+     * {@link me.roundaround.allay.annotations.ClassFileScanner}.
+     *
+     * <p>Resolved in {@code afterEvaluate} because {@code PatchGameJarConfigurator}
+     * registers the patch task <em>after</em> this configurator in
+     * {@code AllayPlugin}'s chain. Falls back to the root {@code fetchGameJars}
+     * raw JAR when no patch task exists (env refinement then no-ops, the prior
+     * behavior) — matters for {@code ProjectBuilder} unit tests that apply
+     * Allay without the game-artifact configurators.
      */
     private void wireGameClientJar(
             Project project,
             TaskProvider<ProcessAnnotationsTask> processAnnotations) {
-        TaskProvider<FetchGameJarsTask> fetchGameJars;
-        try {
-            fetchGameJars = project.getRootProject().getTasks()
-                    .named("fetchGameJars", FetchGameJarsTask.class);
-        } catch (UnknownTaskException ex) {
-            return;
-        }
-        processAnnotations.configure(task ->
-                task.getGameClientJar().set(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile)));
+        project.afterEvaluate(p -> {
+            try {
+                TaskProvider<PatchGameJarForInjectionTask> patchTask = p.getTasks()
+                        .named("patchGameJarForInjection", PatchGameJarForInjectionTask.class);
+                processAnnotations.configure(task -> task.getGameClientJar()
+                        .set(patchTask.flatMap(PatchGameJarForInjectionTask::getPatchedJar)));
+                return;
+            } catch (UnknownTaskException ignored) {
+                // No patch task on this project — fall through to the raw JAR.
+            }
+            try {
+                TaskProvider<FetchGameJarsTask> fetchGameJars = p.getRootProject().getTasks()
+                        .named("fetchGameJars", FetchGameJarsTask.class);
+                processAnnotations.configure(task -> task.getGameClientJar()
+                        .set(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile)));
+            } catch (UnknownTaskException ignored) {
+                // No game artifacts at all (ProjectBuilder unit test) — leave unset.
+            }
+        });
     }
 }
