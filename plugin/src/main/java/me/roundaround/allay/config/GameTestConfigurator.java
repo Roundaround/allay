@@ -64,13 +64,14 @@ import java.util.stream.Collectors;
  *       with a pass/fail status code.</li>
  *   <li>Adds the {@code dependsOn(processAnnotations)} edge so the scan JSON
  *       exists before launch.</li>
- *   <li>For {@code runClientGameTests}, sets {@code ignoreExitValue} and adds a
- *       {@code doLast} that parses the JUnit-XML the run wrote and logs an
- *       end-of-run overview (every test, its PASS/FAIL status + duration, a
- *       totals line), then fails the build itself on any failure — so the
- *       overview is the last thing the task prints rather than being pre-empted
- *       by JavaExec's default non-zero-exit handling. {@code runServerGameTests}
- *       keeps that default (its path is still scaffolding).</li>
+ *   <li>For both tasks, sets {@code ignoreExitValue} and adds a {@code doLast}
+ *       that parses the JUnit-XML the run wrote and logs an end-of-run overview
+ *       (every test, its PASS/FAIL status + duration, a totals line), then fails
+ *       the build itself on any failure — so the overview is the last thing the
+ *       task prints rather than being pre-empted by JavaExec's default
+ *       non-zero-exit handling. (The server runner used to always exit 0, so a
+ *       red server test couldn't fail the build; it now halts with the real
+ *       pass/fail code, read back here.)</li>
  *   <li>Disables a task when its half of the {@code allay { gametest { … } }}
  *       DSL is off (or game testing is disabled entirely).</li>
  * </ul>
@@ -223,13 +224,14 @@ public final class GameTestConfigurator implements Configurator {
                     scanGameTests, gametestShadowJar, /*summarize*/ true);
 
             configureTestTask(p, RUN_SERVER_GAME_TESTS_TASK, "server",
-                    "Runs every @ServerGameTest headless via a GameTestServer, "
-                            + "then exits with a pass/fail status.",
+                    "Boots a headless dedicated server and runs every @ServerGameTest, "
+                            + "prints a pass/fail overview at the end, and fails the build "
+                            + "if any test failed.",
                     new File(reportRoot, "serverGameTests"),
                     scanResultFile, "serverGameTests", username, timeout, testFilter,
                     enabled && gametest.getEnableServerTests().get(),
                     createSourceSet ? gametestSourceSet : null,
-                    scanGameTests, gametestShadowJar, /*summarize*/ false);
+                    scanGameTests, gametestShadowJar, /*summarize*/ true);
         });
     }
 
@@ -455,11 +457,10 @@ public final class GameTestConfigurator implements Configurator {
                 task.setEnabled(false);
                 return;
             }
-            // runClientGameTests owns its own pass/fail reporting: don't let a
-            // non-zero client exit (a failed test — trove-gametest halts with 1)
-            // abort the task before the doLast overview below runs. We re-fail the
-            // build ourselves once the overview is logged. (runServerGameTests keeps
-            // the JavaExec default: its halt(0|1) is the build's pass/fail signal.)
+            // Both test tasks own their pass/fail reporting: don't let a non-zero
+            // exit (a failed test — trove-gametest halts with 1) abort the task
+            // before the doLast overview below runs. We re-fail the build ourselves
+            // once the overview is logged.
             if (summarize) {
                 task.setIgnoreExitValue(true);
             }
@@ -508,8 +509,8 @@ public final class GameTestConfigurator implements Configurator {
                     var execResult = ((JavaExec) t).getExecutionResult().getOrNull();
                     int exitCode = execResult == null ? 0 : execResult.getExitValue();
                     List<TestOutcome> outcomes = readOutcomes(reportDir, t.getLogger());
-                    logSummary(t.getLogger(), taskName, outcomes);
-                    failBuildIfNeeded(taskName, outcomes, exitCode);
+                    logSummary(t.getLogger(), taskName, mode, outcomes);
+                    failBuildIfNeeded(taskName, mode, outcomes, exitCode);
                 });
             }
         });
@@ -517,7 +518,7 @@ public final class GameTestConfigurator implements Configurator {
 
     /**
      * Decide the build's pass/fail from the parsed {@link TestOutcome}s + the
-     * client's captured exit code, throwing a {@link VerificationException} (with
+     * run's captured exit code, throwing a {@link VerificationException} (with
      * a one-line reason) when the run wasn't clean. Three distinct shapes:
      * <ol>
      *   <li>No report + non-zero exit → the run crashed before producing one (a
@@ -528,10 +529,10 @@ public final class GameTestConfigurator implements Configurator {
      * </ol>
      * Zero tests with a clean exit is a pass (an empty suite trivially passes).
      */
-    static void failBuildIfNeeded(String taskName, List<TestOutcome> outcomes, int exitCode) {
+    static void failBuildIfNeeded(String taskName, String mode, List<TestOutcome> outcomes, int exitCode) {
         if (outcomes.isEmpty()) {
             if (exitCode != 0) {
-                throw new VerificationException(taskName + ": the client exited with code " + exitCode
+                throw new VerificationException(taskName + ": the " + mode + " exited with code " + exitCode
                         + " before writing a test report — see the log above for the launch/crash failure.");
             }
             return;
@@ -539,11 +540,11 @@ public final class GameTestConfigurator implements Configurator {
         long failed = outcomes.stream().filter(o -> !o.passed()).count();
         if (failed > 0) {
             throw new VerificationException(taskName + ": " + failed + " of " + outcomes.size()
-                    + " client game test" + (outcomes.size() == 1 ? "" : "s") + " failed (see overview above).");
+                    + " " + mode + " game test" + (outcomes.size() == 1 ? "" : "s") + " failed (see overview above).");
         }
         if (exitCode != 0) {
             throw new VerificationException(taskName + ": all " + outcomes.size()
-                    + " client game tests passed, but the client exited with code " + exitCode
+                    + " " + mode + " game tests passed, but the " + mode + " exited with code " + exitCode
                     + " (a post-test/shutdown failure) — see the log above.");
         }
     }
@@ -586,14 +587,20 @@ public final class GameTestConfigurator implements Configurator {
                     readField(scanJson, "onlyGameTests"),
                     readField(scanJson, "disabledGameTests"),
                     filterSpec);
-            return List.of(
+            List<String> args = new ArrayList<>(List.of(
                     "-Dtrove.gametest.run=true",
                     "-Dtrove.gametest.mode=" + mode,
                     "-Dtrove.gametest.tests=" + String.join(",", tests),
                     "-Dtrove.gametest.report=" + reportDir,
                     "-Dtrove.gametest.username=" + username,
                     "-Dtrove.gametest.timeout=" + timeoutSeconds,
-                    "-Dtrove.gametest.exitWhenDone=true");
+                    "-Dtrove.gametest.exitWhenDone=true"));
+            if ("server".equals(mode)) {
+                // Let trove-gametest's ClientClassProbe call ClassLoader#findLoadedClass
+                // reflectively — the strong "was a client class actually loaded" path.
+                args.add("--add-opens=java.base/java.lang=ALL-UNNAMED");
+            }
+            return args;
         }
     }
 
@@ -850,11 +857,11 @@ public final class GameTestConfigurator implements Configurator {
      * PASS/FAIL, duration; failures annotated with their message) followed by a
      * totals line. Lifecycle-level, so it shows on a default Gradle run.
      */
-    static void logSummary(Logger log, String taskName, List<TestOutcome> outcomes) {
+    static void logSummary(Logger log, String taskName, String mode, List<TestOutcome> outcomes) {
         String rule = "─".repeat(SUMMARY_WIDTH);
         StringBuilder sb = new StringBuilder("\n");
         sb.append(rule).append('\n');
-        sb.append("  ").append(taskName).append(" — client game test results\n");
+        sb.append("  ").append(taskName).append(" — ").append(mode).append(" game test results\n");
         sb.append(rule).append('\n');
         if (outcomes.isEmpty()) {
             sb.append("  (no tests ran)\n");

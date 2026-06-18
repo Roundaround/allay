@@ -110,8 +110,8 @@ class GameTestSummaryTest {
     void logSummaryHandlesMixedAndEmptyRunsWithoutThrowing(@TempDir Path dir) throws Exception {
         writeReport(dir, "TEST-trove.gametest.client.xml", SUITE);
         List<TestOutcome> outcomes = readOutcomes(dir.toFile(), Logging.getLogger("test"));
-        assertDoesNotThrow(() -> logSummary(Logging.getLogger("test"), "runClientGameTests", outcomes));
-        assertDoesNotThrow(() -> logSummary(Logging.getLogger("test"), "runClientGameTests", List.of()));
+        assertDoesNotThrow(() -> logSummary(Logging.getLogger("test"), "runClientGameTests", "client", outcomes));
+        assertDoesNotThrow(() -> logSummary(Logging.getLogger("test"), "runClientGameTests", "client", List.of()));
     }
 
     // ----- failBuildIfNeeded: the three failure shapes + the clean pass -----
@@ -121,19 +121,19 @@ class GameTestSummaryTest {
 
     @Test
     void cleanRunDoesNotFail() {
-        assertDoesNotThrow(() -> failBuildIfNeeded("runClientGameTests", List.of(PASS, PASS), 0));
+        assertDoesNotThrow(() -> failBuildIfNeeded("runClientGameTests", "client", List.of(PASS, PASS), 0));
     }
 
     @Test
     void emptySuiteWithCleanExitIsAPass() {
         // Zero tests selected + exit 0 → a trivially-passing run, not a failure.
-        assertDoesNotThrow(() -> failBuildIfNeeded("runClientGameTests", List.of(), 0));
+        assertDoesNotThrow(() -> failBuildIfNeeded("runClientGameTests", "client", List.of(), 0));
     }
 
     @Test
     void noReportPlusNonZeroExitFailsAsACrash() {
         VerificationException ex = assertThrows(VerificationException.class,
-                () -> failBuildIfNeeded("runClientGameTests", List.of(), 1));
+                () -> failBuildIfNeeded("runClientGameTests", "client", List.of(), 1));
         assertTrue(ex.getMessage().contains("before writing a test report"), ex.getMessage());
     }
 
@@ -142,14 +142,21 @@ class GameTestSummaryTest {
         // trove-gametest halts non-zero on a red test, but even if the report were
         // there with a zero exit, a failed test must still fail the build.
         VerificationException ex = assertThrows(VerificationException.class,
-                () -> failBuildIfNeeded("runClientGameTests", List.of(PASS, FAIL), 0));
+                () -> failBuildIfNeeded("runClientGameTests", "client", List.of(PASS, FAIL), 0));
         assertTrue(ex.getMessage().contains("1 of 2"), ex.getMessage());
     }
 
     @Test
     void allGreenButNonZeroExitFailsAsPostRun() {
         VerificationException ex = assertThrows(VerificationException.class,
-                () -> failBuildIfNeeded("runClientGameTests", List.of(PASS, PASS), 1));
+                () -> failBuildIfNeeded("runClientGameTests", "client", List.of(PASS, PASS), 1));
         assertTrue(ex.getMessage().contains("post-test/shutdown"), ex.getMessage());
+    }
+
+    @Test
+    void serverModeWordsTheFailureAsServer() {
+        VerificationException ex = assertThrows(VerificationException.class,
+                () -> failBuildIfNeeded("runServerGameTests", "server", List.of(PASS, FAIL), 1));
+        assertTrue(ex.getMessage().contains("server game test"), ex.getMessage());
     }
 }
