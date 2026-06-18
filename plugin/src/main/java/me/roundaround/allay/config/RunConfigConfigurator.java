@@ -283,6 +283,16 @@ public final class RunConfigConfigurator implements Configurator {
                     runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
                     sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
                     /*authenticated*/ false, credentialsFile, /*noMod*/ false);
+
+            // Two-process integration: the client half. Registered as a plain
+            // CLIENT launch (so it gets the full client classpath + the
+            // consumer-mod staging into the shared run/mods); GameTestConfigurator
+            // turns it into the orchestrator — client-integration mode pointed at a
+            // background dedicated server (reusing runServer) — in afterEvaluate.
+            registerJavaExecTask(p, "runIntegrationTests", RunConfigSpec.Kind.CLIENT,
+                    runsProvider, runDir, nativesDir, assetsDir, versionMetadataFile,
+                    sourceRoots, version, assembleTask, fetchAssetsTask, extractNativesTask,
+                    /*authenticated*/ false, credentialsFile, /*noMod*/ false);
         });
 
         // Account-management tasks. Stateless w.r.t. the project; they

@@ -25,6 +25,7 @@ import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.VerificationException;
+import org.gradle.api.tasks.bundling.AbstractArchiveTask;
 import org.gradle.process.CommandLineArgumentProvider;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -42,6 +43,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -89,7 +91,14 @@ public final class GameTestConfigurator implements Configurator {
 
     static final String RUN_CLIENT_GAME_TESTS_TASK = "runClientGameTests";
     static final String RUN_SERVER_GAME_TESTS_TASK = "runServerGameTests";
+    static final String RUN_INTEGRATION_TESTS_TASK = "runIntegrationTests";
+    static final String STOP_INTEGRATION_SERVER_TASK = "stopIntegrationServer";
     static final String SCAN_GAME_TESTS_TASK = "scanGameTests";
+
+    /** Port the background dedicated server listens on (server.properties default) — the client connects here. */
+    private static final int INTEGRATION_SERVER_PORT = 25565;
+    /** How long to wait for the background server to open its port before failing the run. */
+    private static final int INTEGRATION_SERVER_READY_TIMEOUT_SECONDS = 180;
 
     /** Source set holding the consumer's {@code @ClientGameTest}/{@code @ServerGameTest} classes. */
     static final String GAMETEST_SOURCE_SET = "gametest";
@@ -232,6 +241,15 @@ public final class GameTestConfigurator implements Configurator {
                     enabled && gametest.getEnableServerTests().get(),
                     createSourceSet ? gametestSourceSet : null,
                     scanGameTests, gametestShadowJar, /*summarize*/ true);
+
+            // Two-process integration: client (this task) drives a background
+            // dedicated server (reused runServer). Gated on the client toggle —
+            // it is a client-driven run.
+            registerStopIntegrationServerTask(p);
+            configureIntegrationTask(p, reportRoot, scanResultFile, username, timeout, testFilter,
+                    enabled && gametest.getEnableClientTests().get(),
+                    createSourceSet ? gametestSourceSet : null,
+                    scanGameTests, gametestShadowJar);
         });
     }
 
@@ -514,6 +532,208 @@ public final class GameTestConfigurator implements Configurator {
                 });
             }
         });
+    }
+
+    // ----- runIntegrationTests: two-process (server + client) orchestration -----
+
+    /**
+     * Turn the plain {@code runIntegrationTests} CLIENT launch (registered by
+     * {@code RunConfigConfigurator}) into the two-process orchestrator: it boots a
+     * background dedicated server by reusing {@code runServer}'s resolved command,
+     * waits for the server to open its port, runs the client in
+     * {@code client-integration} mode (the integration {@code @ClientGameTest}s
+     * connect to {@code localhost:<port>} via
+     * {@code ClientTestContext.connectToRemoteServer}), and aggregates the client's
+     * report into one verdict. The background server is always torn down by the
+     * {@code stopIntegrationServer} finalizer.
+     *
+     * <p>Reuses {@link #configureTestTask} for the client wiring (mode, gametest-jar
+     * staging, report dir, the {@code -Dtrove.gametest.*} props, the summary →
+     * verdict {@code doLast}); this method adds the server orchestration on top.
+     *
+     * <p>Opts out of the configuration cache (the sanctioned
+     * {@code notCompatibleWithConfigurationCache}) because it reads {@code runServer}'s
+     * resolved command line at execution and manages a child process — neither fits
+     * the CC model. Every other Allay run/test task stays CC-compatible.
+     *
+     * <p>Select integration tests with {@code -Pallay.gametest.tests} (or mark them
+     * {@code @Disabled} so the local {@code runClientGameTests} skips them and
+     * force-run them here). A dedicated {@code @IntegrationGameTest} marker is a
+     * future ergonomic improvement.
+     *
+     * <p><b>Live run is a maintainer step</b> — the client half needs an OpenGL
+     * display, like every {@code @ClientGameTest}; this wiring is compile-verified only.
+     */
+    private void configureIntegrationTask(
+            Project project, File reportRoot, Provider<File> scanResultFile,
+            String username, int timeoutSeconds, String filterSpec, boolean active,
+            SourceSet gametestSourceSet, TaskProvider<ScanGameTestsTask> scanGameTests,
+            TaskProvider<ShadowJar> gametestShadowJar) {
+        TaskProvider<JavaExec> taskProvider;
+        try {
+            taskProvider = project.getTasks().named(RUN_INTEGRATION_TESTS_TASK, JavaExec.class);
+        } catch (UnknownTaskException ex) {
+            return;
+        }
+        File reportDir = new File(reportRoot, "integrationTests");
+
+        configureTestTask(project, RUN_INTEGRATION_TESTS_TASK, "client-integration",
+                "Boots a background dedicated server (runServer) and runs every integration "
+                        + "@ClientGameTest against it (real client → remote server), then aggregates a "
+                        + "pass/fail verdict. Select integration tests with -Pallay.gametest.tests.",
+                reportDir, scanResultFile, "clientGameTests", username, timeoutSeconds, filterSpec,
+                active, gametestSourceSet, scanGameTests, gametestShadowJar, /*summarize*/ true);
+
+        if (!active) {
+            return;
+        }
+
+        // The consumer-mod + gametest jars, staged into the shared run/mods so the
+        // background server (which shares run/) sees the mod. Same archive selection
+        // runClient / runServer use.
+        boolean bundling = project.getTasks().findByName("shadowJar") != null;
+        TaskProvider<? extends AbstractArchiveTask> modArchiveTask = bundling
+                ? project.getTasks().named("shadowJar", ShadowJar.class)
+                : project.getTasks().named("jar", org.gradle.api.tasks.bundling.Jar.class);
+        Provider<File> modArchive = modArchiveTask.flatMap(AbstractArchiveTask::getArchiveFile).map(rf -> rf.getAsFile());
+        Provider<String> modVersion = modArchiveTask.flatMap(AbstractArchiveTask::getArchiveVersion).orElse("");
+        Provider<String> modClassifier = modArchiveTask.flatMap(AbstractArchiveTask::getArchiveClassifier).orElse("");
+        Provider<String> modExtension = modArchiveTask.flatMap(AbstractArchiveTask::getArchiveExtension).orElse("jar");
+
+        Provider<File> gametestArchive = gametestShadowJar.flatMap(ShadowJar::getArchiveFile).map(rf -> rf.getAsFile());
+        Provider<String> gametestVersion = gametestShadowJar.flatMap(ShadowJar::getArchiveVersion).orElse("");
+        Provider<String> gametestClassifier = gametestShadowJar.flatMap(ShadowJar::getArchiveClassifier).orElse("");
+        Provider<String> gametestExtension = gametestShadowJar.flatMap(ShadowJar::getArchiveExtension).orElse("jar");
+
+        File runDir = new File(project.getProjectDir(), "run");
+        File modsDir = new File(runDir, "mods");
+        File integrationDir = new File(runDir, "integration");
+        File pidFile = new File(integrationDir, "server.pid");
+        File serverLog = new File(integrationDir, "server.log");
+        String serverAddress = "localhost:" + INTEGRATION_SERVER_PORT;
+
+        taskProvider.configure(task -> {
+            task.notCompatibleWithConfigurationCache(
+                    "runIntegrationTests reads runServer's resolved command line at execution and "
+                            + "manages a background dedicated-server process");
+            task.dependsOn("prepareDevWorld", modArchiveTask, gametestShadowJar, scanGameTests);
+            task.finalizedBy(STOP_INTEGRATION_SERVER_TASK);
+            // Where the client connects (client-integration mode reads this).
+            task.getJvmArgumentProviders().add((CommandLineArgumentProvider) () ->
+                    List.of("-Dtrove.gametest.serverAddress=" + serverAddress));
+            // Stage the mod + gametest jar, launch the server, wait for its port.
+            // Re-stages idempotently so it never races the per-task staging doFirsts
+            // (doFirst order is unspecified across configurators).
+            task.doFirst("launchIntegrationServer", t -> {
+                RunModsStaging.stage(modsDir, modArchive.get(), modVersion.get(),
+                        modClassifier.get(), modExtension.get(), t.getLogger());
+                RunModsStaging.stage(modsDir, gametestArchive.get(), gametestVersion.get(),
+                        gametestClassifier.get(), gametestExtension.get(), t.getLogger());
+                if (!integrationDir.exists() && !integrationDir.mkdirs()) {
+                    throw new RuntimeException("could not create " + integrationDir);
+                }
+                JavaExec runServer = (JavaExec) t.getProject().getTasks().getByName("runServer");
+                ProcessBuilder builder = new ProcessBuilder(new ArrayList<>(runServer.getCommandLine()))
+                        .directory(runServer.getWorkingDir())
+                        .redirectErrorStream(true)
+                        .redirectOutput(serverLog);
+                Process server;
+                try {
+                    server = builder.start();
+                    Files.writeString(pidFile.toPath(), Long.toString(server.pid()));
+                } catch (IOException e) {
+                    throw new RuntimeException("could not launch the integration server", e);
+                }
+                t.getLogger().lifecycle("[allay] integration server starting (pid {}); waiting for {} (log: {})",
+                        server.pid(), serverAddress, serverLog);
+                if (!waitForServerPort(server, INTEGRATION_SERVER_PORT,
+                        INTEGRATION_SERVER_READY_TIMEOUT_SECONDS)) {
+                    killProcessTree(server);
+                    throw new VerificationException(RUN_INTEGRATION_TESTS_TASK
+                            + ": the dedicated server did not open " + serverAddress + " within "
+                            + INTEGRATION_SERVER_READY_TIMEOUT_SECONDS + "s (see " + serverLog + ")");
+                }
+                t.getLogger().lifecycle("[allay] integration server ready at {}", serverAddress);
+            });
+        });
+    }
+
+    /**
+     * Registers the {@code stopIntegrationServer} finalizer: it kills the
+     * background dedicated server {@code runIntegrationTests} started, reading its
+     * PID from {@code run/integration/server.pid}. Always runs (a finalizer fires
+     * even when the finalized task fails), so the server never lingers. A no-op
+     * when there is no pid file. CC-safe (captures only the pid file path).
+     */
+    private void registerStopIntegrationServerTask(Project project) {
+        if (project.getTasks().findByName(STOP_INTEGRATION_SERVER_TASK) != null) {
+            return;
+        }
+        File pidFile = new File(new File(new File(project.getProjectDir(), "run"), "integration"), "server.pid");
+        project.getTasks().register(STOP_INTEGRATION_SERVER_TASK, task -> {
+            task.setGroup(AllayTaskGroups.TEST);
+            task.setDescription("Stops the background dedicated server started by runIntegrationTests.");
+            task.doLast(t -> stopServerByPidFile(pidFile, t.getLogger()));
+        });
+    }
+
+    /**
+     * Poll the server's TCP port until it accepts a connection, the server process
+     * dies, or the timeout elapses. Returns {@code true} once the port is open.
+     */
+    private static boolean waitForServerPort(Process server, int port, int timeoutSeconds) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
+        while (System.nanoTime() < deadline) {
+            if (!server.isAlive()) {
+                return false;
+            }
+            try (java.net.Socket socket = new java.net.Socket()) {
+                socket.connect(new java.net.InetSocketAddress("localhost", port), 1000);
+                return true;
+            } catch (IOException notYet) {
+                // not listening yet — keep polling
+            }
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /** Stop a process and its descendants, escalating to forcible after a grace period. */
+    private static void killProcessTree(Process process) {
+        process.descendants().forEach(ProcessHandle::destroy);
+        process.destroy();
+        try {
+            if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
+                process.destroyForcibly();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            process.destroyForcibly();
+        }
+    }
+
+    /** Finalizer body: kill the server named in {@code pidFile} (+ its descendants), then delete the file. */
+    private static void stopServerByPidFile(File pidFile, Logger log) {
+        if (!pidFile.isFile()) {
+            return;
+        }
+        try {
+            long pid = Long.parseLong(Files.readString(pidFile.toPath()).trim());
+            ProcessHandle.of(pid).ifPresent(handle -> {
+                handle.descendants().forEach(ProcessHandle::destroy);
+                handle.destroy();
+            });
+        } catch (IOException | NumberFormatException e) {
+            log.warn("[allay] could not stop the integration server from {}: {}", pidFile, e.toString());
+        } finally {
+            pidFile.delete();
+        }
     }
 
     /**
