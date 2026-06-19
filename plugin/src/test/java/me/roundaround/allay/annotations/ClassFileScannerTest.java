@@ -24,6 +24,7 @@ import static me.roundaround.allay.annotations.TestClassFactory.classWithNeoForg
 import static me.roundaround.allay.annotations.TestClassFactory.classWithNeoForgeOnlyIn;
 import static me.roundaround.allay.annotations.TestClassFactory.classWithTypeEntrypoint;
 import static me.roundaround.allay.annotations.TestClassFactory.dataGenClass;
+import static me.roundaround.allay.annotations.TestClassFactory.integrationGameTestClass;
 import static me.roundaround.allay.annotations.TestClassFactory.gameTestClass;
 import static me.roundaround.allay.annotations.TestClassFactory.injectedInterface;
 import static me.roundaround.allay.annotations.TestClassFactory.internal;
@@ -198,7 +199,8 @@ class ClassFileScannerTest {
                 "com.example.PlainClient", gameTestClass("com.example.PlainClient", true, false, false),
                 "com.example.FocusClient", gameTestClass("com.example.FocusClient", true, true, false),
                 "com.example.SkipClient", gameTestClass("com.example.SkipClient", true, false, true),
-                "com.example.ServerHolder", gameTestClass("com.example.ServerHolder", false, false, false));
+                "com.example.ServerHolder", gameTestClass("com.example.ServerHolder", false, false, false),
+                "com.example.Integration", integrationGameTestClass("com.example.Integration"));
 
         ScanResult result = scan(classes);
 
@@ -209,6 +211,9 @@ class ClassFileScannerTest {
                 Set.copyOf(result.clientGameTests()), "@ClientGameTest classes recorded");
         assertEquals(Set.of("com.example.ServerHolder"),
                 Set.copyOf(result.serverGameTests()), "@ServerGameTest holder recorded");
+        // @IntegrationGameTest is its own bucket — never folded into the client list.
+        assertEquals(Set.of("com.example.Integration"),
+                Set.copyOf(result.integrationGameTests()), "@IntegrationGameTest classes recorded");
         // @Only / @Disabled are side-agnostic subsets.
         assertEquals(List.of("com.example.FocusClient"), result.onlyGameTests(), "@Only recorded");
         assertEquals(List.of("com.example.SkipClient"), result.disabledGameTests(), "@Disabled recorded");

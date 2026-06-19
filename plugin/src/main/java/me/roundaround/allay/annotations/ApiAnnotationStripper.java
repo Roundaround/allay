@@ -74,6 +74,7 @@ public final class ApiAnnotationStripper {
             AnnotationDescriptors.DATAGEN,
             AnnotationDescriptors.CLIENT_GAME_TEST,
             AnnotationDescriptors.SERVER_GAME_TEST,
+            AnnotationDescriptors.INTEGRATION_GAME_TEST,
             AnnotationDescriptors.ONLY,
             AnnotationDescriptors.DISABLED);
 

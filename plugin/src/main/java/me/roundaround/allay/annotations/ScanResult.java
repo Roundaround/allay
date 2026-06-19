@@ -60,6 +60,11 @@ import java.util.Set;
  *                          from the corresponding run unless named explicitly via
  *                          {@code -Pallay.gametest.tests}. {@code @Disabled} wins
  *                          over {@code @Only} on the same class.
+ * @param integrationGameTests FQNs of classes marked with {@code @IntegrationGameTest},
+ *                          in scan order. Handed to the {@code runIntegrationTests}
+ *                          launcher (and kept out of {@code runClientGameTests}); never
+ *                          written to the mod manifest. Empty when the consumer declares
+ *                          no integration game tests.
  */
 public record ScanResult(
         Map<String, List<String>> entrypoints,
@@ -70,7 +75,8 @@ public record ScanResult(
         List<String> clientGameTests,
         List<String> serverGameTests,
         List<String> onlyGameTests,
-        List<String> disabledGameTests
+        List<String> disabledGameTests,
+        List<String> integrationGameTests
 ) {
 
     /**
@@ -83,7 +89,7 @@ public record ScanResult(
             Map<String, MixinInfo> mixins,
             Map<String, List<String>> injectedInterfaces) {
         this(entrypoints, mixins, injectedInterfaces, Map.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     /**
@@ -97,7 +103,7 @@ public record ScanResult(
             Map<String, List<String>> injectedInterfaces,
             Map<String, String> modAnnotations) {
         this(entrypoints, mixins, injectedInterfaces, modAnnotations,
-                List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     /**
@@ -115,7 +121,7 @@ public record ScanResult(
             Map<String, String> modAnnotations,
             List<String> datagenProviders) {
         this(entrypoints, mixins, injectedInterfaces, modAnnotations, datagenProviders,
-                List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     /**
@@ -135,7 +141,7 @@ public record ScanResult(
             List<String> clientGameTests,
             List<String> serverGameTests) {
         this(entrypoints, mixins, injectedInterfaces, modAnnotations, datagenProviders,
-                clientGameTests, serverGameTests, List.of(), List.of());
+                clientGameTests, serverGameTests, List.of(), List.of(), List.of());
     }
 
     /** Resolved per-mixin info. {@code env} is one of {@code "mixins"} (common), {@code "client"}, {@code "server"}. */
@@ -148,6 +154,7 @@ public record ScanResult(
                 Collections.unmodifiableMap(new LinkedHashMap<>()),
                 Collections.unmodifiableMap(new LinkedHashMap<>()),
                 Collections.unmodifiableMap(new LinkedHashMap<>()),
+                List.of(),
                 List.of(),
                 List.of(),
                 List.of(),

@@ -257,6 +257,16 @@ final class TestClassFactory {
         return cw.toByteArray();
     }
 
+    /** A class carrying {@code @IntegrationGameTest} (the two-process integration marker). */
+    static byte[] integrationGameTestClass(String fqn) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internal(fqn), null, "java/lang/Object", null);
+        cw.visitAnnotation(AnnotationDescriptors.INTEGRATION_GAME_TEST, false).visitEnd();
+        defaultCtor(cw);
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
     private static void defaultCtor(ClassWriter cw) {
         MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
         mv.visitCode();

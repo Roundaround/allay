@@ -87,6 +87,14 @@ public final class ClassFileScanner {
     private final Set<String> serverGameTests = new LinkedHashSet<>();
 
     /**
+     * Class FQNs marked with {@code @IntegrationGameTest} — two-process client+server
+     * integration tests handed to the {@code runIntegrationTests} launcher (and kept
+     * out of {@code runClientGameTests}). Recorded in the scan output but never folded
+     * into entrypoints / mixins / the manifest; build-time only.
+     */
+    private final Set<String> integrationGameTests = new LinkedHashSet<>();
+
+    /**
      * Class FQNs marked with {@code @Only} — game tests the run should focus on.
      * Side-agnostic: which run ({@code runClientGameTests} / {@code runServerGameTests}) it
      * scopes is decided by membership in {@link #clientGameTests} /
@@ -302,7 +310,8 @@ public final class ClassFileScanner {
                 List.copyOf(clientGameTests),
                 List.copyOf(serverGameTests),
                 List.copyOf(onlyGameTests),
-                List.copyOf(disabledGameTests));
+                List.copyOf(disabledGameTests),
+                List.copyOf(integrationGameTests));
     }
 
     private void recordEntrypoint(String type, String reference) {
@@ -470,6 +479,10 @@ public final class ClassFileScanner {
                 }
                 case AnnotationDescriptors.SERVER_GAME_TEST -> {
                     serverGameTests.add(classFqn);
+                    yield null;
+                }
+                case AnnotationDescriptors.INTEGRATION_GAME_TEST -> {
+                    integrationGameTests.add(classFqn);
                     yield null;
                 }
                 case AnnotationDescriptors.ONLY -> {

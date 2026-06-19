@@ -47,6 +47,15 @@ public final class AnnotationDescriptors {
     public static final String SERVER_GAME_TEST = "Lme/roundaround/allay/api/gametest/ServerGameTest;";
 
     /**
+     * {@code me.roundaround.allay.api.gametest.IntegrationGameTest} on TYPEs — marks a
+     * two-process client+server integration test. Recorded in
+     * {@link ScanResult#integrationGameTests()} for the {@code runIntegrationTests}
+     * launcher (not {@code runClientGameTests}); never written to the mod manifest and
+     * stripped from any shipped JAR by {@link ApiAnnotationStripper}.
+     */
+    public static final String INTEGRATION_GAME_TEST = "Lme/roundaround/allay/api/gametest/IntegrationGameTest;";
+
+    /**
      * {@code me.roundaround.allay.api.gametest.Only} on a game-test TYPE — focuses the
      * run on the marked test(s). Recorded in {@link ScanResult#onlyGameTests()}
      * and applied by {@code GameTestConfigurator} when it builds the

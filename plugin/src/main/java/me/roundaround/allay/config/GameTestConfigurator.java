@@ -571,13 +571,22 @@ public final class GameTestConfigurator implements Configurator {
      * resolved command line at execution and manages a child process — neither fits
      * the CC model. Every other Allay run/test task stays CC-compatible.
      *
-     * <p>Select integration tests with {@code -Pallay.gametest.tests} (or mark them
-     * {@code @Disabled} so the local {@code runClientGameTests} skips them and
-     * force-run them here). A dedicated {@code @IntegrationGameTest} marker is a
-     * future ergonomic improvement.
+     * <p>Discovers its tests from the {@code @IntegrationGameTest} marker (a distinct
+     * scan bucket from {@code @ClientGameTest}, so an integration test never runs in
+     * the single-process client pass and vice-versa). Narrow with
+     * {@code -Pallay.gametest.tests}.
      *
-     * <p><b>Live run is a maintainer step</b> — the client half needs an OpenGL
-     * display, like every {@code @ClientGameTest}; this wiring is compile-verified only.
+     * <p><b>The live two-process run is parked as future work.</b> Beyond needing an
+     * OpenGL display (like every {@code @ClientGameTest}), the throwaway server must be
+     * joinable by the test client, and making an <em>unauthenticated</em> client
+     * connect proved to be too many hoops: the server needs offline-mode +
+     * {@code ops.json} priming, and the background-server spawn trips Gradle's
+     * execution-time instrumentation of {@code ProcessBuilder.start()}
+     * ({@code Instrumented.start} NPEs on a null inputs listener). The likely better
+     * direction is to require <em>fully authenticated</em> test-client credentials
+     * instead of bending the server to accept an offline client — revisit then. Until
+     * then this task is wired but not expected to go green; it is not part of
+     * {@code check}.
      */
     private void configureIntegrationTask(
             Project project, File reportRoot, Provider<File> scanResultFile,
@@ -593,10 +602,10 @@ public final class GameTestConfigurator implements Configurator {
         File reportDir = new File(reportRoot, "integrationTests");
 
         configureTestTask(project, RUN_INTEGRATION_TESTS_TASK, "client-integration",
-                "Boots a background dedicated server (runServer) and runs every integration "
-                        + "@ClientGameTest against it (real client → remote server), then aggregates a "
+                "Boots a background dedicated server (runServer) and runs every "
+                        + "@IntegrationGameTest against it (real client → remote server), then aggregates a "
                         + "pass/fail verdict. Select integration tests with -Pallay.gametest.tests.",
-                reportDir, scanResultFile, "clientGameTests", username, timeoutSeconds, globalTimeoutSeconds,
+                reportDir, scanResultFile, "integrationGameTests", username, timeoutSeconds, globalTimeoutSeconds,
                 filterSpec, active, gametestSourceSet, scanGameTests, gametestShadowJar, /*summarize*/ true);
 
         if (!active) {
@@ -642,7 +651,7 @@ public final class GameTestConfigurator implements Configurator {
             task.doFirst("launchIntegrationServer", t -> {
                 // Fail before launching the server if no integration tests resolve.
                 failIfNoTests(RUN_INTEGRATION_TESTS_TASK, "client-integration",
-                        scanResultFile.get(), "clientGameTests", filterSpec);
+                        scanResultFile.get(), "integrationGameTests", filterSpec);
                 RunModsStaging.stage(modsDir, modArchive.get(), modVersion.get(),
                         modClassifier.get(), modExtension.get(), t.getLogger());
                 RunModsStaging.stage(modsDir, gametestArchive.get(), gametestVersion.get(),

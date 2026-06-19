@@ -53,6 +53,7 @@ public abstract class ScanGameTestsTask extends DefaultTask {
         JsonObject out = new JsonObject();
         out.add("clientGameTests", toArray(result.clientGameTests()));
         out.add("serverGameTests", toArray(result.serverGameTests()));
+        out.add("integrationGameTests", toArray(result.integrationGameTests()));
         // @Only / @Disabled focus/skip markers — side-agnostic subsets that
         // GameTestConfigurator cross-references against the per-side lists when
         // it resolves which tests to actually launch.
@@ -63,8 +64,9 @@ public abstract class ScanGameTestsTask extends DefaultTask {
         Files.createDirectories(output.toPath().getParent());
         Files.writeString(output.toPath(), new GsonBuilder().setPrettyPrinting().create().toJson(out));
 
-        getLogger().lifecycle("Game tests: {} client, {} server ({} @Only, {} @Disabled)",
+        getLogger().lifecycle("Game tests: {} client, {} server, {} integration ({} @Only, {} @Disabled)",
                 result.clientGameTests().size(), result.serverGameTests().size(),
+                result.integrationGameTests().size(),
                 result.onlyGameTests().size(), result.disabledGameTests().size());
     }
 
