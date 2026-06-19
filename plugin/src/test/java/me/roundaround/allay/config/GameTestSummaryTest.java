@@ -125,16 +125,20 @@ class GameTestSummaryTest {
     }
 
     @Test
-    void emptySuiteWithCleanExitIsAPass() {
-        // Zero tests selected + exit 0 → a trivially-passing run, not a failure.
-        assertDoesNotThrow(() -> failBuildIfNeeded("runClientGameTests", "client", List.of(), 0));
+    void emptyReportFailsEvenOnCleanExit() {
+        // With fail-fast ruling out a zero-test scan, a launched run that produced
+        // no report means the harness never ran (e.g. the server failed to boot) —
+        // a failure, not a trivial pass, even on a clean exit.
+        VerificationException ex = assertThrows(VerificationException.class,
+                () -> failBuildIfNeeded("runClientGameTests", "client", List.of(), 0));
+        assertTrue(ex.getMessage().contains("no test results"), ex.getMessage());
     }
 
     @Test
     void noReportPlusNonZeroExitFailsAsACrash() {
         VerificationException ex = assertThrows(VerificationException.class,
                 () -> failBuildIfNeeded("runClientGameTests", "client", List.of(), 1));
-        assertTrue(ex.getMessage().contains("before writing a test report"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("no test results"), ex.getMessage());
     }
 
     @Test

@@ -759,21 +759,21 @@ public final class GameTestConfigurator implements Configurator {
      * run's captured exit code, throwing a {@link VerificationException} (with
      * a one-line reason) when the run wasn't clean. Three distinct shapes:
      * <ol>
-     *   <li>No report + non-zero exit → the run crashed before producing one (a
-     *       launch / mod-loading failure, not a test failure).</li>
+     *   <li>No report at all → the run launched (fail-fast already confirmed tests
+     *       were selected) but produced no results: the server/client failed to
+     *       boot, the harness mod wasn't present, or it crashed before writing one.
+     *       Always a failure — an empty report is never a pass, since a launched
+     *       run is expected to produce results.</li>
      *   <li>One or more failed tests → the normal red-test case.</li>
      *   <li>All tests green but a non-zero exit → a post-test / shutdown failure
      *       the report doesn't capture.</li>
      * </ol>
-     * Zero tests with a clean exit is a pass (an empty suite trivially passes).
      */
     static void failBuildIfNeeded(String taskName, String mode, List<TestOutcome> outcomes, int exitCode) {
         if (outcomes.isEmpty()) {
-            if (exitCode != 0) {
-                throw new VerificationException(taskName + ": the " + mode + " exited with code " + exitCode
-                        + " before writing a test report — see the log above for the launch/crash failure.");
-            }
-            return;
+            throw new VerificationException(taskName + ": the run produced no test results"
+                    + (exitCode != 0 ? " (exit code " + exitCode + ")" : "")
+                    + " — the " + mode + " failed to start or the harness never ran (see the log above).");
         }
         long failed = outcomes.stream().filter(o -> !o.passed()).count();
         if (failed > 0) {
