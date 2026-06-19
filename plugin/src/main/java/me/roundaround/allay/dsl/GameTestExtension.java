@@ -56,6 +56,7 @@ public abstract class GameTestExtension {
         getEula().convention(false);
         getUsername().convention("Player0");
         getTimeoutSeconds().convention(300);
+        getGlobalTimeoutSeconds().convention(1200);
     }
 
     public abstract Property<Boolean> getEnabled();
@@ -73,6 +74,16 @@ public abstract class GameTestExtension {
     public abstract Property<Integer> getTimeoutSeconds();
 
     /**
+     * Wall-clock backstop for a whole test run (convention {@code 1200} = 20 min),
+     * applied as the run task's {@code timeout}. If the launched client/server JVM
+     * hasn't exited by then it is killed and the build fails — so a wedged run (e.g.
+     * the harness never armed, or a test hangs past {@link #getTimeoutSeconds()})
+     * never leaves a server idling forever. Generous by default so it never
+     * false-positives a large suite; lower it for tighter CI.
+     */
+    public abstract Property<Integer> getGlobalTimeoutSeconds();
+
+    /**
      * DSL hoist. Wires this extension's managed Properties to default to
      * {@code parent}'s via {@link Property#convention} so a per-loader
      * subproject under an umbrella inherits the umbrella's
@@ -87,5 +98,6 @@ public abstract class GameTestExtension {
         getEula().convention(parent.getEula());
         getUsername().convention(parent.getUsername());
         getTimeoutSeconds().convention(parent.getTimeoutSeconds());
+        getGlobalTimeoutSeconds().convention(parent.getGlobalTimeoutSeconds());
     }
 }

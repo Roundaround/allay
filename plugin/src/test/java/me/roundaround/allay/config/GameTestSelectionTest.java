@@ -1,13 +1,21 @@
 package me.roundaround.allay.config;
 
+import org.gradle.api.tasks.VerificationException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
+import static me.roundaround.allay.config.GameTestConfigurator.failIfNoTests;
 import static me.roundaround.allay.config.GameTestConfigurator.matches;
 import static me.roundaround.allay.config.GameTestConfigurator.selectTests;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -127,5 +135,43 @@ class GameTestSelectionTest {
         // translated '.' is a literal, not a regex any-char.
         assertTrue(matches(SMOKE, "*.gui.SmokeTest"));
         assertFalse(matches(SMOKE, "*XguiXSmokeTest"));
+    }
+
+    // ----- failIfNoTests: fail fast before launching a do-nothing run -----
+
+    @Test
+    void failsFastWhenNoServerTests(@TempDir Path dir) throws Exception {
+        File scan = writeScan(dir, "{\"serverGameTests\":[]}");
+        VerificationException ex = assertThrows(VerificationException.class,
+                () -> failIfNoTests("runServerGameTests", "server", scan, "serverGameTests", ""));
+        assertTrue(ex.getMessage().contains("@ServerGameTest"), ex.getMessage());
+    }
+
+    @Test
+    void failsFastWhenNoClientTests(@TempDir Path dir) throws Exception {
+        File scan = writeScan(dir, "{\"clientGameTests\":[]}");
+        VerificationException ex = assertThrows(VerificationException.class,
+                () -> failIfNoTests("runClientGameTests", "client", scan, "clientGameTests", ""));
+        assertTrue(ex.getMessage().contains("@ClientGameTest"), ex.getMessage());
+    }
+
+    @Test
+    void doesNotFailWhenTestsPresent(@TempDir Path dir) throws Exception {
+        File scan = writeScan(dir, "{\"serverGameTests\":[\"com.x.FooServerTest\"]}");
+        assertDoesNotThrow(() -> failIfNoTests("runServerGameTests", "server", scan, "serverGameTests", ""));
+    }
+
+    @Test
+    void failsFastWhenFilterMatchesNothing(@TempDir Path dir) throws Exception {
+        File scan = writeScan(dir, "{\"clientGameTests\":[\"com.x.FooTest\"]}");
+        VerificationException ex = assertThrows(VerificationException.class,
+                () -> failIfNoTests("runClientGameTests", "client", scan, "clientGameTests", "NoSuchTest"));
+        assertTrue(ex.getMessage().contains("matched none"), ex.getMessage());
+    }
+
+    private static File writeScan(Path dir, String json) throws Exception {
+        File scan = dir.resolve("tests.json").toFile();
+        Files.writeString(scan.toPath(), json);
+        return scan;
     }
 }

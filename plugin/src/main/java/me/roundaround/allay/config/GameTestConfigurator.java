@@ -214,6 +214,7 @@ public final class GameTestConfigurator implements Configurator {
             boolean createSourceSet = gametest.getCreateSourceSet().get();
             String username = gametest.getUsername().get();
             int timeout = gametest.getTimeoutSeconds().get();
+            int globalTimeout = gametest.getGlobalTimeoutSeconds().get();
 
             // Fold a shared common/src/gametest/java tree into the gametest
             // source set (multi-loader consumers keep loader-neutral tests in
@@ -227,7 +228,7 @@ public final class GameTestConfigurator implements Configurator {
                             + "end-to-end (real window), prints a pass/fail overview at "
                             + "the end, and fails the build if any test failed.",
                     new File(reportRoot, "clientGameTests"),
-                    scanResultFile, "clientGameTests", username, timeout, testFilter,
+                    scanResultFile, "clientGameTests", username, timeout, globalTimeout, testFilter,
                     enabled && gametest.getEnableClientTests().get(),
                     createSourceSet ? gametestSourceSet : null,
                     scanGameTests, gametestShadowJar, /*summarize*/ true);
@@ -237,7 +238,7 @@ public final class GameTestConfigurator implements Configurator {
                             + "prints a pass/fail overview at the end, and fails the build "
                             + "if any test failed.",
                     new File(reportRoot, "serverGameTests"),
-                    scanResultFile, "serverGameTests", username, timeout, testFilter,
+                    scanResultFile, "serverGameTests", username, timeout, globalTimeout, testFilter,
                     enabled && gametest.getEnableServerTests().get(),
                     createSourceSet ? gametestSourceSet : null,
                     scanGameTests, gametestShadowJar, /*summarize*/ true);
@@ -246,7 +247,7 @@ public final class GameTestConfigurator implements Configurator {
             // dedicated server (reused runServer). Gated on the client toggle —
             // it is a client-driven run.
             registerStopIntegrationServerTask(p);
-            configureIntegrationTask(p, reportRoot, scanResultFile, username, timeout, testFilter,
+            configureIntegrationTask(p, reportRoot, scanResultFile, username, timeout, globalTimeout, testFilter,
                     enabled && gametest.getEnableClientTests().get(),
                     createSourceSet ? gametestSourceSet : null,
                     scanGameTests, gametestShadowJar);
@@ -434,6 +435,7 @@ public final class GameTestConfigurator implements Configurator {
             String scanField,
             String username,
             int timeoutSeconds,
+            int globalTimeoutSeconds,
             String filterSpec,
             boolean active,
             SourceSet gametestSourceSet,
@@ -475,6 +477,11 @@ public final class GameTestConfigurator implements Configurator {
                 task.setEnabled(false);
                 return;
             }
+            // Wall-clock backstop: kill the launched JVM (and fail the build) if the
+            // run hasn't finished in time, so a wedged run never leaves a server
+            // idling forever. For runIntegrationTests the stopIntegrationServer
+            // finalizer additionally reaps the background server on this failure.
+            task.getTimeout().set(java.time.Duration.ofSeconds(globalTimeoutSeconds));
             // Both test tasks own their pass/fail reporting: don't let a non-zero
             // exit (a failed test — trove-gametest halts with 1) abort the task
             // before the doLast overview below runs. We re-fail the build ourselves
@@ -516,6 +523,14 @@ public final class GameTestConfigurator implements Configurator {
             // so the logged list matches what is launched.
             task.doFirst("logGameTestSelection", t -> logSelection(
                     t.getLogger(), taskName, scanResultFile.get(), scanField, filterSpec));
+
+            // Fail fast: if the scan + @Only/@Disabled/-P filter resolve to zero
+            // tests, abort BEFORE launching anything (registered last so it runs
+            // first among the doFirsts) — otherwise the JVM boots with the
+            // -Dtrove.gametest.* properties set but, with no tests (or no harness
+            // wired at all), nothing arms and it just idles.
+            task.doFirst("failIfNoTests", t -> failIfNoTests(
+                    taskName, mode, scanResultFile.get(), scanField, filterSpec));
 
             // End-of-run overview (runClientGameTests only). Parses the JUnit-XML
             // trove-gametest just wrote, logs a per-test PASS/FAIL table + totals,
@@ -566,7 +581,7 @@ public final class GameTestConfigurator implements Configurator {
      */
     private void configureIntegrationTask(
             Project project, File reportRoot, Provider<File> scanResultFile,
-            String username, int timeoutSeconds, String filterSpec, boolean active,
+            String username, int timeoutSeconds, int globalTimeoutSeconds, String filterSpec, boolean active,
             SourceSet gametestSourceSet, TaskProvider<ScanGameTestsTask> scanGameTests,
             TaskProvider<ShadowJar> gametestShadowJar) {
         TaskProvider<JavaExec> taskProvider;
@@ -581,8 +596,8 @@ public final class GameTestConfigurator implements Configurator {
                 "Boots a background dedicated server (runServer) and runs every integration "
                         + "@ClientGameTest against it (real client → remote server), then aggregates a "
                         + "pass/fail verdict. Select integration tests with -Pallay.gametest.tests.",
-                reportDir, scanResultFile, "clientGameTests", username, timeoutSeconds, filterSpec,
-                active, gametestSourceSet, scanGameTests, gametestShadowJar, /*summarize*/ true);
+                reportDir, scanResultFile, "clientGameTests", username, timeoutSeconds, globalTimeoutSeconds,
+                filterSpec, active, gametestSourceSet, scanGameTests, gametestShadowJar, /*summarize*/ true);
 
         if (!active) {
             return;
@@ -625,6 +640,9 @@ public final class GameTestConfigurator implements Configurator {
             // Re-stages idempotently so it never races the per-task staging doFirsts
             // (doFirst order is unspecified across configurators).
             task.doFirst("launchIntegrationServer", t -> {
+                // Fail before launching the server if no integration tests resolve.
+                failIfNoTests(RUN_INTEGRATION_TESTS_TASK, "client-integration",
+                        scanResultFile.get(), "clientGameTests", filterSpec);
                 RunModsStaging.stage(modsDir, modArchive.get(), modVersion.get(),
                         modClassifier.get(), modExtension.get(), t.getLogger());
                 RunModsStaging.stage(modsDir, gametestArchive.get(), gametestVersion.get(),
@@ -962,6 +980,32 @@ public final class GameTestConfigurator implements Configurator {
             log.lifecycle("[allay] {}: running {} of {} (@Only {}, @Disabled {}): {}",
                     taskName, selected.size(), all.size(), focus, skip, simpleNames(selected));
         }
+    }
+
+    /**
+     * Throw a {@link VerificationException} if the scan + {@code @Only} /
+     * {@code @Disabled} / {@code -P} filter resolve to zero tests for this side —
+     * so a test task aborts BEFORE launching a JVM that would have nothing to run
+     * (or no harness wired at all), rather than booting a server that just idles.
+     * The message distinguishes "no tests discovered" from "the {@code -P} filter
+     * matched nothing".
+     */
+    static void failIfNoTests(String taskName, String mode, File scanJson, String scanField, String filterSpec) {
+        List<String> all = readField(scanJson, scanField);
+        List<String> selected = selectTests(all, readField(scanJson, "onlyGameTests"),
+                readField(scanJson, "disabledGameTests"), filterSpec);
+        if (!selected.isEmpty()) {
+            return;
+        }
+        if (filterSpec != null && !filterSpec.isBlank()) {
+            throw new VerificationException(taskName + ": -P" + TEST_FILTER_PROPERTY + "=" + filterSpec
+                    + " matched none of the discovered tests"
+                    + (all.isEmpty() ? "" : " (" + simpleNames(all) + ")") + " — nothing to run.");
+        }
+        String annotation = "server".equals(mode) ? "@ServerGameTest" : "@ClientGameTest";
+        throw new VerificationException(taskName + ": no " + annotation + " tests were found to run. Add a "
+                + annotation + " class to the gametest source set (and the "
+                + "gametestImplementation(trove-<loader>-gametest) dependency if the harness isn't wired yet).");
     }
 
     /**
