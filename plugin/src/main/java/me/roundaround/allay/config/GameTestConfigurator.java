@@ -477,6 +477,23 @@ public final class GameTestConfigurator implements Configurator {
                 task.setEnabled(false);
                 return;
             }
+            // A Fabric mod that restricts its fabric.mod.json `environment` is not
+            // loaded by Fabric on the other side's launch — a dedicated server never
+            // loads a client-only mod (nor a client a server-only one). The relocated
+            // trove-gametest harness resolves its trove-common refs against that
+            // (absent) consumer jar, so the run would crash (NoClassDefFoundError on
+            // the consumer's relocated ServerLifecycle) instead of doing anything.
+            // Skip cleanly: the no-op smoke still runs on NeoForge/Forge, which load
+            // both sides — so this only gates the Fabric tasks.
+            if (activeLoader == LoaderProfile.FABRIC && gametestSourceSet != null) {
+                File consumerManifest = new File(project.getProjectDir(),
+                        "src/main/resources/" + activeLoader.modManifestPath());
+                task.onlyIf(
+                        "consumer's " + activeLoader.modManifestPath() + " environment excludes the "
+                                + mode + " side — a Fabric " + mode + " launch does not load the mod"
+                                + " (its no-op smoke runs on NeoForge/Forge)",
+                        t -> !fabricEnvironmentExcludesSide(consumerManifest, mode));
+            }
             // Wall-clock backstop: kill the launched JVM (and fail the build) if the
             // run hasn't finished in time, so a wedged run never leaves a server
             // idling forever. For runIntegrationTests the stopIntegrationServer
@@ -1015,6 +1032,32 @@ public final class GameTestConfigurator implements Configurator {
         throw new VerificationException(taskName + ": no " + annotation + " tests were found to run. Add a "
                 + annotation + " class to the gametest source set (and the "
                 + "gametestImplementation(trove-<loader>-gametest) dependency if the harness isn't wired yet).");
+    }
+
+    /**
+     * Whether a Fabric consumer's {@code fabric.mod.json} {@code environment} excludes
+     * the given test side — {@code "client"} excludes a {@code server} run, {@code "server"}
+     * excludes a {@code client} run. Fabric does not load such a mod on the excluded side,
+     * so the relocated trove-gametest harness can't resolve the consumer's relocated
+     * trove-common ({@code ServerLifecycle}/{@code ClientLifecycle}) and the run would crash;
+     * the side is skipped instead (NeoForge/Forge load both sides and still run it). A
+     * missing/unreadable manifest or {@code "*"} → not excluded (run as before).
+     */
+    private static boolean fabricEnvironmentExcludesSide(File manifest, String mode) {
+        if (manifest == null || !manifest.isFile()) {
+            return false;
+        }
+        String environment;
+        try {
+            JsonElement root = JsonParser.parseString(Files.readString(manifest.toPath()));
+            environment = root.isJsonObject() && root.getAsJsonObject().has("environment")
+                    ? root.getAsJsonObject().get("environment").getAsString()
+                    : "*";
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+        return ("server".equals(mode) && "client".equals(environment))
+                || ("client".equals(mode) && "server".equals(environment));
     }
 
     /**
