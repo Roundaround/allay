@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
+import java.util.zip.ZipFile;
 
 /**
  * Invoke a loader's official production installer headlessly to populate
@@ -259,6 +260,8 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
                     "{\"profiles\":{},\"settings\":{},\"version\":3}");
         }
 
+        purgeCorruptVanillaClientJar(installDir, mcVer);
+
         String mainClass = resolveMainClass(installerJar);
 
         List<String> jvmArgs = new ArrayList<>();
@@ -313,6 +316,42 @@ public abstract class InstallLoaderHeadlessTask extends DefaultTask {
                                 + "versions/ or libraries/ under " + installDir + " — check "
                                 + logFile + " for installer-side errors.");
             }
+        }
+    }
+
+    /**
+     * Remove a partial {@code versions/<mc>/<mc>.jar} left behind by an
+     * interrupted earlier install (cancelled build, timeout, killed daemon).
+     * The NeoForge / Forge installer downloads Mojang's client jar there and,
+     * on a re-run, reuses it on existence alone — it checksum-validates every
+     * library but NOT that vanilla client jar — so a truncated copy gets fed
+     * straight to the binpatcher, which dies with
+     * {@code EOFException: Unexpected end of ZLIB input stream} reading the
+     * short jar. Purging an unreadable one makes the installer re-download a
+     * complete jar; without this the failure is permanent and deterministic
+     * (every re-run trusts the same poisoned file). Client installs only —
+     * the server track writes no {@code versions/} tree, and Fabric doesn't
+     * download a vanilla client jar at all (so the path simply won't exist).
+     */
+    private void purgeCorruptVanillaClientJar(Path installDir, String mcVer) throws IOException {
+        if (getServerInstall().get()) {
+            return;
+        }
+        Path clientJar = installDir.resolve("versions").resolve(mcVer).resolve(mcVer + ".jar");
+        if (Files.exists(clientJar) && !isReadableZip(clientJar)) {
+            getLogger().lifecycle(
+                    "Allay: removing corrupt cached client jar {} (partial download from an "
+                            + "earlier interrupted install) so the installer re-fetches it", clientJar);
+            Files.delete(clientJar);
+        }
+    }
+
+    /** Opening a ZipFile reads the central directory; a truncated jar throws. */
+    private static boolean isReadableZip(Path jar) {
+        try (ZipFile ignored = new ZipFile(jar.toFile())) {
+            return true;
+        } catch (IOException e) {
+            return false;
         }
     }
 
