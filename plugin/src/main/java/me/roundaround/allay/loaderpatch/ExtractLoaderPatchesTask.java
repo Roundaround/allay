@@ -1,5 +1,8 @@
 package me.roundaround.allay.loaderpatch;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
@@ -11,11 +14,14 @@ import org.gradle.api.tasks.TaskAction;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Enumeration;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import java.util.zip.ZipEntry;
 
 /**
  * Extracts the {@code patches/**}{@code /*.java.patch}
@@ -24,12 +30,31 @@ import java.util.jar.JarFile;
  * <h2>Output layout</h2>
  *
  * Files land at {@code <outputDir>/<rel>}, where {@code <rel>} is the
- * entry path inside the userdev JAR with the leading {@code patches/}
- * stripped — so {@code patches/net/minecraft/client/Minecraft.java.patch}
- * becomes {@code <outputDir>/net/minecraft/client/Minecraft.java.patch}.
- * The relative path is the same shape the decompiled-source tree uses
- * (no leading {@code patches/}), which makes {@link ApplyLoaderPatchesTask}'s
+ * entry path inside the JAR with the patch-root prefix stripped — so
+ * {@code patches/net/minecraft/client/Minecraft.java.patch} becomes
+ * {@code <outputDir>/net/minecraft/client/Minecraft.java.patch}. The
+ * relative path is the same shape the decompiled-source tree uses (no
+ * leading {@code patches/}), which makes {@link ApplyLoaderPatchesTask}'s
  * source-lookup logic trivial.
+ *
+ * <h2>Which patch root</h2>
+ *
+ * The prefix to strip is read from the archive's own {@code config.json}
+ * rather than hardcoded, because the normalization zips disagree on
+ * layout:
+ * <ul>
+ *   <li>NeoForm + every userdev JAR: a single flat {@code patches/} tree
+ *       ({@code data.patches}/top-level {@code patches} = {@code "patches/"}).</li>
+ *   <li>Forge's {@code mcp_config}: per-side trees
+ *       ({@code patches/client/}, {@code patches/server/},
+ *       {@code patches/joined/}) with {@code data.patches} an object keyed
+ *       by side. Allay decompiles the MERGED jar (see
+ *       {@link me.roundaround.allay.config.SourcesConfigurator}), so the
+ *       {@code joined} tree is the matching baseline.</li>
+ * </ul>
+ * Absent or unrecognized config, the prefix defaults to {@code patches/}
+ * (the historical behavior, correct for every loader except Forge's
+ * {@code mcp_config}).
  *
  * <h2>What's deliberately ignored</h2>
  *
@@ -104,14 +129,15 @@ public abstract class ExtractLoaderPatchesTask extends DefaultTask {
 
         int count = 0;
         try (JarFile jar = new JarFile(jarPath.toFile())) {
+            String prefix = resolvePatchPrefix(jar);
             Enumeration<JarEntry> entries = jar.entries();
             while (entries.hasMoreElements()) {
                 JarEntry entry = entries.nextElement();
                 String name = entry.getName();
-                if (entry.isDirectory() || !name.startsWith("patches/") || !name.endsWith(".java.patch")) {
+                if (entry.isDirectory() || !name.startsWith(prefix) || !name.endsWith(".java.patch")) {
                     continue;
                 }
-                String rel = name.substring("patches/".length());
+                String rel = name.substring(prefix.length());
                 Path dest = outDir.resolve(rel);
                 Files.createDirectories(dest.getParent());
                 try (InputStream in = jar.getInputStream(entry)) {
@@ -119,11 +145,10 @@ public abstract class ExtractLoaderPatchesTask extends DefaultTask {
                 }
                 count++;
             }
+            getLogger().lifecycle(
+                    "Allay: extracted {} loader patches (from {}) from {} into {}",
+                    count, prefix, jarPath.getFileName(), outDir);
         }
-
-        getLogger().lifecycle(
-                "Allay: extracted {} loader patches from {} into {}",
-                count, jarPath.getFileName(), outDir);
 
         if (count == 0) {
             throw new IOException(
@@ -132,5 +157,52 @@ public abstract class ExtractLoaderPatchesTask extends DefaultTask {
                             + "(stub version, wrong classifier, or unexpected userdev shape). Check the "
                             + "loader_version in gradle.properties and the userdev classifier resolution.");
         }
+    }
+
+    /**
+     * The patch-root prefix to strip, read from the archive's
+     * {@code config.json}. Normalization zips declare it under
+     * {@code data.patches} — a string for NeoForm's flat layout, or an
+     * object keyed by side for Forge's {@code mcp_config} (we take
+     * {@code joined} to match Allay's merged decompile). Userdev JARs
+     * declare a top-level {@code patches} string. Defaults to
+     * {@code "patches/"} when the config is absent or unrecognized.
+     */
+    private static String resolvePatchPrefix(JarFile jar) {
+        ZipEntry cfg = jar.getEntry("config.json");
+        if (cfg == null) {
+            return "patches/";
+        }
+        try (InputStream in = jar.getInputStream(cfg);
+             InputStreamReader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+            JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+            JsonObject data = root.has("data") && root.get("data").isJsonObject()
+                    ? root.getAsJsonObject("data") : null;
+            if (data != null && data.has("patches")) {
+                JsonElement patches = data.get("patches");
+                if (patches.isJsonObject()) {
+                    JsonObject sides = patches.getAsJsonObject();
+                    if (sides.has("joined") && sides.get("joined").isJsonPrimitive()) {
+                        return normalizeDir(sides.get("joined").getAsString());
+                    }
+                } else if (patches.isJsonPrimitive()) {
+                    return normalizeDir(patches.getAsString());
+                }
+            }
+            if (root.has("patches") && root.get("patches").isJsonPrimitive()) {
+                return normalizeDir(root.get("patches").getAsString());
+            }
+        } catch (IOException | RuntimeException e) {
+            // Best-effort: fall back to the flat default. A real layout
+            // mismatch then surfaces in ApplyLoaderPatchesTask's orphan check.
+        }
+        return "patches/";
+    }
+
+    private static String normalizeDir(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "patches/";
+        }
+        return raw.endsWith("/") ? raw : raw + "/";
     }
 }
