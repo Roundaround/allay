@@ -22,14 +22,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Decompiles the Mojang client JAR into a sources JAR via
- * Vineflower, written to Allay's per-Gradle-user-home game cache so the
- * output is shared across every Allay-using project on this machine.
+ * Decompiles a merged Minecraft (client + server) JAR into a sources
+ * JAR via Vineflower, written to Allay's per-Gradle-user-home game cache
+ * so the output is shared across every Allay-using project on this
+ * machine. The input jar is wired per decompile profile (see
+ * {@link me.roundaround.allay.config.SourcesConfigurator}); this task is
+ * input-agnostic.
  *
  * <p>The output JAR's path is
- * {@code {gameCache}/sources/{minecraftVersion}/client.jar} — same shape
- * Vineflower's {@code ConsoleDecompiler} produces (the dest is a
- * directory; the JAR's name is inherited from the input).
+ * {@code {gameCache}/sources/{minecraftVersion}/{profileId}/client.jar} —
+ * same shape Vineflower's {@code ConsoleDecompiler} produces (the dest is
+ * a directory; the JAR's name is inherited from the input).
  *
  * <h2>Why a separate task instead of inline Java API</h2>
  *

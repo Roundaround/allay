@@ -73,6 +73,7 @@ class SourcesConfiguratorFunctionalTest {
                             it == prefix || it.startsWith(prefix + "_v")
                                     || it.startsWith(prefix + "Neoform")
                                     || it.startsWith(prefix + "Vanilla")
+                                    || it.startsWith(prefix + "Fabric")
                         }
                     }
                     val subHits = subprojects.flatMap { sub ->
@@ -93,8 +94,9 @@ class SourcesConfiguratorFunctionalTest {
         String out = result.getOutput();
 
         // genGameSources{Profile} lives only on root. A multi-loader
-        // build registers one task per decompile profile (Vanilla for
-        // Fabric, Neoform for NeoForge + Forge).
+        // build registers one task per decompile profile (Fabric for
+        // Fabric, Neoform for NeoForge, Vanilla for Forge + the no-loader
+        // root).
         assertTrue(out.contains("ROOT_TASK: genGameSources"),
                 "genGameSources{Profile} hoisted onto root: " + out);
         // genPatchedGameSources lives on every applying project — three
@@ -107,7 +109,7 @@ class SourcesConfiguratorFunctionalTest {
 
     @Test
     void vineflowerConfigurationIsRegisteredOnRootProject() throws IOException {
-        // Single-project with loader=fabric defaults to the VANILLA
+        // Single-project with no loader set defaults to the VANILLA
         // decompile profile (plain Vineflower, no plugin pack).
         writeBuild("""
                 tasks.register("describeVineflowerConfig") {

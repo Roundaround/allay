@@ -194,22 +194,25 @@ public enum LoaderProfile {
     }
 
     /**
-     * Which Vineflower configuration this loader's decompile needs.
-     * NeoForge uses the NEOFORM profile (vineflower-plugins on the
-     * classpath for unfinal-params + {@code @OnlyIn}, merged JAR as
-     * input). Fabric and Forge use the VANILLA profile (plain
-     * Vineflower, raw client JAR) — Forge's MCP config declares plain
-     * Vineflower with no plugin pack, and its patches carry
-     * {@code final} parameters in context lines.
+     * Which decompile profile this loader needs. All three decompile a
+     * merged client+server jar; the profile picks the merge tool +
+     * Vineflower config. NeoForge → NEOFORM (vineflower-plugins pack for
+     * unfinal-params + {@code @OnlyIn} over installertools' joined jar).
+     * Fabric → FABRIC (plain Vineflower over its own stitch-merged jar).
+     * Forge → VANILLA (plain Vineflower over installertools' joined jar) —
+     * Forge's MCP config declares plain Vineflower with no plugin pack, and
+     * its patches carry {@code final} params with no {@code @OnlyIn} in
+     * context lines, which plain Vineflower over the joined jar reproduces.
      */
     public DecompileProfile decompileProfile() {
         return switch (this) {
             case NEOFORGE -> DecompileProfile.NEOFORM;
             // Fabric decompiles its OWN stitch-merged jar (client+server with
             // @Environment, matching Fabric Loom) with plain Vineflower — never
-            // the NeoForge installertools merge. Forge stays on VANILLA
-            // (plain Vineflower over the raw client jar; its patch context lines
-            // carry `final` params and no @OnlyIn).
+            // the NeoForge installertools merge. Forge stays on VANILLA (plain
+            // Vineflower over installertools' joined jar; its patch context lines
+            // carry `final` params and no @OnlyIn — the plugin pack would break
+            // both).
             case FABRIC -> DecompileProfile.FABRIC;
             case FORGE -> DecompileProfile.VANILLA;
         };

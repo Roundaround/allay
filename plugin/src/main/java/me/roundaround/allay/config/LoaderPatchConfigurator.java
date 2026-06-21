@@ -178,9 +178,9 @@ public final class LoaderPatchConfigurator implements Configurator {
                 });
 
         // genGameSources{Profile} lives on the root project (hoisted by
-        // SourcesConfigurator). NeoForge and Forge both use the NEOFORM
-        // profile whose output matches the NeoForm baseline the patches
-        // were generated against.
+        // SourcesConfigurator). NeoForge uses NEOFORM, Forge VANILLA; both
+        // decompile installertools' joined jar, whose output matches the
+        // NeoForm/MCP baseline the loader patches were generated against.
         String genTaskName = "genGameSources" + activeLoader.decompileProfile().pascalCase();
         TaskProvider<GenGameSourcesTask> genGameSources = project.getRootProject().getTasks()
                 .named(genTaskName, GenGameSourcesTask.class);

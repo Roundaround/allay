@@ -2,7 +2,6 @@ package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayTaskGroups;
-import me.roundaround.allay.game.FetchGameJarsTask;
 import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.MergeMinecraftJarsFabricTask;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
@@ -28,18 +27,26 @@ import java.nio.file.Path;
  * <h2>Per-profile global cache</h2>
  *
  * The decompile step is isolated per {@link DecompileProfile} because
- * the NeoForm-compatible Vineflower configuration (plugin pack with
- * unfinal-params + {@code @OnlyIn}) produces output that differs from
- * a clean vanilla decompile. NeoForge and Forge share the
- * {@link DecompileProfile#NEOFORM NEOFORM} profile (their loader-patch
- * pipelines need the plugin pack's output as a baseline); Fabric uses
- * {@link DecompileProfile#VANILLA VANILLA} (plain Vineflower, no
- * plugins, no NeoForge-specific annotations).
+ * each loader needs a different decompiler configuration, but all three
+ * decompile a MERGED client+server jar so the IDE sources carry
+ * server-side classes on every loader:
+ * <ul>
+ *   <li>{@link DecompileProfile#NEOFORM NEOFORM} (NeoForge) — installertools
+ *       joined jar through Vineflower + the vineflower-plugins pack
+ *       (unfinal-params + {@code @OnlyIn}), the baseline NeoForge's loader
+ *       patches were generated against.</li>
+ *   <li>{@link DecompileProfile#FABRIC FABRIC} (Fabric) — Fabric's own
+ *       stitch-merged jar ({@code @Environment}) through plain Vineflower,
+ *       matching Fabric Loom.</li>
+ *   <li>{@link DecompileProfile#VANILLA VANILLA} (Forge + the no-loader
+ *       default) — installertools joined jar through plain Vineflower (no
+ *       plugin pack): {@code final} params, no {@code @OnlyIn}, Forge's
+ *       mcp_config baseline.</li>
+ * </ul>
  *
  * <p>Each profile's decompile task is hoisted onto the root project and
  * cached at {@code {gradleUserHome}/caches/allay/game/sources/{mcVersion}/{profileId}/client.jar}.
- * A multi-loader build runs at most two decompiles (one per profile);
- * NeoForge + Forge collapse to one.
+ * A three-loader build runs three decompiles (one per profile).
  *
  * <h2>Project-local patched cache</h2>
  *
@@ -142,24 +149,27 @@ public final class SourcesConfigurator implements Configurator {
         Configuration vineflower = root.getConfigurations().getByName(configName);
 
         return tasks.register(taskName, GenGameSourcesTask.class, task -> {
-            // NEOFORM decompiles the merged client+server JAR whose
-            // bytecode carries the @OnlyIn annotations the loader-patch
-            // pipeline's context lines expect. VANILLA decompiles the
-            // raw client JAR — no merge step, no @OnlyIn injection.
-            if (profile == DecompileProfile.NEOFORM) {
-                TaskProvider<MergeMinecraftJarsTask> mergeJars =
-                        tasks.named("mergeMinecraftJars", MergeMinecraftJarsTask.class);
-                task.getClientJar().set(mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));
-            } else if (profile == DecompileProfile.FABRIC) {
-                // Decompile Fabric's own stitch-merged jar (@Environment),
-                // so the IDE sources match the compile jar and match Fabric Loom.
+            // Every profile decompiles a MERGED client+server jar so the IDE
+            // sources carry server-side classes; only the merge tool and the
+            // Vineflower config differ.
+            if (profile == DecompileProfile.FABRIC) {
+                // Fabric's own stitch-merged jar (@Environment), so the IDE
+                // sources match the compile jar and match Fabric Loom.
                 TaskProvider<MergeMinecraftJarsFabricTask> mergeJarsFabric =
                         tasks.named("mergeMinecraftJarsFabric", MergeMinecraftJarsFabricTask.class);
                 task.getClientJar().set(mergeJarsFabric.flatMap(MergeMinecraftJarsFabricTask::getJoinedJar));
             } else {
-                TaskProvider<FetchGameJarsTask> fetchJars =
-                        tasks.named("fetchGameJars", FetchGameJarsTask.class);
-                task.getClientJar().set(fetchJars.flatMap(FetchGameJarsTask::getClientJarFile));
+                // NEOFORM (NeoForge) and VANILLA (Forge + no-loader default)
+                // both decompile installertools' joined jar; NEOFORM adds the
+                // plugin pack (@OnlyIn + unfinal params), VANILLA stays plain
+                // Vineflower (final params, no @OnlyIn — Forge's mcp_config
+                // baseline). Plain Vineflower ignores the merge's dist-manifest
+                // sidecar, so VANILLA's client classes decompile byte-identically
+                // to the old raw-client output (loader-patch context lines still
+                // match) and only gain the server-only classes.
+                TaskProvider<MergeMinecraftJarsTask> mergeJars =
+                        tasks.named("mergeMinecraftJars", MergeMinecraftJarsTask.class);
+                task.getClientJar().set(mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));
             }
             task.getLibraryJars().from(resolveLibraries.map(t ->
                     t.getLibrariesDirectory().get().getAsFileTree()
