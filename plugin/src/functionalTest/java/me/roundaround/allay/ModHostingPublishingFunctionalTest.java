@@ -204,6 +204,44 @@ class ModHostingPublishingFunctionalTest {
         assertTrue(out.contains("testmod docs"), "token expanded in the rendered body: " + out);
     }
 
+    @Test
+    void loaderSubprojectFallsBackToRootReadme() throws IOException {
+        // Multi-loader layout: the shared README lives at the repo root, but the
+        // publishing configurator applies to each loader SUBPROJECT, which has no
+        // README of its own. The default description source must fall back to the
+        // root README rather than reporting it missing (regression: AL-072 — the
+        // resolver read the subproject dir, so :loader:updateCurseForgeDescription
+        // failed with "no README.md exists at the project root").
+        write(new File(projectDir, "settings.gradle.kts"), """
+                rootProject.name = "allay-mod-hosting-test"
+                include("forge")
+                """);
+        write(new File(projectDir, "build.gradle.kts"),
+                "plugins { id(\"me.roundaround.allay\") }\n");
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+        File forgeDir = new File(projectDir, "forge");
+        assertTrue(forgeDir.mkdirs() || forgeDir.isDirectory());
+        write(new File(forgeDir, "build.gradle.kts"),
+                "plugins { id(\"me.roundaround.allay\") }\n");
+        write(new File(forgeDir, "gradle.properties"), "loader=forge\n");
+
+        // README ONLY at the repo root — never in the forge subproject.
+        write(new File(projectDir, "README.md"), "# ${MOD_ID} docs\n");
+
+        String out = run(":forge:updateCurseForgeDescription", "--preview").getOutput();
+        assertTrue(out.contains("BUILD SUCCESSFUL"), "preview needs no credentials: " + out);
+        assertTrue(out.contains("testmod docs"),
+                "loader subproject renders the root README (token expanded): " + out);
+        assertTrue(!out.contains("no description file set"),
+                "root README resolved, not reported missing: " + out);
+    }
+
     private BuildResult run(String... args) {
         return GradleRunner.create()
                 .forwardOutput()

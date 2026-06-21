@@ -373,13 +373,22 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         configurePublishOrder(project, publishToModrinth, publishToCurseForge);
     }
 
-    /** The description source: explicit {@code release.descriptionFile}, else the root README.md if present, else null. */
+    /** The description source: explicit {@code release.descriptionFile}, else this project's
+     *  README.md, else the root project's README.md, else null. */
     private static File resolveDescriptionFile(Project project, ReleaseExtension release) {
         if (release.getDescriptionFile().isPresent()) {
             return release.getDescriptionFile().get().getAsFile();
         }
-        File defaultReadme = project.getLayout().getProjectDirectory().file("README.md").getAsFile();
-        return defaultReadme.isFile() ? defaultReadme : null;
+        // In a multi-loader build this configurator applies to each loader subproject,
+        // which has no README of its own — fall back to the repo root where the shared
+        // README lives. (Single-project consumers: rootProject == project, so identical.)
+        File localReadme = project.getLayout().getProjectDirectory().file("README.md").getAsFile();
+        if (localReadme.isFile()) {
+            return localReadme;
+        }
+        File rootReadme = project.getRootProject().getLayout().getProjectDirectory()
+                .file("README.md").getAsFile();
+        return rootReadme.isFile() ? rootReadme : null;
     }
 
     /**
