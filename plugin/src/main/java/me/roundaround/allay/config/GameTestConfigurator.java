@@ -114,6 +114,7 @@ public final class GameTestConfigurator implements Configurator {
      * {@code @Only} / {@code @Disabled} markers (see {@link #selectTests}).
      */
     static final String TEST_FILTER_PROPERTY = "allay.gametest.tests";
+    static final String UPDATE_GOLDENS_PROPERTY = "updateGoldens";
 
     private final AllayProperties properties;
     private final LoaderProfile activeLoader;
@@ -174,6 +175,13 @@ public final class GameTestConfigurator implements Configurator {
                 .gradleProperty(TEST_FILTER_PROPERTY)
                 .getOrElse("");
 
+        // `-PupdateGoldens`: rewrite golden screenshots from this run's captures
+        // instead of comparing against them. Per-run, not per-build — same
+        // gradleProperty convention as the test filter above.
+        boolean updateGoldens = project.getProviders()
+                .gradleProperty(UPDATE_GOLDENS_PROPERTY)
+                .isPresent();
+
         project.afterEvaluate(p -> {
             // libraryMode() is a DSL call in the consumer's `allay { }` block,
             // evaluated AFTER this plugin-apply, so it can only be read here. A
@@ -223,6 +231,13 @@ public final class GameTestConfigurator implements Configurator {
                 attachCommonGameTestSources(p, gametestSourceSet);
             }
 
+            // Golden-screenshot args for the client-side runs (assertScreenshot
+            // lives on ClientTestContext; the server runner never captures).
+            ScreenshotJvmSettings screenshotSettings = resolveScreenshotSettings(
+                    gametest.getScreenshots(),
+                    createSourceSet ? gametestSourceSet : null,
+                    updateGoldens);
+
             configureTestTask(p, RUN_CLIENT_GAME_TESTS_TASK, "client",
                     "Launches the Minecraft client and runs every @ClientGameTest "
                             + "end-to-end (real window), prints a pass/fail overview at "
@@ -231,7 +246,7 @@ public final class GameTestConfigurator implements Configurator {
                     scanResultFile, "clientGameTests", username, timeout, globalTimeout, testFilter,
                     enabled && gametest.getEnableClientTests().get(),
                     createSourceSet ? gametestSourceSet : null,
-                    scanGameTests, gametestShadowJar, /*summarize*/ true);
+                    scanGameTests, gametestShadowJar, /*summarize*/ true, screenshotSettings);
 
             configureTestTask(p, RUN_SERVER_GAME_TESTS_TASK, "server",
                     "Boots a headless dedicated server and runs every @ServerGameTest, "
@@ -241,7 +256,7 @@ public final class GameTestConfigurator implements Configurator {
                     scanResultFile, "serverGameTests", username, timeout, globalTimeout, testFilter,
                     enabled && gametest.getEnableServerTests().get(),
                     createSourceSet ? gametestSourceSet : null,
-                    scanGameTests, gametestShadowJar, /*summarize*/ true);
+                    scanGameTests, gametestShadowJar, /*summarize*/ true, /*screenshots*/ null);
 
             // Two-process integration: client (this task) drives a background
             // dedicated server (reused runServer). Gated on the client toggle —
@@ -250,7 +265,7 @@ public final class GameTestConfigurator implements Configurator {
             configureIntegrationTask(p, reportRoot, scanResultFile, username, timeout, globalTimeout, testFilter,
                     enabled && gametest.getEnableClientTests().get(),
                     createSourceSet ? gametestSourceSet : null,
-                    scanGameTests, gametestShadowJar);
+                    scanGameTests, gametestShadowJar, screenshotSettings);
         });
     }
 
@@ -425,6 +440,44 @@ public final class GameTestConfigurator implements Configurator {
         }
     }
 
+    /**
+     * Resolve the {@code screenshots { … }} DSL into the CC-safe value object
+     * {@link GameTestJvmArgs} carries, or null when the feature is off / there
+     * is nowhere to look for goldens. Golden dirs are source-tree paths (update
+     * mode writes back into them, so classpath resources can't work): the
+     * explicit {@code goldensDir} override wins; otherwise
+     * {@code <resources-srcDir>/goldens} for each gametest resources dir, in
+     * srcDir order — the loader project's own dir first, then the attached
+     * common tree (see {@link #attachCommonGameTestSources}).
+     */
+    private ScreenshotJvmSettings resolveScreenshotSettings(
+            me.roundaround.allay.dsl.ScreenshotsExtension screenshots,
+            SourceSet gametestSourceSet,
+            boolean updateGoldens) {
+        if (!screenshots.getEnabled().get()) {
+            return null;
+        }
+        List<String> goldenDirs = new ArrayList<>();
+        if (screenshots.getGoldensDir().isPresent()) {
+            goldenDirs.add(screenshots.getGoldensDir().get().getAsFile().getAbsolutePath());
+        } else if (gametestSourceSet != null) {
+            for (File srcDir : gametestSourceSet.getResources().getSrcDirs()) {
+                goldenDirs.add(new File(srcDir, "goldens").getAbsolutePath());
+            }
+        }
+        if (goldenDirs.isEmpty()) {
+            return null;
+        }
+        return new ScreenshotJvmSettings(
+                String.join(",", goldenDirs),
+                screenshots.getWindowWidth().get() + "x" + screenshots.getWindowHeight().get()
+                        + "x" + screenshots.getGuiScale().get(),
+                screenshots.getChannelTolerance().get(),
+                screenshots.getMaxDiffPercent().get(),
+                updateGoldens,
+                activeLoader == null ? "" : activeLoader.id());
+    }
+
     private void configureTestTask(
             Project project,
             String taskName,
@@ -441,7 +494,8 @@ public final class GameTestConfigurator implements Configurator {
             SourceSet gametestSourceSet,
             TaskProvider<ScanGameTestsTask> scanGameTests,
             TaskProvider<ShadowJar> gametestShadowJar,
-            boolean summarize) {
+            boolean summarize,
+            ScreenshotJvmSettings screenshotSettings) {
         TaskProvider<JavaExec> taskProvider;
         try {
             taskProvider = project.getTasks().named(taskName, JavaExec.class);
@@ -523,7 +577,16 @@ public final class GameTestConfigurator implements Configurator {
             }
             task.getJvmArgumentProviders().add(new GameTestJvmArgs(
                     scanResultFile, scanField, mode, reportDir.getAbsolutePath(),
-                    username, timeoutSeconds, filterSpec));
+                    username, timeoutSeconds, filterSpec, screenshotSettings));
+            if (screenshotSettings != null) {
+                // Keep the dependency graph honest: a changed golden is a changed
+                // test expectation. fileTree tolerates dirs that don't exist yet.
+                List<Object> goldenTrees = new ArrayList<>();
+                for (String dir : screenshotSettings.goldenDirsList()) {
+                    goldenTrees.add(project.fileTree(dir));
+                }
+                task.getInputs().files(goldenTrees).withPropertyName("screenshotGoldens");
+            }
             task.dependsOn(scanGameTests);
             task.doFirst("prepareTestReportDir", t -> {
                 if (!reportDir.exists() && !reportDir.mkdirs()) {
@@ -532,6 +595,7 @@ public final class GameTestConfigurator implements Configurator {
                 // Clear last run's reports so a run that crashes BEFORE writing one
                 // doesn't leave us summarizing (and passing/failing on) stale results.
                 deleteReports(reportDir);
+                deleteRecursively(new File(reportDir, "screenshots"));
             });
             // Surface what the @Only/@Disabled/-P filtering actually resolved to,
             // BEFORE the (slow) launch — so a typo'd -P pattern or a forgotten
@@ -560,6 +624,9 @@ public final class GameTestConfigurator implements Configurator {
                     int exitCode = execResult == null ? 0 : execResult.getExitValue();
                     List<TestOutcome> outcomes = readOutcomes(reportDir, t.getLogger());
                     logSummary(t.getLogger(), taskName, mode, outcomes);
+                    // Screenshot artifacts + update banner before failBuildIfNeeded —
+                    // it throws, and the artifact paths are the failure's story.
+                    logScreenshotResults(t.getLogger(), reportDir);
                     failBuildIfNeeded(taskName, mode, outcomes, exitCode);
                 });
             }
@@ -609,7 +676,7 @@ public final class GameTestConfigurator implements Configurator {
             Project project, File reportRoot, Provider<File> scanResultFile,
             String username, int timeoutSeconds, int globalTimeoutSeconds, String filterSpec, boolean active,
             SourceSet gametestSourceSet, TaskProvider<ScanGameTestsTask> scanGameTests,
-            TaskProvider<ShadowJar> gametestShadowJar) {
+            TaskProvider<ShadowJar> gametestShadowJar, ScreenshotJvmSettings screenshotSettings) {
         TaskProvider<JavaExec> taskProvider;
         try {
             taskProvider = project.getTasks().named(RUN_INTEGRATION_TESTS_TASK, JavaExec.class);
@@ -623,7 +690,8 @@ public final class GameTestConfigurator implements Configurator {
                         + "@IntegrationGameTest against it (real client → remote server), then aggregates a "
                         + "pass/fail verdict. Select integration tests with -Pallay.gametest.tests.",
                 reportDir, scanResultFile, "integrationGameTests", username, timeoutSeconds, globalTimeoutSeconds,
-                filterSpec, active, gametestSourceSet, scanGameTests, gametestShadowJar, /*summarize*/ true);
+                filterSpec, active, gametestSourceSet, scanGameTests, gametestShadowJar, /*summarize*/ true,
+                screenshotSettings);
 
         if (!active) {
             return;
@@ -831,9 +899,11 @@ public final class GameTestConfigurator implements Configurator {
         private final String username;
         private final int timeoutSeconds;
         private final String filterSpec;
+        private final ScreenshotJvmSettings screenshotSettings;
 
         GameTestJvmArgs(Provider<File> scanResultFile, String scanField, String mode,
-                        String reportDir, String username, int timeoutSeconds, String filterSpec) {
+                        String reportDir, String username, int timeoutSeconds, String filterSpec,
+                        ScreenshotJvmSettings screenshotSettings) {
             this.scanResultFile = scanResultFile;
             this.scanField = scanField;
             this.mode = mode;
@@ -841,6 +911,7 @@ public final class GameTestConfigurator implements Configurator {
             this.username = username;
             this.timeoutSeconds = timeoutSeconds;
             this.filterSpec = filterSpec;
+            this.screenshotSettings = screenshotSettings;
         }
 
         @Override
@@ -859,12 +930,38 @@ public final class GameTestConfigurator implements Configurator {
                     "-Dtrove.gametest.username=" + username,
                     "-Dtrove.gametest.timeout=" + timeoutSeconds,
                     "-Dtrove.gametest.exitWhenDone=true"));
+            if (screenshotSettings != null) {
+                args.add("-Dtrove.gametest.goldenDirs=" + screenshotSettings.goldenDirs());
+                args.add("-Dtrove.gametest.loader=" + screenshotSettings.loaderId());
+                args.add("-Dtrove.gametest.screenshot.window=" + screenshotSettings.windowSpec());
+                args.add("-Dtrove.gametest.screenshot.channelTolerance="
+                        + screenshotSettings.channelTolerance());
+                args.add("-Dtrove.gametest.screenshot.maxDiffPercent="
+                        + screenshotSettings.maxDiffPercent());
+                if (screenshotSettings.updateGoldens()) {
+                    args.add("-Dtrove.gametest.updateGoldens=true");
+                }
+            }
             if ("server".equals(mode)) {
                 // Let trove-gametest's ClientClassProbe call ClassLoader#findLoadedClass
                 // reflectively — the strong "was a client class actually loaded" path.
                 args.add("--add-opens=java.base/java.lang=ALL-UNNAMED");
             }
             return args;
+        }
+    }
+
+    /**
+     * CC-safe carrier for the resolved {@code screenshots { … }} DSL values that
+     * {@link GameTestJvmArgs} turns into {@code -Dtrove.gametest.*} properties.
+     * {@code goldenDirs} is the CSV the runtime consumes verbatim.
+     */
+    record ScreenshotJvmSettings(String goldenDirs, String windowSpec, int channelTolerance,
+                                 double maxDiffPercent, boolean updateGoldens, String loaderId)
+            implements Serializable {
+
+        List<String> goldenDirsList() {
+            return List.of(goldenDirs.split(","));
         }
     }
 
@@ -1109,6 +1206,67 @@ public final class GameTestConfigurator implements Configurator {
         if (reports != null) {
             for (File report : reports) {
                 report.delete();
+            }
+        }
+    }
+
+    private static void deleteRecursively(File dir) {
+        File[] children = dir.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                deleteRecursively(child);
+            }
+        }
+        dir.delete();
+    }
+
+    /**
+     * Surface the screenshot-golden story of a finished run: the per-shot
+     * failure artifacts trove-gametest wrote under
+     * {@code <reportDir>/screenshots/<TestClass>/<shot>/} (actual / expected /
+     * diff PNGs), and — in {@code -PupdateGoldens} mode — the
+     * {@code updated-goldens.txt} manifest, so an update run is never mistaken
+     * for a verification run. No-op when the run took no screenshots.
+     */
+    static void logScreenshotResults(Logger log, File reportDir) {
+        File screenshotsRoot = new File(reportDir, "screenshots");
+
+        File updatedManifest = new File(screenshotsRoot, "updated-goldens.txt");
+        if (updatedManifest.isFile()) {
+            List<String> updated;
+            try {
+                updated = java.nio.file.Files.readAllLines(updatedManifest.toPath()).stream()
+                        .filter(line -> !line.isBlank())
+                        .toList();
+            } catch (IOException e) {
+                log.warn("Could not read {}: {}", updatedManifest, e.getMessage());
+                updated = List.of();
+            }
+            if (!updated.isEmpty()) {
+                log.lifecycle("{} golden(s) updated — review + commit the changed PNGs:", updated.size());
+                for (String path : updated) {
+                    log.lifecycle("  UPDATED {}", path);
+                }
+            }
+        }
+
+        File[] testDirs = screenshotsRoot.listFiles(File::isDirectory);
+        if (testDirs == null) {
+            return;
+        }
+        for (File testDir : testDirs) {
+            File[] shotDirs = testDir.listFiles(File::isDirectory);
+            if (shotDirs == null) {
+                continue;
+            }
+            for (File shotDir : shotDirs) {
+                String[] artifacts = shotDir.list((d, n) -> n.endsWith(".png"));
+                if (artifacts != null && artifacts.length > 0) {
+                    java.util.Arrays.sort(artifacts);
+                    log.lifecycle("Screenshot artifacts for {}/{}: {} ({})",
+                            testDir.getName(), shotDir.getName(), shotDir.getAbsolutePath(),
+                            String.join(", ", artifacts));
+                }
             }
         }
     }

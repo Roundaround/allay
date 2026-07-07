@@ -1,6 +1,10 @@
 package me.roundaround.allay.dsl;
 
+import org.gradle.api.Action;
+import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.provider.Property;
+
+import javax.inject.Inject;
 
 /**
  * Toggles for the game-test feature. Backs the {@code allay { gametest { … } }}
@@ -48,7 +52,12 @@ import org.gradle.api.provider.Property;
  */
 public abstract class GameTestExtension {
 
-    public GameTestExtension() {
+    private final ScreenshotsExtension screenshots;
+
+    @Inject
+    public GameTestExtension(ObjectFactory objects) {
+        this.screenshots = objects.newInstance(ScreenshotsExtension.class);
+
         getEnabled().convention(true);
         getEnableClientTests().convention(true);
         getEnableServerTests().convention(true);
@@ -83,6 +92,16 @@ public abstract class GameTestExtension {
      */
     public abstract Property<Integer> getGlobalTimeoutSeconds();
 
+    /** Screenshot-golden settings; see {@link ScreenshotsExtension}. */
+    public ScreenshotsExtension getScreenshots() {
+        return this.screenshots;
+    }
+
+    /** DSL entry point for {@code gametest { screenshots { … } }}. */
+    public void screenshots(Action<? super ScreenshotsExtension> action) {
+        action.execute(this.screenshots);
+    }
+
     /**
      * DSL hoist. Wires this extension's managed Properties to default to
      * {@code parent}'s via {@link Property#convention} so a per-loader
@@ -99,5 +118,6 @@ public abstract class GameTestExtension {
         getUsername().convention(parent.getUsername());
         getTimeoutSeconds().convention(parent.getTimeoutSeconds());
         getGlobalTimeoutSeconds().convention(parent.getGlobalTimeoutSeconds());
+        this.screenshots.inheritFrom(parent.getScreenshots());
     }
 }
