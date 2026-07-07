@@ -1,0 +1,53 @@
+package me.roundaround.allay;
+
+import org.gradle.api.Project;
+import org.gradle.testfixtures.ProjectBuilder;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.File;
+import java.nio.file.Files;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * AL-075: with {@code loader_version=latest} and no version cache, plugin
+ * apply itself used to throw (a configurator resolved the sentinel at apply
+ * time) — so the advertised {@code ./gradlew allayResolveVersions} failed
+ * identically before the task could run. Apply must now complete in a
+ * degraded version-resolve-only mode where the resolve task is reachable.
+ */
+class AllayPluginVersionResolveOnlyModeTest {
+
+    @TempDir
+    File projectDir;
+
+    @TempDir
+    File gradleUserHome;
+
+    @Test
+    void applyCompletesAndResolveTaskIsReachableWhenSentinelCacheMissing() throws Exception {
+        Files.writeString(new File(projectDir, "gradle.properties").toPath(), String.join("\n",
+                "group_id=com.example",
+                "mod_id=examplemod",
+                "mod_version=1.0.0",
+                "minecraft_version=26.1",
+                "loader=fabric",
+                "loader_version=latest"));
+        Project project = ProjectBuilder.builder()
+                .withProjectDir(projectDir)
+                .withGradleUserHomeDir(gradleUserHome)
+                .build();
+
+        // Must not throw — this is the regression.
+        project.getPluginManager().apply(AllayPlugin.class);
+
+        assertTrue(project.getTasks().getNames().contains("allayResolveVersions"),
+                "the resolve task must be registered and reachable");
+        assertTrue(project.getPluginManager().hasPlugin("java-library"),
+                "degraded mode still yields a valid Java project for the IDE");
+        assertFalse(project.getTasks().getNames().contains("patchGameJarForInjection"),
+                "the per-loader configurator chain must be skipped in resolve-only mode");
+    }
+}

@@ -107,7 +107,18 @@ public class AllayPlugin implements Plugin<Project> {
         }
 
         properties.validateRequired();
-        warnIfSentinelCacheMissing(project, properties);
+
+        if (sentinelCacheMissing(properties)) {
+            // AL-075: several configurators resolve `=latest` sentinels at apply
+            // time, so continuing would throw during configuration — which also
+            // configured-away the very `allayResolveVersions` invocation the
+            // error message recommends (chicken-and-egg on every cold machine).
+            // Degrade to a resolve-only project instead: apply() completes, the
+            // resolve task is runnable, and any OTHER requested task fails at
+            // task-graph time with the actionable message.
+            enterVersionResolveOnlyMode(project, properties);
+            return;
+        }
 
         if (properties.loaderNeutral.get()) {
             // Loader-neutral library mode: this subproject
@@ -323,38 +334,60 @@ public class AllayPlugin implements Plugin<Project> {
     }
 
     /**
-     * Early warning when {@code =latest} sentinels are in use but the
-     * version cache doesn't exist for the current MC version. Logs a
-     * lifecycle message pointing the user to {@code :allayResolveVersions}
-     * before the build fails deeper in the configurator chain with a less
-     * obvious error. Only checks file existence — doesn't resolve the
-     * Provider chain (that stays lazy for CC correctness).
+     * True when {@code =latest} sentinels are in use but the version cache
+     * doesn't exist for the current MC version. Only checks file existence —
+     * doesn't resolve the Provider chain (that stays lazy for CC correctness).
      */
-    private static void warnIfSentinelCacheMissing(Project project, AllayProperties properties) {
+    private static boolean sentinelCacheMissing(AllayProperties properties) {
         boolean hasSentinel = hasSentinelValue(properties.loaderVersion)
                 || hasSentinelValue(properties.fabricVersion)
                 || hasSentinelValue(properties.modMenuVersion);
         if (!hasSentinel) {
-            return;
+            return false;
         }
 
         String mc = properties.minecraftVersion.getOrNull();
         if (mc == null) {
-            return;
+            return false;
         }
 
         java.nio.file.Path cachePath = VersionDefaultsCache.resolve(properties.allayCacheRoot(), mc);
-        if (java.nio.file.Files.isRegularFile(cachePath)) {
-            return;
-        }
+        return !java.nio.file.Files.isRegularFile(cachePath);
+    }
 
+    /**
+     * Degraded mode for a project whose {@code =latest} sentinels can't
+     * resolve yet (no version cache for this MC version). Applies
+     * java-library so the IDE still sees a valid Java project, and fails
+     * the build at task-graph time — after task selection, so
+     * {@code allayResolveVersions} itself always runs — for any other
+     * requested task in this project.
+     */
+    private static void enterVersionResolveOnlyMode(Project project, AllayProperties properties) {
+        String mc = properties.minecraftVersion.get();
+        project.getPluginManager().apply("java-library");
         project.getLogger().warn(
                 "Allay: one or more version properties use '{}' but no version data"
                         + " exists for MC {}.\n"
                         + "  Run `./gradlew allayResolveVersions` to fetch versions from"
-                        + " the canonical mavens.\n"
-                        + "  This task must be run after every minecraft_version change.",
+                        + " the canonical mavens, then re-run your build.\n"
+                        + "  This task must be run after every minecraft_version change.\n"
+                        + "  Until then this project is configured as version-resolve-only.",
                 VersionDefaults.SENTINEL, mc);
+
+        String projectPath = project.getPath();
+        project.getGradle().getTaskGraph().whenReady(graph -> {
+            boolean hasOtherTask = graph.getAllTasks().stream()
+                    .filter(task -> task.getProject().getPath().equals(projectPath))
+                    .anyMatch(task -> !task.getName().equals("allayResolveVersions"));
+            if (hasOtherTask) {
+                throw new org.gradle.api.GradleException(
+                        "Allay could not resolve '" + VersionDefaults.SENTINEL + "' version"
+                                + " properties for project '" + projectPath + "': no version data"
+                                + " cached for MC " + mc + ".\n"
+                                + "Run `./gradlew allayResolveVersions` once, then re-run this build.");
+            }
+        });
     }
 
     private static boolean hasSentinelValue(org.gradle.api.provider.Provider<String> provider) {
