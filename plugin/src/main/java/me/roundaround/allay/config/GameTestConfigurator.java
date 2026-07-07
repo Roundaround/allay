@@ -954,11 +954,51 @@ public final class GameTestConfigurator implements Configurator {
     /**
      * CC-safe carrier for the resolved {@code screenshots { … }} DSL values that
      * {@link GameTestJvmArgs} turns into {@code -Dtrove.gametest.*} properties.
-     * {@code goldenDirs} is the CSV the runtime consumes verbatim.
+     * {@code goldenDirs} is the CSV the runtime consumes verbatim. Plain
+     * serializable class, not a record — Gradle's configuration-cache bean
+     * codec fails to reconstruct records nested in argument providers.
      */
-    record ScreenshotJvmSettings(String goldenDirs, String windowSpec, int channelTolerance,
-                                 double maxDiffPercent, boolean updateGoldens, String loaderId)
-            implements Serializable {
+    static final class ScreenshotJvmSettings implements Serializable {
+        private final String goldenDirs;
+        private final String windowSpec;
+        private final int channelTolerance;
+        private final double maxDiffPercent;
+        private final boolean updateGoldens;
+        private final String loaderId;
+
+        ScreenshotJvmSettings(String goldenDirs, String windowSpec, int channelTolerance,
+                              double maxDiffPercent, boolean updateGoldens, String loaderId) {
+            this.goldenDirs = goldenDirs;
+            this.windowSpec = windowSpec;
+            this.channelTolerance = channelTolerance;
+            this.maxDiffPercent = maxDiffPercent;
+            this.updateGoldens = updateGoldens;
+            this.loaderId = loaderId;
+        }
+
+        String goldenDirs() {
+            return goldenDirs;
+        }
+
+        String windowSpec() {
+            return windowSpec;
+        }
+
+        int channelTolerance() {
+            return channelTolerance;
+        }
+
+        double maxDiffPercent() {
+            return maxDiffPercent;
+        }
+
+        boolean updateGoldens() {
+            return updateGoldens;
+        }
+
+        String loaderId() {
+            return loaderId;
+        }
 
         List<String> goldenDirsList() {
             return List.of(goldenDirs.split(","));
