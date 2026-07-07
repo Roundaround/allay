@@ -95,6 +95,13 @@ public final class GameSourceAttachConfigurator implements Configurator {
         // Gradle construct the dependency graph).
         writePom(pomFile, artifact, version);
 
+        // AL-074: configuration-cache store resolves compileClasspath before any
+        // task runs, so on a cold checkout the missing jar fails the first build.
+        // Seed a placeholder; patchGameJarForInjection overwrites it on first run.
+        if (!bytecodeJar.exists()) {
+            writePlaceholderJar(bytecodeJar);
+        }
+
         // Register the local repo with a content filter so it only
         // serves our synthetic coordinate.
         project.getRepositories().maven(repo -> {
@@ -120,6 +127,21 @@ public final class GameSourceAttachConfigurator implements Configurator {
         // before any task that resolves compileClasspath.
         project.getTasks().withType(JavaCompile.class).configureEach(task ->
                 task.dependsOn(patchTask));
+    }
+
+    private static void writePlaceholderJar(File jarFile) {
+        java.util.jar.Manifest manifest = new java.util.jar.Manifest();
+        manifest.getMainAttributes().put(java.util.jar.Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().putValue("Allay-Placeholder", "true");
+        try {
+            Files.createDirectories(jarFile.toPath().getParent());
+            try (var out = new java.util.jar.JarOutputStream(
+                    Files.newOutputStream(jarFile.toPath()), manifest)) {
+                out.flush();
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to write placeholder game artifact JAR", e);
+        }
     }
 
     private static void writePom(File pomFile, String artifact, String version) {
