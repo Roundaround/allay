@@ -566,9 +566,10 @@ public final class GameTestConfigurator implements Configurator {
             // bundled Trove run relocated, so a loose unrelocated gametest jar
             // would no longer resolve against them; the relocated test jar shares
             // the consumer's namespace and is discovered as its own
-            // `trovegametest` mod that self-starts. (It stays inert on a plain
-            // runClient: GameTestLauncher.bootstrap() gates on -Dtrove.gametest.run,
-            // which only the test tasks set.)
+            // `trovegametest` mod that self-starts. (The plain run tasks
+            // unstage it again — see RunConfigConfigurator — so it neither
+            // loads nor shows in the mods list outside the test launches;
+            // this doFirst re-stages it for every test run.)
             if (gametestSourceSet != null) {
                 task.dependsOn(gametestShadowJar);
                 task.doFirst("stageGameTestModJar", t -> RunModsStaging.stage(

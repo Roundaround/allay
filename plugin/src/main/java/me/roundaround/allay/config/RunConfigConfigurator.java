@@ -355,6 +355,9 @@ public final class RunConfigConfigurator implements Configurator {
             boolean authenticated,
             Path credentialsFile,
             boolean noMod) {
+        boolean gameTestRun = taskName.equals("runClientGameTests")
+                || taskName.equals("runServerGameTests")
+                || taskName.equals(GameTestConfigurator.RUN_INTEGRATION_TESTS_TASK);
         project.getTasks().register(taskName, JavaExec.class, task -> {
             UserdevRunConfig userdev = runsProvider.get().getOrDefault(
                     kind == RunConfigSpec.Kind.CLIENT ? "client" : "server",
@@ -618,6 +621,16 @@ public final class RunConfigConfigurator implements Configurator {
                     task.doFirst("stageConsumerModJar", t -> RunModsStaging.stage(
                             modsDir, stagedModArchive.get(), stagedVersion.get(),
                             stagedClassifier.get(), stagedExtension.get(), t.getLogger()));
+                    // The game-test tasks stage a second, -gametest-classified
+                    // jar into the same dir (GameTestConfigurator) and re-stage
+                    // it on every test launch. A plain run must remove it, or
+                    // the loader discovers the leftover test jar as a real mod
+                    // and the game-test harness shows up in the mods list.
+                    if (!gameTestRun) {
+                        task.doFirst("unstageGameTestModJar", t -> RunModsStaging.unstageGameTestSibling(
+                                modsDir, stagedModArchive.get().getName(), stagedVersion.get(),
+                                stagedClassifier.get(), stagedExtension.get(), t.getLogger()));
+                    }
                 } else {
                     // noMod: actively prune any consumer mod jar a prior
                     // run staged into run/mods, so "no mod" really means the
@@ -647,6 +660,9 @@ public final class RunConfigConfigurator implements Configurator {
                             .orElse("jar");
                     java.io.File modsDir = new java.io.File(runDir, "mods");
                     task.doFirst("unstageConsumerModJar", t -> RunModsStaging.unstage(
+                            modsDir, stagedName.get(), stagedVersion.get(),
+                            stagedClassifier.get(), stagedExtension.get(), "no-mod run", t.getLogger()));
+                    task.doFirst("unstageGameTestModJar", t -> RunModsStaging.unstageGameTestSibling(
                             modsDir, stagedName.get(), stagedVersion.get(),
                             stagedClassifier.get(), stagedExtension.get(), t.getLogger()));
                     // Intentionally do NOT add libBundle to the classpath: in a

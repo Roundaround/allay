@@ -79,19 +79,21 @@ final class RunModsStaging {
     }
 
     /**
-     * Remove the consumer mod jar that {@link #stage} would place — the
-     * {@code currentName} jar plus any prior-version sibling of it — from
+     * Remove the jar that {@link #stage} would place for this artifact identity —
+     * the {@code currentName} jar plus any prior-version sibling of it — from
      * {@code modsDir}, without staging anything in its place. Used by the
-     * {@code *NoMod} run tasks: under Option B the consumer mod is delivered as
-     * a staged jar in {@code run/mods/}, not on the classpath, so "no mod" has
-     * to mean "the mods dir holds no consumer jar", not merely "don't add one" —
-     * otherwise a jar a prior {@code runClient}/{@code runServer} staged lingers
-     * and the loader still discovers it. Same artifact-identity matching as
-     * {@link #staleVersionedSiblings} (so a {@code -gametest} sibling or an
-     * unrelated jar is left alone); a no-op if the dir or jar is absent.
+     * {@code *NoMod} run tasks for the consumer jar and by every non-game-test
+     * run for the {@code -gametest} sibling: under Option B mods are delivered
+     * as staged jars in {@code run/mods/}, not on the classpath, so excluding
+     * one has to mean "the mods dir holds no such jar", not merely "don't add
+     * one" — otherwise a jar a prior run staged lingers and the loader still
+     * discovers it. Same artifact-identity matching as
+     * {@link #staleVersionedSiblings} (so differently-classified siblings and
+     * unrelated jars are left alone); a no-op if the dir or jar is absent.
+     * {@code reason} labels the removal in the log line.
      */
     static void unstage(File modsDir, String currentName, String version, String classifier,
-            String extension, Logger log) {
+            String extension, String reason, Logger log) {
         if (!modsDir.isDirectory()) {
             return;
         }
@@ -105,11 +107,32 @@ final class RunModsStaging {
         for (String name : toRemove) {
             File jar = new File(modsDir, name);
             if (jar.delete()) {
-                log.lifecycle("Allay: removed staged consumer mod jar {} from run/mods (no-mod run)", name);
+                log.lifecycle("Allay: removed staged mod jar {} from run/mods ({})", name, reason);
             } else if (jar.exists()) {
-                log.warn("Allay: could not delete staged consumer mod jar {} from run/mods", jar);
+                log.warn("Allay: could not delete staged mod jar {} from run/mods", jar);
             }
         }
+    }
+
+    /**
+     * Remove the {@code -gametest} sibling of the consumer jar ({@code
+     * consumerName} with the consumer's own classifier suffix swapped for
+     * {@code -gametest}) plus its prior versions. The game-test tasks re-stage
+     * the jar on every launch, so the plain run tasks unstage it here — a
+     * leftover test jar would otherwise be discovered as a real mod on every
+     * {@code runClient} and put the game-test harness in the mods list.
+     */
+    static void unstageGameTestSibling(File modsDir, String consumerName, String version,
+            String consumerClassifier, String extension, Logger log) {
+        String ext = (extension == null || extension.isEmpty()) ? "jar" : extension;
+        boolean hasClassifier = consumerClassifier != null && !consumerClassifier.isEmpty();
+        String consumerSuffix = (hasClassifier ? "-" + consumerClassifier : "") + "." + ext;
+        if (!consumerName.endsWith(consumerSuffix)) {
+            return;
+        }
+        String gametestName = consumerName.substring(0, consumerName.length() - consumerSuffix.length())
+                + "-gametest." + ext;
+        unstage(modsDir, gametestName, version, "gametest", ext, "not a game-test run", log);
     }
 
     /**
