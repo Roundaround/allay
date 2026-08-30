@@ -152,7 +152,7 @@ Every block lives under `allay { … }`. All blocks are optional.
 | Block | Purpose |
 |---|---|
 | _(library bundling — no DSL, no properties)_ | Library bundling is consumer-driven through standard Gradle dependency declarations on the literal `libBundle` configuration. The plugin always creates `libBundle`; activation is implicit in whether the consumer declared any deps on it. Each resolved JAR's `(group, artifactId)` defines a library identity at JAR-assembly time, driving per-library Shadow relocation (`{libGroup}.{libId}.*` → `{groupId}.{modId}.{libId}.*`), asset path rewriting, and lang / mixin / class-tweaker fold. Multi-library: any number of libraries can share `libBundle`. |
-| `libraryMode()` | Flag that flips this project into "this project IS the library" mode. Disables `populateModResources`, `generateConstants`, `generateBundleInfo`, and the relocating shadow JAR. |
+| `libraryMode()` | Flag that flips this project into "this project IS the library" mode. Disables `populateModResources`, `generateConstants`, and the relocating shadow JAR. |
 | `constants { put(K, V), putAll(map), setEnabled(b), clear(), className }` | User-defined fields appended to the generated constants class. Supports primitives + Strings. The `className` Property controls the generated class's simple name; default `Constants` on a single-project consumer or umbrella, `{LoaderPascalCase}Constants` (`FabricConstants`, `NeoForgeConstants`, …) on a per-loader subproject under an umbrella so umbrella + loader outputs land in distinct files. |
 | `annotations { enabled, entrypoints { enabled }, mixins { enabled }, injectedInterfaces { enabled } }` | Per-feature `Property<Boolean>` toggles for the annotation scanner. Parent enable propagates to children; all-children-off propagates to parent-off. |
 | `datagen { enabled, outputDir }` | Loader-neutral data generation. `enabled` (`Property<Boolean>`, default `true`) toggles the `runData` task; `outputDir` (`Property<String>`, default `"src/main/generated"`) is the committed generated-output dir, added to the `main` resources so generated assets are packaged. |
@@ -191,7 +191,6 @@ Everything registered under the `Allay` group:
 |---|---|
 | `prepareDevWorld` | Initialize `{projectDir}/run/` with `options.txt` + `eula.txt`. |
 | `generateConstants` | Emit `Constants.java` into the main source set. |
-| `generateBundleInfo` | Emit one `BundleInfo.java` per bundled library (derived from `libBundle`'s resolved artifacts at execution time), each in its library's namespace. No-op when `libBundle` is empty. |
 | `processAnnotations` | ASM scan of compiled bytecode for `@Entrypoint` / `@Mixin` / `@MixinEnv` / `@InjectedInterface`. Output → `build/allay/annotations/out.json`. |
 | `populateModResources` | Lang merge + mixin config generation + active-loader manifest patching. Folded into `processResources` with `INCLUDE` duplicates strategy. Disabled in library mode. |
 | `updateInterfaceInjections` | Scan source files (no compilation needed) for `@InjectedInterface` + `@Mixin` and write resolved entries into the source mod manifest. Developer-invoked. |

@@ -109,14 +109,15 @@ class SourcesConfiguratorFunctionalTest {
 
     @Test
     void vineflowerConfigurationIsRegisteredOnRootProject() throws IOException {
-        // Single-project with no loader set defaults to the VANILLA
-        // decompile profile (plain Vineflower, no plugin pack).
+        // `loader` defaults to fabric, and Fabric decompiles its own
+        // stitch-merged jar under the FABRIC profile — plain Vineflower,
+        // no plugin pack (only NEOFORM pulls one).
         writeBuild("""
                 tasks.register("describeVineflowerConfig") {
                     val configs = configurations
                     val repos = repositories
                     doLast {
-                        val vf = configs.findByName("vineflowerVanilla")
+                        val vf = configs.findByName("vineflowerFabric")
                         println("VINEFLOWER_CONFIG: " + (vf?.name ?: "<absent>"))
                         println("DEP_COUNT: " + (vf?.dependencies?.size ?: 0))
                         val repoNames = repos.map { it.name }
@@ -127,9 +128,9 @@ class SourcesConfiguratorFunctionalTest {
 
         BuildResult result = run("describeVineflowerConfig");
         String out = result.getOutput();
-        assertTrue(out.contains("VINEFLOWER_CONFIG: vineflowerVanilla"),
-                "vineflowerVanilla configuration registered: " + out);
-        // VANILLA profile: Vineflower only, no plugin pack.
+        assertTrue(out.contains("VINEFLOWER_CONFIG: vineflowerFabric"),
+                "vineflowerFabric configuration registered: " + out);
+        // FABRIC profile: Vineflower only, no plugin pack.
         assertTrue(out.contains("DEP_COUNT: 1"),
                 "Vineflower dep declared (no plugin pack): " + out);
         assertTrue(out.contains("HAS_VF_REPO: true"),
@@ -138,10 +139,10 @@ class SourcesConfiguratorFunctionalTest {
 
     @Test
     void patchedSourcesOutputFollowsLoomConvention() throws IOException {
-        // Output filename mirrors Loom's `<jarbase>-sources.jar` convention so
-        // IntelliJ's "Choose Sources..." dialog defaults to it. Output lives in
-        // the per-project game-cache shadow so the eventual patched bytecode
-        // JAR (`client.jar`) can land alongside as a true single-directory sibling.
+        // Output keeps Loom's `<jarbase>-sources.jar` suffix, but lives in the
+        // per-project local Maven repo next to the patched bytecode JAR it
+        // documents — that layout is what lets IntelliJ resolve the sources
+        // during sync instead of needing "Choose Sources..." at all.
         writeBuild("""
                 tasks.register("printPatchedOutput") {
                     val provider = tasks.named("genPatchedGameSources",
@@ -155,10 +156,12 @@ class SourcesConfiguratorFunctionalTest {
         BuildResult result = run("printPatchedOutput");
         String out = result.getOutput();
         assertTrue(out.contains(".gradle" + File.separator + "allay" + File.separator
-                        + "game" + File.separator + "versions" + File.separator + "26.1"
-                        + File.separator + "client-sources.jar"),
-                "patched output under per-project .gradle/allay/game/versions/{version}/"
-                        + " with Loom's -sources.jar suffix: " + out);
+                        + "game" + File.separator + "repo" + File.separator + "allay"
+                        + File.separator + "minecraft" + File.separator
+                        + "patched-client-fabric" + File.separator + "26.1"
+                        + File.separator + "patched-client-fabric-26.1-sources.jar"),
+                "patched output beside the patched bytecode JAR in the per-project"
+                        + " Maven repo layout, with Loom's -sources.jar suffix: " + out);
     }
 
     @Test

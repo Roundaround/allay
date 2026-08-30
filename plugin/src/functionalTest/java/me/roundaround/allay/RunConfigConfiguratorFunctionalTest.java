@@ -174,10 +174,11 @@ class RunConfigConfiguratorFunctionalTest {
     void runServerHasNoguiFlagAndExpectedDependencies() throws IOException {
         // Same observation as the client test above: the launch-
         // profile-derived mainClass / arg providers can't be probed
-        // without depending on parseLaunchProfile. The --nogui flag IS
-        // appended to task.args directly by configureFromLaunchProfile
-        // (line 738 of RunConfigConfigurator) so it remains directly
-        // observable.
+        // without depending on parseLaunchProfile. The nogui flag IS
+        // appended to task.args directly, so it stays observable.
+        // Bare `nogui`, not `--nogui`: AL-058 runs the Fabric server as
+        // KnotServer against the vanilla server jar, and the client
+        // profile's game args trip the dedicated-server arg parser.
         writeBuild("""
                 tasks.register("printRunServer") {
                     val rs = tasks.named<JavaExec>("runServer")
@@ -191,7 +192,7 @@ class RunConfigConfiguratorFunctionalTest {
                 """);
 
         String out = run("printRunServer").getOutput();
-        assertTrue(out.contains("--nogui"), "server has --nogui flag: " + out);
+        assertTrue(out.contains("ARGS: [nogui]"), "server has the bare nogui flag: " + out);
         assertTrue(out.contains("assemble") && out.contains("fetchAssets") && out.contains("extractNatives"),
                 "all expected dependencies present: " + out);
         assertTrue(out.contains("installProductionLoaderClient")

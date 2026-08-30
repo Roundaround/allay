@@ -110,24 +110,6 @@ class LibraryBundleConfiguratorFunctionalTest {
     }
 
     @Test
-    void generateBundleInfoTaskAlwaysRegisteredButDisabledInLibraryMode() throws IOException {
-        writeBuild("""
-                allay {
-                    libraryMode()
-                }
-                tasks.register("printState") {
-                    val task = tasks.named("generateBundleInfo")
-                    doLast { println("ENABLED: " + task.get().enabled) }
-                }
-                """);
-        writeGradleProperties("");
-
-        String out = run("printState").getOutput();
-        assertTrue(out.contains("ENABLED: false"),
-                "library-mode projects don't generate BundleInfo for themselves: " + out);
-    }
-
-    @Test
     void shadowJarRegisteredButDisabledWhenNoLibBundleDeps() throws IOException {
         // shadowJar is registered at plugin-apply (so build scripts can
         // configure it via tasks.named). With no libBundle deps it's
@@ -158,13 +140,11 @@ class LibraryBundleConfiguratorFunctionalTest {
                 tasks.register("printAllStates") {
                     val jar = tasks.named("jar")
                     val shadow = tasks.named("shadowJar")
-                    val bi = tasks.named("generateBundleInfo")
                     val pmr = tasks.named("populateModResources")
                     val gc = tasks.named("generateConstants")
                     doLast {
                         println("JAR: " + jar.get().enabled)
                         println("SHADOW: " + shadow.get().enabled)
-                        println("GEN_BUNDLE_INFO: " + bi.get().enabled)
                         println("POPULATE: " + pmr.get().enabled)
                         println("GEN_CONSTANTS: " + gc.get().enabled)
                     }
@@ -175,7 +155,6 @@ class LibraryBundleConfiguratorFunctionalTest {
         String out = run("printAllStates").getOutput();
         assertTrue(out.contains("JAR: true"));
         assertTrue(out.contains("SHADOW: false"));
-        assertTrue(out.contains("GEN_BUNDLE_INFO: false"));
         assertTrue(out.contains("POPULATE: false"));
         assertTrue(out.contains("GEN_CONSTANTS: false"));
     }
