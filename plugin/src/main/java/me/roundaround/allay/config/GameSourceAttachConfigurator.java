@@ -5,6 +5,9 @@ import me.roundaround.allay.gamepatch.PatchGameJarForInjectionTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import me.roundaround.allay.sources.GenPatchedGameSourcesTask;
 import org.gradle.api.Project;
+import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.ValueSource;
+import org.gradle.api.provider.ValueSourceParameters;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.jetbrains.annotations.Nullable;
@@ -98,9 +101,8 @@ public final class GameSourceAttachConfigurator implements Configurator {
         // AL-074: configuration-cache store resolves compileClasspath before any
         // task runs, so on a cold checkout the missing jar fails the first build.
         // Seed a placeholder; patchGameJarForInjection overwrites it on first run.
-        if (!bytecodeJar.exists()) {
-            writePlaceholderJar(bytecodeJar);
-        }
+        project.getProviders().of(SeedPlaceholderJar.class,
+                spec -> spec.parameters(params -> params.getJarFile().fileValue(bytecodeJar))).get();
 
         // Register the local repo with a content filter so it only
         // serves our synthetic coordinate.
@@ -127,6 +129,36 @@ public final class GameSourceAttachConfigurator implements Configurator {
         // before any task that resolves compileClasspath.
         project.getTasks().withType(JavaCompile.class).configureEach(task ->
                 task.dependsOn(patchTask));
+    }
+
+    /**
+     * Seeds the placeholder from inside a {@link ValueSource} so the
+     * "is it there yet?" probe never lands in the configuration cache as
+     * a file-system input.
+     *
+     * <p>Checking inline invalidated the entry this configurator had just
+     * created: Gradle recorded the JAR as absent, the same configuration
+     * pass then wrote it, and the next invocation reported the file as
+     * newly created and re-ran configuration. Every consumer paid a
+     * second configuration phase on a fresh checkout. A ValueSource is
+     * judged by its obtained value instead, and this one returns a path
+     * that never changes.
+     */
+    public abstract static class SeedPlaceholderJar
+            implements ValueSource<String, SeedPlaceholderJar.Params> {
+
+        public interface Params extends ValueSourceParameters {
+            RegularFileProperty getJarFile();
+        }
+
+        @Override
+        public String obtain() {
+            File jarFile = getParameters().getJarFile().get().getAsFile();
+            if (!jarFile.isFile()) {
+                writePlaceholderJar(jarFile);
+            }
+            return jarFile.getAbsolutePath();
+        }
     }
 
     private static void writePlaceholderJar(File jarFile) {
