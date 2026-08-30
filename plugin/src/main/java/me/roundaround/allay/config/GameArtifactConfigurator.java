@@ -6,6 +6,7 @@ import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.game.ExtractNativesTask;
 import me.roundaround.allay.game.FetchAssetIndexTask;
 import me.roundaround.allay.game.FetchAssetsTask;
+import me.roundaround.allay.game.ExtractPackVersionTask;
 import me.roundaround.allay.game.FetchGameJarsTask;
 import me.roundaround.allay.game.FetchVersionManifestTask;
 import me.roundaround.allay.game.FetchVersionMetadataTask;
@@ -184,6 +185,17 @@ public final class GameArtifactConfigurator implements Configurator {
                             fetchMetadata.flatMap(FetchVersionMetadataTask::getOutputFile));
                     task.getClientJarFile().fileValue(paths.clientJar(version).toFile());
                     task.getServerJarFile().fileValue(paths.serverJar(version).toFile());
+                });
+
+        // pack_version sidecar: four integers read out of the client JAR so
+        // populateModResources can declare the resource pack format as a task
+        // input without fingerprinting a 250 MB jar. Root-project scoped like
+        // its siblings — one extraction per (machine, MC version).
+        ensureRegistered(
+                root, "extractPackVersion",
+                ExtractPackVersionTask.class, task -> {
+                    task.getClientJarFile().set(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile));
+                    task.getOutputFile().fileValue(paths.packVersion(version).toFile());
                 });
 
         //: register the `installertools` Configuration + the

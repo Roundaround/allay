@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import me.roundaround.allay.annotations.ScanResult;
 import me.roundaround.allay.dsl.BundledLibraryArtifact;
 import me.roundaround.allay.dsl.LibraryIdentity;
+import me.roundaround.allay.game.PackVersion;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
@@ -160,6 +161,18 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
 
     @Input
     public abstract Property<String> getLoaderId();
+
+    /**
+     * The {@code pack-version.json} sidecar
+     * {@code extractPackVersion} lifts out of the client JAR — the
+     * resource pack format this MC version declares for itself. A file
+     * input rather than a plain {@code @Input int} so the number is
+     * always the game's own answer for the version being built, never a
+     * value carried in the plugin.
+     */
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    public abstract RegularFileProperty getPackVersionFile();
 
     /**
      * DSL-supplied mod description from {@code allay.description}.
@@ -382,11 +395,14 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
                 additionalDirs.add(extra.toPath());
             }
         }
+        PackVersion packVersion = PackVersion.fromJson(
+                Files.readString(getPackVersionFile().get().getAsFile().toPath()));
         PackMetadataWriter.writeIfMissing(
                 resourcesDir,
                 additionalDirs,
                 getModDescription().getOrNull(),
                 modId,
+                packVersion,
                 outputDir);
 
         // Step 2: mod manifest patching (loader-specific dispatch).

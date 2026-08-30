@@ -3,6 +3,7 @@ package me.roundaround.allay.resources;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import me.roundaround.allay.game.PackVersion;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -37,16 +38,6 @@ import java.util.List;
  */
 public final class PackMetadataWriter {
 
-    /**
-     * Resource pack format for MC 26.1, taken from the client jar's
-     * internal {@code version.json}'s {@code pack_version.resource_major}.
-     * Allay targets MC 26.1+, so hardcoding the
-     * current value matches the supported surface. Future MC releases
-     * need a one-line bump here (and a lookup table when more than one
-     * version is in flight).
-     */
-    private static final int PACK_FORMAT_MC_26_1 = 84;
-
     private static final String FILENAME = "pack.mcmeta";
 
     private PackMetadataWriter() {
@@ -71,6 +62,10 @@ public final class PackMetadataWriter {
      * @param fallbackName Last-ditch description when neither
      *                     {@code description} nor an authored pack.mcmeta
      *                     is available — typically the modId.
+     * @param packVersion The targeted Minecraft version's own pack format
+     *                    numbers, read from its client JAR. Never a
+     *                    hardcoded default — the values differ per MC
+     *                    release and Allay builds every supported one.
      * @param outputDir Populate task output root; the file lands at
      *                  {@code outputDir/pack.mcmeta}.
      */
@@ -79,13 +74,14 @@ public final class PackMetadataWriter {
             List<Path> additionalResourcesDirs,
             String description,
             String fallbackName,
+            PackVersion packVersion,
             Path outputDir) throws IOException {
         if (consumerAuthored(primaryResourcesDir, additionalResourcesDirs)) {
             return;
         }
         Files.createDirectories(outputDir);
         Path target = outputDir.resolve(FILENAME);
-        Files.writeString(target, buildContent(description, fallbackName));
+        Files.writeString(target, buildContent(description, fallbackName, packVersion));
     }
 
     private static boolean consumerAuthored(Path primary, List<Path> additional) {
@@ -100,22 +96,22 @@ public final class PackMetadataWriter {
         return false;
     }
 
-    private static String buildContent(String description, String fallbackName) {
+    private static String buildContent(String description, String fallbackName, PackVersion packVersion) {
         String resolved = description == null || description.isBlank() ? fallbackName : description;
         JsonObject pack = new JsonObject();
         pack.addProperty("description", resolved);
-        pack.addProperty("pack_format", PACK_FORMAT_MC_26_1);
-        // MC 26.1's strict parser requires min_format + max_format on any
-        // pack declaring pack_format > 64 (the cutoff at which the
+        pack.addProperty("pack_format", packVersion.resourceMajor());
+        // MC's strict parser requires min_format + max_format on any pack
+        // declaring pack_format > 64 (the cutoff at which the
         // [major, minor] compat-range fields became mandatory). Without
         // them MC logs "Pack declares support for version newer than 64,
         // but is missing mandatory fields min_format and max_format" and
-        // falls back to a default pack type. Pin both to the current
-        // major with minor=0; widening the range is a consumer concern,
-        // and a consumer that needs it can hand-author pack.mcmeta to
-        // suppress this writer entirely.
-        pack.add("min_format", formatRange(PACK_FORMAT_MC_26_1, 0));
-        pack.add("max_format", formatRange(PACK_FORMAT_MC_26_1, 0));
+        // falls back to a default pack type. Both pin to the exact version
+        // built against; widening the range is a consumer concern, and a
+        // consumer that needs it can hand-author pack.mcmeta to suppress
+        // this writer entirely.
+        pack.add("min_format", formatRange(packVersion.resourceMajor(), packVersion.resourceMinor()));
+        pack.add("max_format", formatRange(packVersion.resourceMajor(), packVersion.resourceMinor()));
         JsonObject root = new JsonObject();
         root.add("pack", pack);
         return new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);

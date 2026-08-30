@@ -17,6 +17,7 @@ import java.nio.file.Path;
  *     version.json
  *     client.jar
  *     server.jar
+ *     pack-version.json               (pack_version lifted from client.jar)
  *   assets/
  *     indexes/{indexId}.json
  *     objects/{2-char-prefix}/{full-hash}
@@ -59,6 +60,16 @@ public final class GameCachePaths {
 
     public Path serverJar(String id) {
         return root.resolve("versions").resolve(id).resolve("server.jar");
+    }
+
+    /**
+     * Sidecar holding the {@code pack_version} block lifted out of
+     * {@link #clientJar(String)}'s internal {@code version.json}, written
+     * by {@link ExtractPackVersionTask}. Kept beside the JAR it was read
+     * from so {@code cleanGameArtifacts} evicts both together.
+     */
+    public Path packVersion(String id) {
+        return root.resolve("versions").resolve(id).resolve("pack-version.json");
     }
 
     /**

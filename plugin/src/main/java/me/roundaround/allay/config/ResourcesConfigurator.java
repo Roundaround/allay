@@ -5,6 +5,7 @@ import me.roundaround.allay.AllayVersion;
 import me.roundaround.allay.annotations.ProcessAnnotationsTask;
 import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
+import me.roundaround.allay.game.ExtractPackVersionTask;
 import me.roundaround.allay.resources.PopulateModResourcesTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
@@ -97,6 +98,15 @@ public final class ResourcesConfigurator implements Configurator {
                     task.getAllayVersion().set(AllayVersion.read());
                     task.getFabricApiVersion().set(properties.resolvedFabricVersion());
                     task.getLoaderId().set(activeLoader.id());
+                    // Pack format comes from the game, not from Allay.
+                    // extractPackVersion lives on the root project (registered
+                    // by GameArtifactConfigurator, which runs earlier in the
+                    // chain), so every loader subproject shares one extraction.
+                    TaskProvider<ExtractPackVersionTask> extractPackVersion =
+                            project.getRootProject().getTasks().named(
+                                    "extractPackVersion", ExtractPackVersionTask.class);
+                    task.getPackVersionFile().set(
+                            extractPackVersion.flatMap(ExtractPackVersionTask::getOutputFile));
                     task.getModManifestPath().set(activeLoader.modManifestPath());
                     // Hoisted identity-level properties.
                     // Wired as Provider chains so the umbrella → loader-subproject
