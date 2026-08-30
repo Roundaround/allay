@@ -27,6 +27,7 @@ import me.roundaround.allay.config.ResourcesConfigurator;
 import me.roundaround.allay.config.RunConfigConfigurator;
 import me.roundaround.allay.config.SourcesConfigurator;
 import me.roundaround.allay.config.StandardTasksConfigurator;
+import me.roundaround.allay.config.VerifyDerivedVersionsConfigurator;
 import me.roundaround.allay.config.VersionsConfigurator;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Plugin;
@@ -218,6 +219,13 @@ public class AllayPlugin implements Plugin<Project> {
                 // populateModResources can reference the processAnnotations task by name
                 // when wiring its scanResultFile input.
                 new ResourcesConfigurator(properties, activeLoader),
+                // Regression gate for the version-agnostic model: compares
+                // the values this build derived from minecraft_version
+                // against what that Minecraft release's own metadata says.
+                // Must run AFTER ResourcesConfigurator — populateModResources
+                // is both its input and the task that produces the output it
+                // checks.
+                new VerifyDerivedVersionsConfigurator(properties, activeLoader),
                 new DevWorldConfigurator(),
                 new InterfaceInjectionsConfigurator(activeLoader),
                 // Source-generation: hoists `genGameSources`
@@ -374,6 +382,19 @@ public class AllayPlugin implements Plugin<Project> {
                         + "  This task must be run after every minecraft_version change.\n"
                         + "  Until then this project is configured as version-resolve-only.",
                 VersionDefaults.SENTINEL, mc);
+
+        // Placeholder for the CI-facing verify task. Its whole point is
+        // to catch a build that configured no loader chain, and degraded
+        // mode is exactly that state — but with the task unregistered,
+        // asking for it fails with Gradle's "task not found", which says
+        // nothing about the empty version cache. Registering a no-op here
+        // lets task selection succeed so the whenReady check below reports
+        // the actionable reason instead.
+        project.getTasks().register(VerifyDerivedVersionsConfigurator.TASK_NAME, task -> {
+            task.setGroup(AllayTaskGroups.SETUP);
+            task.setDescription(
+                    "Unavailable: this project is in version-resolve-only mode.");
+        });
 
         String projectPath = project.getPath();
         project.getGradle().getTaskGraph().whenReady(graph -> {

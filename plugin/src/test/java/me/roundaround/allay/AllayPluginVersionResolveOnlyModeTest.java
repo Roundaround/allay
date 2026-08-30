@@ -49,5 +49,10 @@ class AllayPluginVersionResolveOnlyModeTest {
                 "degraded mode still yields a valid Java project for the IDE");
         assertFalse(project.getTasks().getNames().contains("patchGameJarForInjection"),
                 "the per-loader configurator chain must be skipped in resolve-only mode");
+        // The CI-facing verify task exists here purely so asking for it
+        // fails with the empty-version-cache message rather than Gradle's
+        // "task not found", which says nothing about the cause.
+        assertTrue(project.getTasks().getNames().contains("allayVerifyDerivedVersions"),
+                "the verify task must stay selectable so degraded mode reports its own reason");
     }
 }
