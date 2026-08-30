@@ -90,10 +90,19 @@ dependencies {
     "functionalTestImplementation"(sourceSets["main"].output)
 }
 
+val javaToolchains = extensions.getByType<JavaToolchainService>()
+
 val functionalTest by tasks.registering(Test::class) {
     testClassesDirs = functionalTestSourceSet.output.classesDirs
     classpath = functionalTestSourceSet.runtimeClasspath
     useJUnitPlatform()
+    // TestKit spawns its inner builds on the runner's JVM, and those builds
+    // compile consumer sources at Allay's default java_version (25) through
+    // `options.release` — which javac 17 cannot emit. The plugin itself must
+    // stay on 17 for Gradle compatibility, so only the runner moves.
+    javaLauncher.set(javaToolchains.launcherFor {
+        languageVersion.set(JavaLanguageVersion.of(25))
+    })
 }
 
 gradlePlugin.testSourceSets.add(functionalTestSourceSet)
