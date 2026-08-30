@@ -119,7 +119,30 @@ class TomlManifestPatcherTest {
         assertEquals("BOTH", first.get("side"));
         TomlTable second = deps.get(1);
         assertEquals("minecraft", second.get("modId"));
-        assertEquals("[26.1,)", second.get("versionRange"));
+        // Bounded to the 26.1 minor line, matching what the Fabric patcher
+        // emits as "26.1.*". An open "[26.1,)" would let this jar load on
+        // 26.2 and crash there.
+        assertEquals("[26.1,26.2)", second.get("versionRange"));
+    }
+
+    @Test
+    void minecraftDependencyIsBoundedToItsMinorLine() {
+        assertEquals("[26.1,26.2)", TomlManifestPatcher.deriveMinecraftVersionRange("26.1"));
+        assertEquals("[26.2,26.3)", TomlManifestPatcher.deriveMinecraftVersionRange("26.2"));
+        // Patch releases share their minor's compatibility line, exactly as
+        // Fabric's "26.1.*" accepts 26.1.0 through 26.1.n.
+        assertEquals("[26.1,26.2)", TomlManifestPatcher.deriveMinecraftVersionRange("26.1.2"));
+        // Minor rollover into the next major-ish segment stays arithmetic;
+        // MC has no semantic major boundary these ranges could straddle.
+        assertEquals("[26.9,26.10)", TomlManifestPatcher.deriveMinecraftVersionRange("26.9"));
+    }
+
+    @Test
+    void unboundableVersionsFallBackToAnOpenRange() {
+        // Snapshot ids have no numeric minor to increment. An open range is
+        // wrong-ish but honest; inventing a bound would be worse.
+        assertEquals("[26w14a,)", TomlManifestPatcher.deriveMinecraftVersionRange("26w14a"));
+        assertEquals("[0,)", TomlManifestPatcher.deriveMinecraftVersionRange(null));
     }
 
     @Test

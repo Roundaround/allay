@@ -218,6 +218,40 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         return "[" + major + ",)";
     }
 
+    /**
+     * Bounds the {@code minecraft} dependency to the minor line the mod
+     * was built against — {@code 26.1} becomes {@code [26.1,26.2)}.
+     *
+     * <p>An open-ended {@code [26.1,)} would let a 26.1 build load on
+     * 26.2 and every release after it, which is exactly the crash the
+     * range exists to prevent. This mirrors what the Fabric patcher
+     * already emits via {@code Util.replacePatchWithWildcard}
+     * ({@code 26.1.*}): same accepted set, expressed in Maven range
+     * syntax. Patch components are dropped from the lower bound for the
+     * same reason Fabric drops them — {@code 26.1.2} and {@code 26.1}
+     * are one compatibility line.
+     *
+     * <p>Falls back to an open range only when the version has no
+     * numeric minor to increment (a snapshot id like {@code 26w14a}),
+     * where no bound can be computed honestly.
+     */
+    static String deriveMinecraftVersionRange(String minecraftVersion) {
+        if (minecraftVersion == null || minecraftVersion.isBlank()) {
+            return "[0,)";
+        }
+        String[] parts = minecraftVersion.split("\\.");
+        if (parts.length >= 2) {
+            try {
+                int minor = Integer.parseInt(parts[1]);
+                return "[" + parts[0] + "." + parts[1] + ","
+                        + parts[0] + "." + (minor + 1) + ")";
+            } catch (NumberFormatException ignored) {
+                // Non-numeric minor — fall through to the open range.
+            }
+        }
+        return "[" + minecraftVersion + ",)";
+    }
+
     private String deriveDependencyVersionRange(String version) {
         if ("neoforge".equals(loaderDependencyId)) {
             int lastDot = version.lastIndexOf('.');
@@ -461,7 +495,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
             deps.add(buildDependency(loaderDependencyId, deriveDependencyVersionRange(context.loaderVersion())));
         }
         if (!existingDepIds.contains("minecraft")) {
-            deps.add(buildDependency("minecraft", "[" + context.minecraftVersion() + ",)"));
+            deps.add(buildDependency("minecraft", deriveMinecraftVersionRange(context.minecraftVersion())));
         }
         config.set(depPath, deps);
     }
