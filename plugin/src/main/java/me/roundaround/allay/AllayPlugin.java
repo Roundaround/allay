@@ -33,6 +33,7 @@ import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class AllayPlugin implements Plugin<Project> {
@@ -347,10 +348,7 @@ public class AllayPlugin implements Plugin<Project> {
      * doesn't resolve the Provider chain (that stays lazy for CC correctness).
      */
     private static boolean sentinelCacheMissing(AllayProperties properties) {
-        boolean hasSentinel = hasSentinelValue(properties.loaderVersion)
-                || hasSentinelValue(properties.fabricVersion)
-                || hasSentinelValue(properties.modMenuVersion);
-        if (!hasSentinel) {
+        if (sentinelProperties(properties).isEmpty()) {
             return false;
         }
 
@@ -373,15 +371,15 @@ public class AllayPlugin implements Plugin<Project> {
      */
     private static void enterVersionResolveOnlyMode(Project project, AllayProperties properties) {
         String mc = properties.minecraftVersion.get();
+        String offenders = String.join(", ", sentinelProperties(properties));
         project.getPluginManager().apply("java-library");
         project.getLogger().warn(
-                "Allay: one or more version properties use '{}' but no version data"
-                        + " exists for MC {}.\n"
+                "Allay: {} but no version data exists for MC {}.\n"
                         + "  Run `./gradlew allayResolveVersions` to fetch versions from"
                         + " the canonical mavens, then re-run your build.\n"
                         + "  This task must be run after every minecraft_version change.\n"
                         + "  Until then this project is configured as version-resolve-only.",
-                VersionDefaults.SENTINEL, mc);
+                offenders, mc);
 
         // Placeholder for the CI-facing verify task. Its whole point is
         // to catch a build that configured no loader chain, and degraded
@@ -403,12 +401,26 @@ public class AllayPlugin implements Plugin<Project> {
                     .anyMatch(task -> !task.getName().equals("allayResolveVersions"));
             if (hasOtherTask) {
                 throw new org.gradle.api.GradleException(
-                        "Allay could not resolve '" + VersionDefaults.SENTINEL + "' version"
-                                + " properties for project '" + projectPath + "': no version data"
-                                + " cached for MC " + mc + ".\n"
+                        "Allay could not resolve " + offenders + " for project '" + projectPath
+                                + "': no version data cached for MC " + mc + ".\n"
                                 + "Run `./gradlew allayResolveVersions` once, then re-run this build.");
             }
         });
+    }
+
+    /**
+     * The {@code <name>=latest} assignments actually present, in the order
+     * a consumer would find them in {@code gradle.properties}. Naming them
+     * is the difference between an error a reader can act on and one that
+     * sends them hunting through three files for which property is the
+     * offender.
+     */
+    private static List<String> sentinelProperties(AllayProperties properties) {
+        List<String> named = new ArrayList<>();
+        if (hasSentinelValue(properties.loaderVersion)) named.add("loader_version");
+        if (hasSentinelValue(properties.fabricVersion)) named.add("fabric_version");
+        if (hasSentinelValue(properties.modMenuVersion)) named.add("mod_menu_version");
+        return named.stream().map(name -> name + "=" + VersionDefaults.SENTINEL).toList();
     }
 
     private static boolean hasSentinelValue(org.gradle.api.provider.Provider<String> provider) {
