@@ -222,7 +222,7 @@ public final class GameArtifactConfigurator implements Configurator {
         // @OnlyIn. Registered unconditionally (lazy); only realized when a
         // Fabric subproject's patch / decompile task consumes its output.
         ensureStitchConfiguration(root);
-        ensureRegistered(
+        TaskProvider<MergeMinecraftJarsFabricTask> mergeJarsFabric = ensureRegistered(
                 root, "mergeMinecraftJarsFabric",
                 MergeMinecraftJarsFabricTask.class, task -> {
                     task.getClientJar().set(fetchGameJars.flatMap(FetchGameJarsTask::getClientJarFile));
@@ -340,11 +340,13 @@ public final class GameArtifactConfigurator implements Configurator {
                         });
                 p.getDependencies().add("runtimeOnly", p.files(launchClasspath));
             }
-            // Fabric: add joined JAR on runtimeOnly as a fallback for
-            // test runs (Fabric's launch profile doesn't include MC).
+            // Fabric: add the stitch-merged JAR on runtimeOnly as a fallback for
+            // test runs (Fabric's launch profile doesn't include MC). Same jar the
+            // compile patch, the decompile and runClient use — and the one
+            // linkGameSourcesFabric puts a -sources.jar beside for the IDE.
             if (activeLoader == LoaderProfile.FABRIC) {
                 p.getDependencies().add("runtimeOnly",
-                        p.files(mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar)));
+                        p.files(mergeJarsFabric.flatMap(MergeMinecraftJarsFabricTask::getJoinedJar)));
             }
         });
 
