@@ -10,6 +10,7 @@ import me.roundaround.allay.sources.GenGameSourcesTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import me.roundaround.allay.runs.LoaderProfile.DecompileProfile;
 import me.roundaround.allay.sources.GenPatchedGameSourcesTask;
+import me.roundaround.allay.sources.LinkRuntimeSourcesTask;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.plugins.JavaPluginExtension;
@@ -97,8 +98,43 @@ public final class SourcesConfigurator implements Configurator {
         ensureVineflowerConfiguration(root, profile);
         TaskProvider<GenGameSourcesTask> genGameSources =
                 ensureGenGameSourcesRegistered(root, paths, version, profile);
+        TaskProvider<LinkRuntimeSourcesTask> linkRuntimeSources =
+                ensureRuntimeSourcesLinkRegistered(root, paths, version, profile, genGameSources);
 
-        registerPatchedSourcesTask(project, genGameSources, version, profile);
+        registerPatchedSourcesTask(project, genGameSources, linkRuntimeSources, version, profile);
+    }
+
+    /**
+     * Idempotent registration of {@code linkGameSources{Profile}} on the root
+     * project: drops the decompile output beside the raw game jar the runtime
+     * classpath carries as a file dependency, named {@code <jar>-sources.jar},
+     * which is the one place IntelliJ looks for a file dependency's sources.
+     * Fabric only for now — its runtime jar is the shared-cache joined jar;
+     * NeoForge / Forge run the loader install's binpatched jar, whose sibling
+     * would need the install dir (AL-083 follow-up). Returns {@code null} when
+     * the profile has no such jar.
+     */
+    private static @Nullable TaskProvider<LinkRuntimeSourcesTask> ensureRuntimeSourcesLinkRegistered(
+            Project root, GameCachePaths paths, String version, DecompileProfile profile,
+            TaskProvider<GenGameSourcesTask> genGameSources) {
+        if (profile != DecompileProfile.FABRIC) {
+            return null;
+        }
+        TaskContainer tasks = root.getTasks();
+        String taskName = "linkGameSources" + profile.pascalCase();
+        if (tasks.getNames().contains(taskName)) {
+            return tasks.named(taskName, LinkRuntimeSourcesTask.class);
+        }
+        Path runtimeJar = paths.joinedFabricJar(version);
+        String jarName = runtimeJar.getFileName().toString();
+        Path sibling = runtimeJar.resolveSibling(jarName.replaceFirst("\\.jar$", "") + "-sources.jar");
+        return tasks.register(taskName, LinkRuntimeSourcesTask.class, task -> {
+            task.setGroup(AllayTaskGroups.SETUP);
+            task.setDescription("Place the decompiled game sources next to the runtime game jar as "
+                    + sibling.getFileName() + " so the IDE attaches them to the runtime library too.");
+            task.getSourcesJar().set(genGameSources.flatMap(GenGameSourcesTask::getSourcesJar));
+            task.getSiblingSourcesJar().fileValue(sibling.toFile());
+        });
     }
 
     /**
@@ -185,6 +221,7 @@ public final class SourcesConfigurator implements Configurator {
      */
     private void registerPatchedSourcesTask(
             Project project, TaskProvider<GenGameSourcesTask> genGameSources,
+            @Nullable TaskProvider<LinkRuntimeSourcesTask> linkRuntimeSources,
             String version, DecompileProfile profile) {
         File patchedDir = new File(project.getProjectDir(), ".gradle/allay/game/versions/" + version);
         File patchedJar = new File(patchedDir, "client-sources.jar");
@@ -208,6 +245,9 @@ public final class SourcesConfigurator implements Configurator {
                     task.getPatchedSourcesJar().fileValue(patchedJar);
                     task.getReportDir().set(new File(patchedDir, "report"));
                     task.getStripDistMarkerAnnotations().set(needsDistMarkerStrip);
+                    if (linkRuntimeSources != null) {
+                        task.dependsOn(linkRuntimeSources);
+                    }
                 });
 
         project.afterEvaluate(p -> {
