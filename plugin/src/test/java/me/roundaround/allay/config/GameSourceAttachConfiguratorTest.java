@@ -3,6 +3,7 @@ package me.roundaround.allay.config;
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.gamepatch.PatchGameJarForInjectionTask;
 import org.gradle.api.Project;
+import org.gradle.plugins.ide.idea.model.IdeaModel;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -57,6 +58,15 @@ class GameSourceAttachConfiguratorTest {
 
         assertEquals("real patched jar bytes", Files.readString(jar.toPath()),
                 "an already-produced patched jar must never be replaced by a placeholder");
+    }
+
+    @Test
+    void asksIntellijToDownloadSources() throws Exception {
+        Project project = projectWithMinecraftVersion("26.1");
+        new GameSourceAttachConfigurator(AllayProperties.read(project)).apply(project);
+        IdeaModel idea = project.getExtensions().getByType(IdeaModel.class);
+        assertTrue(idea.getModule().isDownloadSources(),
+                "IntelliJ only attaches the repo's -sources.jar when the module opts in (what Loom did)");
     }
 
     private Project projectWithMinecraftVersion(String minecraftVersion) throws Exception {

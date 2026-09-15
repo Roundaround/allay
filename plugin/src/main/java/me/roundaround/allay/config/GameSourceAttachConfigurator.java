@@ -9,6 +9,7 @@ import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.ValueSource;
 import org.gradle.api.provider.ValueSourceParameters;
 import org.gradle.api.tasks.TaskProvider;
+import org.gradle.plugins.ide.idea.model.IdeaModel;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.jetbrains.annotations.Nullable;
 
@@ -123,6 +124,12 @@ public final class GameSourceAttachConfigurator implements Configurator {
         // sync sees it during initial project evaluation.
         project.getDependencies().add("compileOnly",
                 REPO_GROUP + ":" + artifact + ":" + version);
+
+        // IntelliJ's Gradle importer only fetches -sources.jar for Maven
+        // coordinates when the module asks for it; Loom did this too.
+        project.getPluginManager().apply("idea");
+        IdeaModel idea = project.getExtensions().getByType(IdeaModel.class);
+        idea.getModule().setDownloadSources(true);
 
         // The bytecode JAR must exist before compileClasspath resolves.
         // Wire an explicit dependsOn so Gradle runs the patching task
