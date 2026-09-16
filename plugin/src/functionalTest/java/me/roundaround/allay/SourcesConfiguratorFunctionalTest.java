@@ -108,6 +108,66 @@ class SourcesConfiguratorFunctionalTest {
     }
 
     @Test
+    void everyDecompileProfileGetsALinemapAndASourcesLinkTaskOnRoot() throws IOException {
+        // The line-mapped jar and the IDE's runtime-side sources are per decompile
+        // profile (NEOFORM and VANILLA decompile the same joined jar differently),
+        // hoisted next to genGameSources{Profile}; genPatchedGameSources pulls both in.
+        write(new File(projectDir, "settings.gradle.kts"), """
+                rootProject.name = "allay-sources-test"
+                include("fabric", "neoforge", "forge")
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+        for (String loader : new String[]{"fabric", "neoforge", "forge"}) {
+            File loaderDir = new File(projectDir, loader);
+            assertTrue(loaderDir.mkdirs() || loaderDir.isDirectory());
+            write(new File(loaderDir, "build.gradle.kts"), """
+                    plugins { id("me.roundaround.allay") }
+                    """);
+            write(new File(loaderDir, "gradle.properties"), "loader=" + loader + "\n");
+        }
+        write(new File(projectDir, "build.gradle.kts"), """
+                plugins { id("me.roundaround.allay") }
+
+                tasks.register("listLinemapTasks") {
+                    val names = rootProject.tasks.names.filter {
+                        it.startsWith("linemapGameJar") || it.startsWith("linkGameSources")
+                    }
+                    val deps = subprojects.map { sub ->
+                        sub.path + " -> " + sub.tasks.getByName("genPatchedGameSources")
+                                .taskDependencies.getDependencies(null).map { it.name }.sorted()
+                    }
+                    doLast {
+                        names.forEach { println("ROOT_TASK: " + it) }
+                        deps.forEach { println("PATCHED_DEPS: " + it) }
+                    }
+                }
+                """);
+
+        BuildResult result = run("listLinemapTasks");
+        String out = result.getOutput();
+
+        for (String profile : new String[]{"Fabric", "Neoform", "Vanilla"}) {
+            assertTrue(out.contains("ROOT_TASK: linemapGameJar" + profile),
+                    "linemapGameJar" + profile + " hoisted onto root: " + out);
+            assertTrue(out.contains("ROOT_TASK: linkGameSources" + profile),
+                    "linkGameSources" + profile + " hoisted onto root: " + out);
+        }
+        assertTrue(out.contains("PATCHED_DEPS: :neoforge -> ")
+                        && out.lines().anyMatch(l -> l.startsWith("PATCHED_DEPS: :neoforge")
+                        && l.contains("linemapGameJarNeoform") && l.contains("linkGameSourcesNeoform")),
+                "NeoForge genPatchedGameSources depends on its profile's linemap + link: " + out);
+        assertTrue(out.lines().anyMatch(l -> l.startsWith("PATCHED_DEPS: :forge")
+                        && l.contains("linemapGameJarVanilla") && l.contains("linkGameSourcesVanilla")),
+                "Forge genPatchedGameSources depends on its profile's linemap + link: " + out);
+    }
+
+    @Test
     void vineflowerConfigurationIsRegisteredOnRootProject() throws IOException {
         // `loader` defaults to fabric, and Fabric decompiles its own
         // stitch-merged jar under the FABRIC profile — plain Vineflower,

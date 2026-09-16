@@ -250,7 +250,7 @@ public class AllayPlugin implements Plugin<Project> {
                 // JAR has to be off `minecraft` before this configurator
                 // adds the patched JAR to compileOnly, otherwise both
                 // raw and patched land on the compile classpath together).
-                new PatchGameJarConfigurator(properties),
+                new PatchGameJarConfigurator(properties, activeLoader),
                 // IDE source attachment: rewrites patched bytecode +
                 // sources output paths into a local Maven repo layout so
                 // IntelliJ auto-discovers the -sources.jar during sync.

@@ -10,7 +10,7 @@ import me.roundaround.allay.game.ExtractPackVersionTask;
 import me.roundaround.allay.game.FetchGameJarsTask;
 import me.roundaround.allay.game.FetchVersionManifestTask;
 import me.roundaround.allay.game.FetchVersionMetadataTask;
-import me.roundaround.allay.game.FabricGameJar;
+import me.roundaround.allay.game.GameJar;
 import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.MergeMinecraftJarsFabricTask;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
@@ -339,6 +339,26 @@ public final class GameArtifactConfigurator implements Configurator {
                                                 + rf.getAsFile(), e);
                             }
                         });
+                // The install's Minecraft jars (the vanilla jar every launch profile
+                // ends with, plus Forge's binpatched client jar) carry Mojang line
+                // numbers and have no sources, so IntelliJ would wrap them as a
+                // second Minecraft library that mixin-target navigation resolves
+                // into. Show the IDE the line-mapped joined jar instead once it
+                // exists; runClient still launches the real install
+                // (RunConfigConfigurator).
+                String loaderVersion = properties.resolvedLoaderVersion().get();
+                Path installDir = LoaderInstallConfigurator.installCacheRoot(
+                        root.getGradle().getGradleUserHomeDir().toPath(), activeLoader.id(), loaderVersion, version);
+                java.util.Set<File> minecraftJars = new java.util.HashSet<>();
+                minecraftJars.add(installDir.resolve("versions").resolve(version).resolve(version + ".jar").toFile());
+                if (LoaderInstallConfigurator.installProducesPatchedMinecraftJar(activeLoader)) {
+                    minecraftJars.add(installDir.resolve(LoaderInstallConfigurator.patchedMinecraftJarRelativePath(
+                            activeLoader, loaderVersion, version)).toFile());
+                }
+                File linemappedJar = paths.joinedLinemappedJar(
+                        version, activeLoader.decompileProfile().id()).toFile();
+                launchClasspath = launchClasspath.map(files ->
+                        GameJar.withLinemappedMinecraft(files, minecraftJars, linemappedJar));
                 p.getDependencies().add("runtimeOnly", p.files(launchClasspath));
             }
             // Fabric: add the stitch-merged JAR on runtimeOnly as a fallback for
@@ -346,10 +366,11 @@ public final class GameArtifactConfigurator implements Configurator {
             // compile patch, the decompile and runClient use — and the one
             // linkGameSourcesFabric puts a -sources.jar beside for the IDE.
             if (activeLoader == LoaderProfile.FABRIC) {
-                p.getDependencies().add("runtimeOnly", p.files(FabricGameJar.preferLinemapped(
+                String fabricProfile = LoaderProfile.FABRIC.decompileProfile().id();
+                p.getDependencies().add("runtimeOnly", p.files(GameJar.preferLinemapped(
                         p.getProviders(),
                         paths.joinedFabricJar(version).toFile(),
-                        paths.joinedFabricLinemappedJar(version).toFile())).builtBy(mergeJarsFabric));
+                        paths.joinedLinemappedJar(version, fabricProfile).toFile())).builtBy(mergeJarsFabric));
             }
         });
 

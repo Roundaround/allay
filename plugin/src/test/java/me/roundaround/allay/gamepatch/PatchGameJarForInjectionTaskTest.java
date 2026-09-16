@@ -155,6 +155,32 @@ class PatchGameJarForInjectionTaskTest {
         }
     }
 
+    @Test
+    void patchesTheLinemappedTwinWhenItExistsAtExecutionTime() throws IOException {
+        Path rawJar = tempDir.resolve("joined.jar");
+        writeJar(rawJar, Map.of("which.txt", "plain".getBytes(StandardCharsets.UTF_8)));
+        Path linemappedJar = tempDir.resolve("joined-linemapped.jar");
+        Path srcRoot = tempDir.resolve("src/main/java");
+        Files.createDirectories(srcRoot);
+
+        Project project = ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build();
+        PatchGameJarForInjectionTask task = project.getTasks().create(
+                "patchGameJarForInjection", PatchGameJarForInjectionTask.class);
+        task.getRawClientJar().set(rawJar.toFile());
+        task.getLinemappedClientJar().from(linemappedJar.toFile());
+        task.getSourceRoots().from(srcRoot.toFile());
+        task.getPatchedJar().set(tempDir.resolve("out.jar").toFile());
+
+        // Not there yet (fresh clone): the plain merge is patched.
+        task.patch();
+        assertEquals("plain", new String(readJar(tempDir.resolve("out.jar")).get("which.txt"), StandardCharsets.UTF_8));
+
+        // Produced later in the same build (allaySetup): the twin wins without reconfiguration.
+        writeJar(linemappedJar, Map.of("which.txt", "linemapped".getBytes(StandardCharsets.UTF_8)));
+        task.patch();
+        assertEquals("linemapped", new String(readJar(tempDir.resolve("out.jar")).get("which.txt"), StandardCharsets.UTF_8));
+    }
+
     private static byte[] makeClass(String internalName, int access, String[] interfaces) {
         ClassWriter w = new ClassWriter(0);
         w.visit(Opcodes.V17, access, internalName, null, "java/lang/Object", interfaces);

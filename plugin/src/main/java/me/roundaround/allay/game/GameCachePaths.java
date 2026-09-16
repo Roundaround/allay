@@ -96,9 +96,22 @@ public final class GameCachePaths {
         return root.resolve("versions").resolve(id).resolve("joined-fabric.jar");
     }
 
-    /** {@link #joinedFabricJar} with its LineNumberTables rewritten onto the decompiled sources (Loom's -linemapped). */
-    public Path joinedFabricLinemappedJar(String id) {
-        return root.resolve("versions").resolve(id).resolve("joined-fabric-linemapped.jar");
+    /**
+     * The merged jar a decompile profile reads and its consumers compile
+     * against: Fabric's stitch merge for {@code fabric}, installertools'
+     * joined jar for {@code neoform} and {@code vanilla}.
+     */
+    public Path joinedJar(String id, String decompileProfileId) {
+        return "fabric".equals(decompileProfileId) ? joinedFabricJar(id) : joinedJar(id);
+    }
+
+    /**
+     * {@link #joinedJar(String, String)} with its LineNumberTables rewritten
+     * onto that profile's decompiled sources (Loom's {@code -linemapped.jar}).
+     * Per profile because each profile's decompile lays lines out differently.
+     */
+    public Path joinedLinemappedJar(String id, String decompileProfileId) {
+        return root.resolve("versions").resolve(id).resolve("joined-" + decompileProfileId + "-linemapped.jar");
     }
 
     public Path assetIndex(String indexId) {

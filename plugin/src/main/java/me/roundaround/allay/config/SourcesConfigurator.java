@@ -14,7 +14,9 @@ import me.roundaround.allay.sources.LinemapGameJarTask;
 import me.roundaround.allay.sources.LinkRuntimeSourcesTask;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.file.RegularFile;
 import org.gradle.api.plugins.JavaPluginExtension;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.TaskContainer;
 import org.gradle.api.tasks.TaskProvider;
@@ -109,50 +111,43 @@ public final class SourcesConfigurator implements Configurator {
 
     /**
      * Idempotent registration of {@code linemapGameJar{Profile}} on the root
-     * project: the stitch-merged jar with LineNumberTables rewritten onto the
-     * decompiled sources (Loom's {@code -linemapped.jar}). Every consumer of
-     * the Fabric game jar prefers it once it exists — see
-     * {@link me.roundaround.allay.game.FabricGameJar}. Fabric only for now.
+     * project: the profile's merged jar with LineNumberTables rewritten onto
+     * its decompiled sources (Loom's {@code -linemapped.jar}). Every consumer
+     * of the merged jar prefers it once it exists — see
+     * {@link me.roundaround.allay.game.GameJar}. One per profile because the
+     * NEOFORM and VANILLA decompiles of the same joined jar lay lines out
+     * differently.
      */
-    private static @Nullable TaskProvider<LinemapGameJarTask> ensureLinemapRegistered(
+    private static TaskProvider<LinemapGameJarTask> ensureLinemapRegistered(
             Project root, GameCachePaths paths, String version, DecompileProfile profile,
             TaskProvider<GenGameSourcesTask> genGameSources) {
-        if (profile != DecompileProfile.FABRIC) {
-            return null;
-        }
         TaskContainer tasks = root.getTasks();
         String taskName = "linemapGameJar" + profile.pascalCase();
         if (tasks.getNames().contains(taskName)) {
             return tasks.named(taskName, LinemapGameJarTask.class);
         }
-        TaskProvider<MergeMinecraftJarsFabricTask> mergeJarsFabric =
-                tasks.named("mergeMinecraftJarsFabric", MergeMinecraftJarsFabricTask.class);
         return tasks.register(taskName, LinemapGameJarTask.class, task -> {
             task.setGroup(AllayTaskGroups.SETUP);
-            task.setDescription("Rewrite the merged game jar's line numbers onto the decompiled sources"
-                    + " (debugger + mixin-target navigation land on the right line).");
-            task.getGameJar().set(mergeJarsFabric.flatMap(MergeMinecraftJarsFabricTask::getJoinedJar));
+            task.setDescription("Rewrite the merged game jar's line numbers onto the " + profile.id()
+                    + " decompiled sources (debugger + mixin-target navigation land on the right line).");
+            task.getGameJar().set(mergedJar(tasks, profile));
             task.getSourcesJar().set(genGameSources.flatMap(GenGameSourcesTask::getSourcesJar));
-            task.getLinemappedJar().fileValue(paths.joinedFabricLinemappedJar(version).toFile());
+            task.getLinemappedJar().fileValue(paths.joinedLinemappedJar(version, profile.id()).toFile());
         });
     }
 
     /**
      * Idempotent registration of {@code linkGameSources{Profile}} on the root
-     * project: drops the decompile output beside the raw game jar the runtime
-     * classpath carries as a file dependency, named {@code <jar>-sources.jar},
-     * which is the one place IntelliJ looks for a file dependency's sources.
-     * Fabric only for now — its runtime jar is the shared-cache joined jar;
-     * NeoForge / Forge run the loader install's binpatched jar, whose sibling
-     * would need the install dir (AL-083 follow-up). Returns {@code null} when
-     * the profile has no such jar.
+     * project: drops the decompile output beside the merged jars the IDE wraps
+     * as plain file dependencies, named {@code <jar>-sources.jar} — the one
+     * place IntelliJ looks for a file dependency's sources. Fabric's plain
+     * stitch jar rides {@code runtimeOnly} directly, so it gets a sibling too;
+     * NEOFORM and VANILLA share {@code joined.jar} (one sibling could not
+     * serve both decompiles) and only their line-mapped jars reach the IDE.
      */
-    private static @Nullable TaskProvider<LinkRuntimeSourcesTask> ensureRuntimeSourcesLinkRegistered(
+    private static TaskProvider<LinkRuntimeSourcesTask> ensureRuntimeSourcesLinkRegistered(
             Project root, GameCachePaths paths, String version, DecompileProfile profile,
             TaskProvider<GenGameSourcesTask> genGameSources) {
-        if (profile != DecompileProfile.FABRIC) {
-            return null;
-        }
         TaskContainer tasks = root.getTasks();
         String taskName = "linkGameSources" + profile.pascalCase();
         if (tasks.getNames().contains(taskName)) {
@@ -160,14 +155,25 @@ public final class SourcesConfigurator implements Configurator {
         }
         return tasks.register(taskName, LinkRuntimeSourcesTask.class, task -> {
             task.setGroup(AllayTaskGroups.SETUP);
-            task.setDescription("Place the decompiled game sources next to the runtime game jars as "
-                    + "<jar>-sources.jar so the IDE attaches them to the runtime library too.");
+            task.setDescription("Place the " + profile.id() + " decompiled game sources next to the game jars "
+                    + "the IDE wraps as <jar>-sources.jar so it attaches them to the runtime library too.");
             task.getSourcesJar().set(genGameSources.flatMap(GenGameSourcesTask::getSourcesJar));
-            // both the plain and the line-mapped jar: whichever the IDE currently wraps
             task.getSiblingSourcesJars().from(
-                    sourcesSibling(paths.joinedFabricJar(version)).toFile(),
-                    sourcesSibling(paths.joinedFabricLinemappedJar(version)).toFile());
+                    sourcesSibling(paths.joinedLinemappedJar(version, profile.id())).toFile());
+            if (profile == DecompileProfile.FABRIC) {
+                task.getSiblingSourcesJars().from(sourcesSibling(paths.joinedFabricJar(version)).toFile());
+            }
         });
+    }
+
+    /** The merge task output a profile decompiles: Fabric's stitch merge, else installertools' joined jar. */
+    private static Provider<RegularFile> mergedJar(TaskContainer tasks, DecompileProfile profile) {
+        if (profile == DecompileProfile.FABRIC) {
+            return tasks.named("mergeMinecraftJarsFabric", MergeMinecraftJarsFabricTask.class)
+                    .flatMap(MergeMinecraftJarsFabricTask::getJoinedJar);
+        }
+        return tasks.named("mergeMinecraftJars", MergeMinecraftJarsTask.class)
+                .flatMap(MergeMinecraftJarsTask::getJoinedJar);
     }
 
     /**
@@ -221,25 +227,16 @@ public final class SourcesConfigurator implements Configurator {
             // Every profile decompiles a MERGED client+server jar so the IDE
             // sources carry server-side classes; only the merge tool and the
             // Vineflower config differ.
-            if (profile == DecompileProfile.FABRIC) {
-                // Fabric's own stitch-merged jar (@Environment), so the IDE
-                // sources match the compile jar and match Fabric Loom.
-                TaskProvider<MergeMinecraftJarsFabricTask> mergeJarsFabric =
-                        tasks.named("mergeMinecraftJarsFabric", MergeMinecraftJarsFabricTask.class);
-                task.getClientJar().set(mergeJarsFabric.flatMap(MergeMinecraftJarsFabricTask::getJoinedJar));
-            } else {
-                // NEOFORM (NeoForge) and VANILLA (Forge + no-loader default)
-                // both decompile installertools' joined jar; NEOFORM adds the
-                // plugin pack (@OnlyIn + unfinal params), VANILLA stays plain
-                // Vineflower (final params, no @OnlyIn — Forge's mcp_config
-                // baseline). Plain Vineflower ignores the merge's dist-manifest
-                // sidecar, so VANILLA's client classes decompile byte-identically
-                // to the old raw-client output (loader-patch context lines still
-                // match) and only gain the server-only classes.
-                TaskProvider<MergeMinecraftJarsTask> mergeJars =
-                        tasks.named("mergeMinecraftJars", MergeMinecraftJarsTask.class);
-                task.getClientJar().set(mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));
-            }
+            // Fabric: its own stitch-merged jar (@Environment), so the IDE sources
+            // match the compile jar and match Fabric Loom. NEOFORM (NeoForge) and
+            // VANILLA (Forge + no-loader default) both decompile installertools'
+            // joined jar; NEOFORM adds the plugin pack (@OnlyIn + unfinal params),
+            // VANILLA stays plain Vineflower (final params, no @OnlyIn — Forge's
+            // mcp_config baseline). Plain Vineflower ignores the merge's
+            // dist-manifest sidecar, so VANILLA's client classes decompile
+            // byte-identically to the old raw-client output (loader-patch context
+            // lines still match) and only gain the server-only classes.
+            task.getClientJar().set(mergedJar(tasks, profile));
             task.getLibraryJars().from(resolveLibraries.map(t ->
                     t.getLibrariesDirectory().get().getAsFileTree()
                             .matching(s -> s.include("**/*.jar"))));
@@ -259,8 +256,8 @@ public final class SourcesConfigurator implements Configurator {
      */
     private void registerPatchedSourcesTask(
             Project project, TaskProvider<GenGameSourcesTask> genGameSources,
-            @Nullable TaskProvider<LinemapGameJarTask> linemapGameJar,
-            @Nullable TaskProvider<LinkRuntimeSourcesTask> linkRuntimeSources,
+            TaskProvider<LinemapGameJarTask> linemapGameJar,
+            TaskProvider<LinkRuntimeSourcesTask> linkRuntimeSources,
             String version, DecompileProfile profile) {
         File patchedDir = new File(project.getProjectDir(), ".gradle/allay/game/versions/" + version);
         File patchedJar = new File(patchedDir, "client-sources.jar");
@@ -284,12 +281,9 @@ public final class SourcesConfigurator implements Configurator {
                     task.getPatchedSourcesJar().fileValue(patchedJar);
                     task.getReportDir().set(new File(patchedDir, "report"));
                     task.getStripDistMarkerAnnotations().set(needsDistMarkerStrip);
-                    if (linemapGameJar != null) {
-                        task.dependsOn(linemapGameJar);
-                    }
-                    if (linkRuntimeSources != null) {
-                        task.dependsOn(linkRuntimeSources);
-                    }
+                    // allaySetup / genPatchedGameSources is what produces the line-mapped jar
+                    // and the IDE's runtime-side sources; a fresh clone never decompiles.
+                    task.dependsOn(linemapGameJar, linkRuntimeSources);
                 });
 
         project.afterEvaluate(p -> {

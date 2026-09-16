@@ -120,14 +120,15 @@ class PatchGameJarConfiguratorFunctionalTest {
                                 "COMPILE_ONLY_GAV: allay.minecraft:patched-client-fabric:26.1")),
                 "compileOnly carries the patched-client module dependency: " + out);
 
-        // runtimeOnly must include the raw joined JAR (from the shared
-        // game cache, under caches/allay/game/versions).
+        // runtimeOnly must include Fabric's raw stitch-merged JAR (from the
+        // shared game cache, under caches/allay/game/versions) — the same jar
+        // the compile patch, decompile and runClient use.
         assertTrue(out.lines()
                         .filter(l -> l.startsWith("RUNTIME_ONLY:"))
                         .anyMatch(l -> l.contains("caches" + File.separator + "allay"
                                 + File.separator + "game" + File.separator + "versions")
-                                && l.endsWith("joined.jar")),
-                "runtimeOnly carries the raw shared-cache joined JAR: " + out);
+                                && l.endsWith("joined-fabric.jar")),
+                "runtimeOnly carries the raw shared-cache stitch-merged JAR: " + out);
 
         // Cross-contamination: the patched JAR's synthetic-repo path
         // must NOT appear on runtimeOnly.

@@ -2,19 +2,21 @@ package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayTaskGroups;
-import me.roundaround.allay.game.FabricGameJar;
 import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.MergeMinecraftJarsFabricTask;
-import me.roundaround.allay.sources.LinemapGameJarTask;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.gamepatch.PatchGameJarForInjectionTask;
-import me.roundaround.allay.install.InstallLoaderHeadlessTask;
 import me.roundaround.allay.runs.LoaderProfile;
+import me.roundaround.allay.runs.LoaderProfile.DecompileProfile;
+import me.roundaround.allay.sources.LinemapGameJarTask;
 import org.gradle.api.Project;
-import org.gradle.api.Task;
+import org.gradle.api.file.RegularFile;
 import org.gradle.api.plugins.JavaPluginExtension;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
+import org.gradle.api.tasks.TaskContainer;
 import org.gradle.api.tasks.TaskProvider;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -54,9 +56,15 @@ import java.util.List;
 public final class PatchGameJarConfigurator implements Configurator {
 
     private final AllayProperties properties;
+    private final @Nullable LoaderProfile activeLoader;
 
     public PatchGameJarConfigurator(AllayProperties properties) {
+        this(properties, null);
+    }
+
+    public PatchGameJarConfigurator(AllayProperties properties, @Nullable LoaderProfile activeLoader) {
         this.properties = properties;
+        this.activeLoader = activeLoader;
     }
 
     @Override
@@ -68,49 +76,31 @@ public final class PatchGameJarConfigurator implements Configurator {
         JavaPluginExtension javaExt = project.getExtensions().getByType(JavaPluginExtension.class);
         SourceSet main = javaExt.getSourceSets().getByName(SourceSet.MAIN_SOURCE_SET_NAME);
 
-        TaskProvider<MergeMinecraftJarsTask> mergeJars = project.getRootProject().getTasks()
-                .named("mergeMinecraftJars", MergeMinecraftJarsTask.class);
-        TaskProvider<MergeMinecraftJarsFabricTask> mergeJarsFabric = project.getRootProject().getTasks()
-                .named("mergeMinecraftJarsFabric", MergeMinecraftJarsFabricTask.class);
-
-        // NeoForge / Forge: installProductionLoaderClient produces a
-        // binpatched MC jar (built from the joined JAR + loader binary
-        // patches) — layer consumer interface injections on top of THAT.
-        // Fabric: no loader binpatches, so use the joined JAR directly.
-        Task installTask = project.getTasks().findByName(
-                LoaderInstallConfigurator.INSTALL_PRODUCTION_LOADER_CLIENT_TASK);
+        // Every loader compiles against its decompile profile's merged jar: Fabric
+        // its stitch merge (@Environment, matching Loom), NeoForge / Forge
+        // installertools' joined jar — never the install's binpatched jar, whose
+        // loader-recompiled classes carry the loader's own line numbers. The
+        // line-mapped twin is patched instead once allaySetup has produced it;
+        // mustRunAfter (not dependsOn) keeps a fresh clone from decompiling.
+        DecompileProfile profile = activeLoader != null
+                ? activeLoader.decompileProfile()
+                : DecompileProfile.VANILLA;
+        TaskContainer rootTasks = project.getRootProject().getTasks();
+        Provider<RegularFile> mergedJar = profile == DecompileProfile.FABRIC
+                ? rootTasks.named("mergeMinecraftJarsFabric", MergeMinecraftJarsFabricTask.class)
+                        .flatMap(MergeMinecraftJarsFabricTask::getJoinedJar)
+                : rootTasks.named("mergeMinecraftJars", MergeMinecraftJarsTask.class)
+                        .flatMap(MergeMinecraftJarsTask::getJoinedJar);
+        GameCachePaths paths = GameCachePaths.under(
+                project.getGradle().getGradleUserHomeDir().toPath().resolve("caches/allay/game"));
 
         TaskProvider<PatchGameJarForInjectionTask> patchTask = project.getTasks().register(
                 "patchGameJarForInjection", PatchGameJarForInjectionTask.class, task -> {
                     task.setGroup(AllayTaskGroups.SETUP);
                     task.setDescription("Patch the joined MC JAR with consumer interface injections + class tweaker directives.");
-                    LoaderProfile loader = LoaderProfile.byId(properties.loader.get());
-                    if (installTask instanceof InstallLoaderHeadlessTask install
-                            && LoaderInstallConfigurator.installProducesPatchedMinecraftJar(loader)) {
-                        task.dependsOn(install);
-                        String relPath = LoaderInstallConfigurator.patchedMinecraftJarRelativePath(
-                                loader,
-                                properties.resolvedLoaderVersion().get(),
-                                properties.minecraftVersion.get());
-                        task.getRawClientJar().set(install.getInstallDirectory().file(relPath));
-                    } else if (loader == LoaderProfile.FABRIC) {
-                        // Fabric compiles against its own stitch-merged jar
-                        // (@Environment, matching Loom) — never the NeoForge
-                        // installertools merge (whose @OnlyIn is unresolvable here).
-                        // When a setup build produces the line-mapped jar in the same run, patch after it
-                        // so this task's input snapshot already sees the swapped jar.
-                        task.mustRunAfter(project.getRootProject().getTasks().withType(LinemapGameJarTask.class));
-                        GameCachePaths paths = GameCachePaths.under(
-                                project.getGradle().getGradleUserHomeDir().toPath().resolve("caches/allay/game"));
-                        task.dependsOn(mergeJarsFabric);
-                        task.getRawClientJar().set(project.getLayout().file(FabricGameJar.preferLinemapped(
-                                project.getProviders(),
-                                paths.joinedFabricJar(version).toFile(),
-                                paths.joinedFabricLinemappedJar(version).toFile())));
-                    } else {
-                        task.getRawClientJar().set(
-                                mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));
-                    }
+                    task.mustRunAfter(rootTasks.withType(LinemapGameJarTask.class));
+                    task.getRawClientJar().set(mergedJar);
+                    task.getLinemappedClientJar().from(paths.joinedLinemappedJar(version, profile.id()).toFile());
                     task.getSourceRoots().from(project.provider(() -> userAuthoredSourceDirs(project, main)));
                     task.getPatchedJar().fileValue(outJar);
                 });

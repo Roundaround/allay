@@ -15,6 +15,7 @@ import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -77,11 +78,24 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
     }
 
     /**
-     * The raw Mojang client JAR — output of {@code fetchGameJars}.
+     * The merged Minecraft JAR the consumer compiles against — the decompile
+     * profile's merge task output.
      */
     @InputFile
     @PathSensitive(PathSensitivity.NONE)
     public abstract RegularFileProperty getRawClientJar();
+
+    /**
+     * Zero or one file: {@link #getRawClientJar()}'s line-mapped twin
+     * ({@code linemapGameJar{Profile}} output), patched instead when it exists.
+     * A file collection rather than a provider so the choice is made when the
+     * task runs — the configuration cache freezes an "is it there yet?"
+     * provider at configuration time, which is before a one-shot
+     * {@code allaySetup} has produced the jar.
+     */
+    @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
+    public abstract ConfigurableFileCollection getLinemappedClientJar();
 
     /**
      * Java source roots to scan for {@code @InjectedInterface} +
@@ -109,7 +123,10 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
     @TaskAction
     public void patch() throws IOException {
         GameJarPatcher.PatchPlan plan = buildPlan();
-        Path rawJar = getRawClientJar().get().getAsFile().toPath();
+        Path rawJar = getLinemappedClientJar().filter(File::isFile).getFiles().stream()
+                .findFirst()
+                .map(File::toPath)
+                .orElseGet(() -> getRawClientJar().get().getAsFile().toPath());
         Path outJar = getPatchedJar().get().getAsFile().toPath();
         Files.createDirectories(outJar.getParent());
 
