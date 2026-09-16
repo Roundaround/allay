@@ -3,18 +3,20 @@ package me.roundaround.allay.sources;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.tasks.InputFile;
-import org.gradle.api.tasks.OutputFile;
+import org.gradle.api.file.ConfigurableFileCollection;
+import org.gradle.api.tasks.OutputFiles;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
 /**
- * Places the decompiled game sources jar next to the raw runtime game jar as
+ * Places the decompiled game sources jar next to the runtime game jars as
  * {@code <jar>-sources.jar}. IntelliJ's Gradle importer attaches sources to a
  * plain file dependency only from that sibling, and the raw jar rides the
  * runtime classpath as a file dependency — so without this, tooling that
@@ -29,19 +31,21 @@ public abstract class LinkRuntimeSourcesTask extends DefaultTask {
     @PathSensitive(PathSensitivity.NONE)
     public abstract RegularFileProperty getSourcesJar();
 
-    @OutputFile
-    public abstract RegularFileProperty getSiblingSourcesJar();
+    @OutputFiles
+    public abstract ConfigurableFileCollection getSiblingSourcesJars();
 
     @TaskAction
     public void link() throws IOException {
         Path source = getSourcesJar().get().getAsFile().toPath();
-        Path target = getSiblingSourcesJar().get().getAsFile().toPath();
-        Files.createDirectories(target.getParent());
-        Files.deleteIfExists(target);
-        try {
-            Files.createLink(target, source);
-        } catch (IOException | UnsupportedOperationException e) {
-            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+        for (File sibling : getSiblingSourcesJars().getFiles()) {
+            Path target = sibling.toPath();
+            Files.createDirectories(target.getParent());
+            Files.deleteIfExists(target);
+            try {
+                Files.createLink(target, source);
+            } catch (IOException | UnsupportedOperationException e) {
+                Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+            }
         }
     }
 }

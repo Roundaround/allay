@@ -2,7 +2,10 @@ package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayTaskGroups;
+import me.roundaround.allay.game.FabricGameJar;
+import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.MergeMinecraftJarsFabricTask;
+import me.roundaround.allay.sources.LinemapGameJarTask;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
 import me.roundaround.allay.gamepatch.PatchGameJarForInjectionTask;
 import me.roundaround.allay.install.InstallLoaderHeadlessTask;
@@ -94,8 +97,16 @@ public final class PatchGameJarConfigurator implements Configurator {
                         // Fabric compiles against its own stitch-merged jar
                         // (@Environment, matching Loom) — never the NeoForge
                         // installertools merge (whose @OnlyIn is unresolvable here).
-                        task.getRawClientJar().set(
-                                mergeJarsFabric.flatMap(MergeMinecraftJarsFabricTask::getJoinedJar));
+                        // When a setup build produces the line-mapped jar in the same run, patch after it
+                        // so this task's input snapshot already sees the swapped jar.
+                        task.mustRunAfter(project.getRootProject().getTasks().withType(LinemapGameJarTask.class));
+                        GameCachePaths paths = GameCachePaths.under(
+                                project.getGradle().getGradleUserHomeDir().toPath().resolve("caches/allay/game"));
+                        task.dependsOn(mergeJarsFabric);
+                        task.getRawClientJar().set(project.getLayout().file(FabricGameJar.preferLinemapped(
+                                project.getProviders(),
+                                paths.joinedFabricJar(version).toFile(),
+                                paths.joinedFabricLinemappedJar(version).toFile())));
                     } else {
                         task.getRawClientJar().set(
                                 mergeJars.flatMap(MergeMinecraftJarsTask::getJoinedJar));

@@ -10,6 +10,7 @@ import me.roundaround.allay.sources.GenGameSourcesTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import me.roundaround.allay.runs.LoaderProfile.DecompileProfile;
 import me.roundaround.allay.sources.GenPatchedGameSourcesTask;
+import me.roundaround.allay.sources.LinemapGameJarTask;
 import me.roundaround.allay.sources.LinkRuntimeSourcesTask;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
@@ -98,10 +99,42 @@ public final class SourcesConfigurator implements Configurator {
         ensureVineflowerConfiguration(root, profile);
         TaskProvider<GenGameSourcesTask> genGameSources =
                 ensureGenGameSourcesRegistered(root, paths, version, profile);
+        TaskProvider<LinemapGameJarTask> linemapGameJar =
+                ensureLinemapRegistered(root, paths, version, profile, genGameSources);
         TaskProvider<LinkRuntimeSourcesTask> linkRuntimeSources =
                 ensureRuntimeSourcesLinkRegistered(root, paths, version, profile, genGameSources);
 
-        registerPatchedSourcesTask(project, genGameSources, linkRuntimeSources, version, profile);
+        registerPatchedSourcesTask(project, genGameSources, linemapGameJar, linkRuntimeSources, version, profile);
+    }
+
+    /**
+     * Idempotent registration of {@code linemapGameJar{Profile}} on the root
+     * project: the stitch-merged jar with LineNumberTables rewritten onto the
+     * decompiled sources (Loom's {@code -linemapped.jar}). Every consumer of
+     * the Fabric game jar prefers it once it exists — see
+     * {@link me.roundaround.allay.game.FabricGameJar}. Fabric only for now.
+     */
+    private static @Nullable TaskProvider<LinemapGameJarTask> ensureLinemapRegistered(
+            Project root, GameCachePaths paths, String version, DecompileProfile profile,
+            TaskProvider<GenGameSourcesTask> genGameSources) {
+        if (profile != DecompileProfile.FABRIC) {
+            return null;
+        }
+        TaskContainer tasks = root.getTasks();
+        String taskName = "linemapGameJar" + profile.pascalCase();
+        if (tasks.getNames().contains(taskName)) {
+            return tasks.named(taskName, LinemapGameJarTask.class);
+        }
+        TaskProvider<MergeMinecraftJarsFabricTask> mergeJarsFabric =
+                tasks.named("mergeMinecraftJarsFabric", MergeMinecraftJarsFabricTask.class);
+        return tasks.register(taskName, LinemapGameJarTask.class, task -> {
+            task.setGroup(AllayTaskGroups.SETUP);
+            task.setDescription("Rewrite the merged game jar's line numbers onto the decompiled sources"
+                    + " (debugger + mixin-target navigation land on the right line).");
+            task.getGameJar().set(mergeJarsFabric.flatMap(MergeMinecraftJarsFabricTask::getJoinedJar));
+            task.getSourcesJar().set(genGameSources.flatMap(GenGameSourcesTask::getSourcesJar));
+            task.getLinemappedJar().fileValue(paths.joinedFabricLinemappedJar(version).toFile());
+        });
     }
 
     /**
@@ -125,15 +158,15 @@ public final class SourcesConfigurator implements Configurator {
         if (tasks.getNames().contains(taskName)) {
             return tasks.named(taskName, LinkRuntimeSourcesTask.class);
         }
-        Path runtimeJar = paths.joinedFabricJar(version);
-        String jarName = runtimeJar.getFileName().toString();
-        Path sibling = runtimeJar.resolveSibling(jarName.replaceFirst("\\.jar$", "") + "-sources.jar");
         return tasks.register(taskName, LinkRuntimeSourcesTask.class, task -> {
             task.setGroup(AllayTaskGroups.SETUP);
-            task.setDescription("Place the decompiled game sources next to the runtime game jar as "
-                    + sibling.getFileName() + " so the IDE attaches them to the runtime library too.");
+            task.setDescription("Place the decompiled game sources next to the runtime game jars as "
+                    + "<jar>-sources.jar so the IDE attaches them to the runtime library too.");
             task.getSourcesJar().set(genGameSources.flatMap(GenGameSourcesTask::getSourcesJar));
-            task.getSiblingSourcesJar().fileValue(sibling.toFile());
+            // both the plain and the line-mapped jar: whichever the IDE currently wraps
+            task.getSiblingSourcesJars().from(
+                    sourcesSibling(paths.joinedFabricJar(version)).toFile(),
+                    sourcesSibling(paths.joinedFabricLinemappedJar(version)).toFile());
         });
     }
 
@@ -215,12 +248,18 @@ public final class SourcesConfigurator implements Configurator {
         });
     }
 
+    private static Path sourcesSibling(Path jar) {
+        String name = jar.getFileName().toString();
+        return jar.resolveSibling(name.replaceFirst("\\.jar$", "") + "-sources.jar");
+    }
+
     /**
      * Per-applying-project registration of {@code genPatchedGameSources}.
      * Reads from the profile-specific decompile output.
      */
     private void registerPatchedSourcesTask(
             Project project, TaskProvider<GenGameSourcesTask> genGameSources,
+            @Nullable TaskProvider<LinemapGameJarTask> linemapGameJar,
             @Nullable TaskProvider<LinkRuntimeSourcesTask> linkRuntimeSources,
             String version, DecompileProfile profile) {
         File patchedDir = new File(project.getProjectDir(), ".gradle/allay/game/versions/" + version);
@@ -245,6 +284,9 @@ public final class SourcesConfigurator implements Configurator {
                     task.getPatchedSourcesJar().fileValue(patchedJar);
                     task.getReportDir().set(new File(patchedDir, "report"));
                     task.getStripDistMarkerAnnotations().set(needsDistMarkerStrip);
+                    if (linemapGameJar != null) {
+                        task.dependsOn(linemapGameJar);
+                    }
                     if (linkRuntimeSources != null) {
                         task.dependsOn(linkRuntimeSources);
                     }

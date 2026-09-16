@@ -484,8 +484,13 @@ public final class RunConfigConfigurator implements Configurator {
                                 project.getRootProject().getTasks().named(
                                         "mergeMinecraftJarsFabric",
                                         me.roundaround.allay.game.MergeMinecraftJarsFabricTask.class);
-                        task.classpath(project.files(mergeJarsTask.flatMap(
-                                me.roundaround.allay.game.MergeMinecraftJarsFabricTask::getJoinedJar)));
+                        me.roundaround.allay.game.GameCachePaths gamePaths = me.roundaround.allay.game.GameCachePaths.under(
+                                project.getGradle().getGradleUserHomeDir().toPath().resolve("caches/allay/game"));
+                        String mcVersion = properties.minecraftVersion.get();
+                        task.classpath(project.files(me.roundaround.allay.game.FabricGameJar.preferLinemapped(
+                                project.getProviders(),
+                                gamePaths.joinedFabricJar(mcVersion).toFile(),
+                                gamePaths.joinedFabricLinemappedJar(mcVersion).toFile())).builtBy(mergeJarsTask));
                     }
                     // Add Gradle's runtimeClasspath for consumer-declared
                     // deps that aren't part of the loader's install

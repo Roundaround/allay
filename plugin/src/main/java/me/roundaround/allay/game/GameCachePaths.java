@@ -96,6 +96,11 @@ public final class GameCachePaths {
         return root.resolve("versions").resolve(id).resolve("joined-fabric.jar");
     }
 
+    /** {@link #joinedFabricJar} with its LineNumberTables rewritten onto the decompiled sources (Loom's -linemapped). */
+    public Path joinedFabricLinemappedJar(String id) {
+        return root.resolve("versions").resolve(id).resolve("joined-fabric-linemapped.jar");
+    }
+
     public Path assetIndex(String indexId) {
         return root.resolve("assets/indexes").resolve(indexId + ".json");
     }

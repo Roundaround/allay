@@ -10,6 +10,7 @@ import me.roundaround.allay.game.ExtractPackVersionTask;
 import me.roundaround.allay.game.FetchGameJarsTask;
 import me.roundaround.allay.game.FetchVersionManifestTask;
 import me.roundaround.allay.game.FetchVersionMetadataTask;
+import me.roundaround.allay.game.FabricGameJar;
 import me.roundaround.allay.game.GameCachePaths;
 import me.roundaround.allay.game.MergeMinecraftJarsFabricTask;
 import me.roundaround.allay.game.MergeMinecraftJarsTask;
@@ -345,8 +346,10 @@ public final class GameArtifactConfigurator implements Configurator {
             // compile patch, the decompile and runClient use — and the one
             // linkGameSourcesFabric puts a -sources.jar beside for the IDE.
             if (activeLoader == LoaderProfile.FABRIC) {
-                p.getDependencies().add("runtimeOnly",
-                        p.files(mergeJarsFabric.flatMap(MergeMinecraftJarsFabricTask::getJoinedJar)));
+                p.getDependencies().add("runtimeOnly", p.files(FabricGameJar.preferLinemapped(
+                        p.getProviders(),
+                        paths.joinedFabricJar(version).toFile(),
+                        paths.joinedFabricLinemappedJar(version).toFile())).builtBy(mergeJarsFabric));
             }
         });
 
