@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -135,23 +136,31 @@ public final class ClassFileScanner {
         // resources and we should only care about bytecode.
     }
 
+    // Scan order reaches the emitted manifest and mixin configs, so it is sorted
+    // rather than left to Files.walk / JarFile enumeration — both vary by
+    // filesystem, and an unsorted walk makes the build output machine-dependent.
     private void scanDirectory(Path dir) throws IOException {
+        List<Path> classFiles;
         try (Stream<Path> files = Files.walk(dir)) {
-            for (Path file : (Iterable<Path>) files::iterator) {
-                if (Files.isRegularFile(file) && file.toString().endsWith(".class")) {
-                    scanClassFile(file);
-                }
-            }
+            classFiles = files
+                    .filter(file -> Files.isRegularFile(file) && file.toString().endsWith(".class"))
+                    .sorted(Comparator.comparing(dir::relativize, Comparator.comparing(Path::toString)))
+                    .toList();
+        }
+        for (Path file : classFiles) {
+            scanClassFile(file);
         }
     }
 
     private void scanJar(Path jar) throws IOException {
         try (JarFile jf = new JarFile(jar.toFile())) {
-            for (JarEntry entry : (Iterable<JarEntry>) jf.stream()::iterator) {
-                if (!entry.isDirectory() && entry.getName().endsWith(".class")) {
-                    try (InputStream is = jf.getInputStream(entry)) {
-                        scanBytes(is.readAllBytes());
-                    }
+            List<JarEntry> entries = jf.stream()
+                    .filter(entry -> !entry.isDirectory() && entry.getName().endsWith(".class"))
+                    .sorted(Comparator.comparing(JarEntry::getName))
+                    .toList();
+            for (JarEntry entry : entries) {
+                try (InputStream is = jf.getInputStream(entry)) {
+                    scanBytes(is.readAllBytes());
                 }
             }
         }

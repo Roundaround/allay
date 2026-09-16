@@ -182,9 +182,9 @@ class ClassFileScannerTest {
                 "com.example.LootGen", dataGenClass("com.example.LootGen"));
 
         ScanResult result = scan(classes);
-        assertEquals(List.of("com.example.RecipeGen", "com.example.LootGen"),
+        assertEquals(List.of("com.example.LootGen", "com.example.RecipeGen"),
                 result.datagenProviders(),
-                "@DataGen classes recorded in scan order");
+                "@DataGen classes recorded in sorted scan order, not filesystem order");
         assertTrue(result.entrypoints().isEmpty(),
                 "@DataGen must NOT fold into the entrypoint buckets");
         assertTrue(result.mixins().isEmpty(),
