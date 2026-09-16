@@ -74,11 +74,11 @@ dependencies {
 ./gradlew runData   # writes into src/main/generated (committed; folded into resources)
 ```
 
-The `trove-datagen` library provides the Fabric-style provider base classes you register on the `Pack` — models, tags, recipes, language, and block loot. See [Trove's README — Data generation](../trove/README.md#data-generation) for the provider API and per-type examples, and [`../examplemod/`](../examplemod/) for a worked multi-loader usage. The output directory (default `src/main/generated`) and an on/off toggle are configurable through the `datagen { }` block — see the [DSL reference](#dsl-reference). Discovery is build-time only: `@DataGen` is ASM-scanned (never written into any loader manifest), and `runData` launches a vanilla `net.minecraft.data` generator with **no loader on the classpath**, so one command produces identical assets for Fabric, NeoForge, and Forge.
+The `trove-datagen` library provides the Fabric-style provider base classes you register on the `Pack` — models, tags, recipes, language, and block loot. See [Trove's README — Data generation](https://src.rnda.dev/Roundaround/trove#data-generation) for the provider API and per-type examples, and [`examplemod`](https://src.rnda.dev/Roundaround/mc-examplemod) for a worked multi-loader usage. The output directory (default `src/main/generated`) and an on/off toggle are configurable through the `datagen { }` block — see the [DSL reference](#dsl-reference). Discovery is build-time only: `@DataGen` is ASM-scanned (never written into any loader manifest), and `runData` launches a vanilla `net.minecraft.data` generator with **no loader on the classpath**, so one command produces identical assets for Fabric, NeoForge, and Forge.
 
 ## Getting started
 
-The fastest path is to copy [`examples/sample-consumer/`](examples/sample-consumer/) and edit the property values. Below is the manual recipe.
+The fastest path is to copy [`examplemod`](https://src.rnda.dev/Roundaround/mc-examplemod) — a real multi-loader mod that exercises the whole feature surface — and edit the property values. Below is the manual recipe.
 
 ### `settings.gradle.kts`
 
@@ -112,17 +112,19 @@ group_id=com.example
 mod_id=yourmod
 mod_version=0.1.0
 minecraft_version=26.1
-loader_version=0.16.0
+loader_version=latest
 
 # Optional. Uncomment as needed.
 # loader=fabric            # fabric (default) | neoforge | forge
-# fabric_version=0.100.0
-# mod_menu_version=11.0.0
+# fabric_version=latest
+# mod_menu_version=latest
 
 org.gradle.parallel=true
 org.gradle.caching=true
 org.gradle.configuration-cache=true
 ```
+
+`loader_version`, `fabric_version` and `mod_menu_version` all accept the literal `latest`, which resolves against a per-user cache of curated version pairings keyed by `minecraft_version`. Prefer it over a pinned literal: the pin is what rots when you bump Minecraft. The cache is populated by [`allayResolveVersions`](#public-task-surface), which is also the fix for a build that fails with *"`loader_version=latest` requested for `minecraft_version=X` but the version cache has no value for this field"* — run it after every `minecraft_version` change.
 
 ### `build.gradle.kts`
 
@@ -143,7 +145,15 @@ allay {
 }
 ```
 
-That's the minimum. Run `./gradlew tasks --group Allay` to see what's now available.
+That's the minimum. Now bootstrap the dev environment:
+
+```sh
+./gradlew allaySetup
+```
+
+`allaySetup` resolves the `latest` sentinels, downloads and patches the game JARs, generates the patched sources the IDE attaches, and prepares the dev working directory. **Run it after cloning and after every `minecraft_version` change** — everything else assumes it has run.
+
+Allay's tasks are spread across seven groups so they cluster in IntelliJ's Gradle tool window: `allay setup`, `allay run`, `allay test`, `allay publishing`, `allay auth`, `allay cleanup` and `allay datagen`. List one with `./gradlew tasks --group "allay setup"`, or see [§ Public task surface](#public-task-surface) for the full table.
 
 ## DSL reference
 
@@ -185,10 +195,17 @@ The `allay_disabled=true` property lets a subproject opt out of Allay entirely �
 
 ## Public task surface
 
-Everything registered under the `Allay` group:
+Every task Allay registers under one of its seven `allay *` groups. Chain tasks the dependency graph runs on your behalf (`fetchGameJars`, `mergeMinecraftJars`, `linemapGameJar*`, `gametestShadowJar`, …) stay ungrouped by design and are listed by `./gradlew tasks --all`.
 
 | Task | Purpose |
 |---|---|
+| `allaySetup` | **The post-clone bootstrap.** Resolves `latest` sentinels, patches the game JARs, generates patched sources, prepares the dev world. Run after cloning and after every `minecraft_version` change; every other task assumes it has run. |
+| `allayResolveVersions` | Fetch the current stable loader / Fabric API / ModMenu versions from the canonical mavens into the per-user version cache (`{gradleUserHome}/caches/allay/versions/{mc}.json`). Required after a `minecraft_version` change when using `latest` sentinels, and the fix for a "version cache has no value for this field" failure. Registered before the disabled / umbrella early-returns, so it is reachable from any project. |
+| `patchGameJarForInjection` | Patch the joined Minecraft JAR with the consumer's interface injections + class tweaker directives. The result is what the consumer compiles against. Folded into `allaySetup`. |
+| `genPatchedGameSources` | Generate the matching patched **sources** JAR, so the IDE attaches real sources to the patched game JAR. Folded into `allaySetup`. |
+| `bootstrapLoaderSubprojects` | Scaffold `fabric/` / `neoforge/` / `forge/` subproject dirs for a multi-loader build. Registered on the root project only. |
+| `scanGameTests` | ASM-scan the gametest source set for `@ClientGameTest` / `@ServerGameTest` / `@IntegrationGameTest` and write `tests.json`. Runs as a dependency of the game-test tasks; invoke it directly to see what the scanner actually discovered when a test isn't running. |
+| `runIntegrationTests` | **Experimental.** Two-process run: boots a background dedicated server and drives it from a real client, for `@IntegrationGameTest` classes. The launch is config-verified but has not been run end-to-end; treat it as unfinished. |
 | `prepareDevWorld` | Initialize `{projectDir}/run/` with `options.txt` + `eula.txt`. |
 | `generateConstants` | Emit `Constants.java` into the main source set. |
 | `processAnnotations` | ASM scan of compiled bytecode for `@Entrypoint` / `@Mixin` / `@MixinEnv` / `@InjectedInterface`. Output → `build/allay/annotations/out.json`. |
@@ -226,8 +243,10 @@ group_id=com.example
 mod_id=yourmod
 mod_version=0.1.0
 minecraft_version=26.1
-loader_version=0.16.0
+loader_version=latest
 ```
+
+`loader_version` accepts the literal `latest` (as do `fabric_version` and `mod_menu_version`), resolved from the per-user version cache that [`allayResolveVersions`](#public-task-surface) populates. A pinned literal works too, but it is the value that silently rots across a Minecraft bump — prefer the sentinel.
 
 **Multi-loader projects:** Allay resolves each property against the subproject's own `gradle.properties` first, then falls back to the root file. For a multi-loader **consumer mod** (one mod identity across fabric/, neoforge/, forge/), put `group_id` / `mod_id` / `mod_version` / `minecraft_version` in the **root** `gradle.properties`, and keep only `loader` / `loader_version` (+ loader-specific add-ons like `fabric_version`) in each per-loader file. For a multi-subproject **library** with one publishable artifact per `(module × loader)` pair, the per-subproject identity (its own `mod_id` / `loader_version`) belongs in each subproject's own file. See `examplemod/` and `trove/` for worked examples of each shape.
 
@@ -244,7 +263,7 @@ Common optional knobs (defaults in parens):
 | `mod_menu_version` | *(unset)* | Adds ModMenu (Fabric only). Accepts `latest` — same shape as `fabric_version`. |
 | `init_loader_testing` | `false` | Wires the loader's JUnit harness + flips `test` to JUnit Platform |
 | `selfHostedMavenUser` / `selfHostedMavenPass` | *(unset)* | When BOTH set, registers the `maven` publication and the `publishLocal` task |
-| `selfHostedMavenName` / `selfHostedMavenUrl` | `"SelfHostedMaven"` / *(unset)* | When URL is set, registers a self-hosted remote Maven (resolution + publish) under the configured name. Without the URL, no self-hosted repo is added — the plugin no longer ships with a single-tenant default. |
+| `selfHostedMavenName` / `selfHostedMavenUrl` | `"SelfHostedMaven"` / *(unset)* | When URL is set, registers a self-hosted remote Maven (resolution + publish) under the configured name. Without the URL, no self-hosted repo is added — the plugin no longer ships with a single-tenant default. Note this only affects *dependency* resolution inside Allay-applied projects; a repository your build needs at plugin-resolution time still belongs in `settings.gradle.kts`, and a repository only some dependencies should come from is better declared in the consumer's own `repositories { … }` block with an `exclusiveContent` filter. |
 | `modrinth_token` / `curseforge_token` | *(unset)* | Required for the corresponding mod-hosting workflows. Recommend storing in `~/.gradle/gradle.properties`. |
 
 Full list in the property-surface table above.
