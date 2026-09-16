@@ -69,15 +69,25 @@ class ConfigurationCacheRegressionFunctionalTest {
                     id("me.roundaround.allay")
                 }
 
+                // Prefix-matched, not a name list: the provisioning chain grows
+                // per-loader tasks (mergeMinecraftJarsFabric, linemapGameJar*, ...)
+                // and a hardcoded list silently stops covering them — which only
+                // shows up on a machine whose shared game cache is cold.
                 listOf("compileJava", "compileApiJava", "processResources",
                        "processAnnotations", "populateModResources",
-                       "fetchVersionManifest", "fetchVersionMetadata",
-                       "fetchGameJars", "fetchAssetIndex", "fetchAssets",
-                       "extractNatives", "resolveGameLibraries",
-                       "mergeMinecraftJars", "patchGameJarForInjection",
-                       "genPatchedGameSources",
                        "generateConstants", "generateBundleInfo").forEach { name ->
                     tasks.findByName(name)?.enabled = false
+                }
+                val provisioningPrefixes = listOf(
+                    "fetch", "merge", "extract", "resolveGameLibraries",
+                    "genGameSources", "genPatchedGameSources", "linemapGameJar",
+                    "linkGameSources", "patchGameJar", "applyLoaderPatches",
+                    "applyNeoFormPatches", "installProductionLoader", "parseLaunchProfile",
+                    "parseServerArgs")
+                tasks.configureEach {
+                    if (provisioningPrefixes.any { name.startsWith(it) }) {
+                        enabled = false
+                    }
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """
@@ -114,15 +124,25 @@ class ConfigurationCacheRegressionFunctionalTest {
                     id("me.roundaround.allay")
                 }
 
+                // Prefix-matched, not a name list: the provisioning chain grows
+                // per-loader tasks (mergeMinecraftJarsFabric, linemapGameJar*, ...)
+                // and a hardcoded list silently stops covering them — which only
+                // shows up on a machine whose shared game cache is cold.
                 listOf("compileJava", "compileApiJava", "processResources",
                        "processAnnotations", "populateModResources",
-                       "fetchVersionManifest", "fetchVersionMetadata",
-                       "fetchGameJars", "fetchAssetIndex", "fetchAssets",
-                       "extractNatives", "resolveGameLibraries",
-                       "mergeMinecraftJars", "patchGameJarForInjection",
-                       "genPatchedGameSources",
                        "generateConstants", "generateBundleInfo").forEach { name ->
                     tasks.findByName(name)?.enabled = false
+                }
+                val provisioningPrefixes = listOf(
+                    "fetch", "merge", "extract", "resolveGameLibraries",
+                    "genGameSources", "genPatchedGameSources", "linemapGameJar",
+                    "linkGameSources", "patchGameJar", "applyLoaderPatches",
+                    "applyNeoFormPatches", "installProductionLoader", "parseLaunchProfile",
+                    "parseServerArgs")
+                tasks.configureEach {
+                    if (provisioningPrefixes.any { name.startsWith(it) }) {
+                        enabled = false
+                    }
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """
@@ -159,15 +179,25 @@ class ConfigurationCacheRegressionFunctionalTest {
                     libraryMode()
                 }
 
+                // Prefix-matched, not a name list: the provisioning chain grows
+                // per-loader tasks (mergeMinecraftJarsFabric, linemapGameJar*, ...)
+                // and a hardcoded list silently stops covering them — which only
+                // shows up on a machine whose shared game cache is cold.
                 listOf("compileJava", "compileApiJava", "processResources",
                        "processAnnotations", "populateModResources",
-                       "fetchVersionManifest", "fetchVersionMetadata",
-                       "fetchGameJars", "fetchAssetIndex", "fetchAssets",
-                       "extractNatives", "resolveGameLibraries",
-                       "mergeMinecraftJars", "patchGameJarForInjection",
-                       "genPatchedGameSources",
                        "generateConstants", "generateBundleInfo").forEach { name ->
                     tasks.findByName(name)?.enabled = false
+                }
+                val provisioningPrefixes = listOf(
+                    "fetch", "merge", "extract", "resolveGameLibraries",
+                    "genGameSources", "genPatchedGameSources", "linemapGameJar",
+                    "linkGameSources", "patchGameJar", "applyLoaderPatches",
+                    "applyNeoFormPatches", "installProductionLoader", "parseLaunchProfile",
+                    "parseServerArgs")
+                tasks.configureEach {
+                    if (provisioningPrefixes.any { name.startsWith(it) }) {
+                        enabled = false
+                    }
                 }
                 """);
         write(new File(projectDir, "gradle.properties"), """

@@ -96,6 +96,10 @@ val functionalTest by tasks.registering(Test::class) {
     testClassesDirs = functionalTestSourceSet.output.classesDirs
     classpath = functionalTestSourceSet.runtimeClasspath
     useJUnitPlatform()
+    // withPluginClasspath() injects the plugin, but not the `me.roundaround:allay`
+    // api artifact CompilationConfigurator puts on every consumer's compileOnly —
+    // the inner builds resolve that from Maven Local like a real consumer does.
+    dependsOn(tasks.named("publishToMavenLocal"))
     // TestKit spawns its inner builds on the runner's JVM, and those builds
     // compile consumer sources at Allay's default java_version (25) through
     // `options.release` — which javac 17 cannot emit. The plugin itself must
