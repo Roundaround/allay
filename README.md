@@ -4,6 +4,14 @@ A self-contained Gradle plugin for Minecraft mod development on **Minecraft 26.1
 
 > **Status:** pre-1.0. Feature-complete; some end-to-end smoke paths live in [`scripts/maintainer-smoke.md`](scripts/maintainer-smoke.md) rather than CI because they depend on real Mojang downloads or per-user filesystem state.
 
+## Contents
+
+**Start here** — [Why Allay](#why-allay) · [Features](#features) · [Getting started](#getting-started) · [Day-to-day](#day-to-day)
+
+**Doing the work** — [Multi-loader projects](#multi-loader-projects) · [Game tests](#game-tests) · [Data generation](#data-generation) · [Class tweakers](#class-tweakers--fabric-only-features) · [Bumping Minecraft](#bumping-minecraft) · [Cutting a release](#cutting-a-release) · [Mod-page descriptions](#mod-page-descriptions)
+
+**Reference** — [DSL](#dsl-reference) · [Annotations](#plugin-defined-annotations) · [Per-loader notes](#per-loader-notes) · [Tasks](#public-task-surface) · [Properties](#property-surface) · [Troubleshooting](#troubleshooting)
+
 ## Why Allay
 
 Modern Minecraft (26.1+) ships official mappings, so the obfuscation gap that historically forced mod toolchains to depend on Loom, ForgeGradle, or NeoGradle is gone. Allay leans into that:
@@ -155,6 +163,135 @@ That's the minimum. Now bootstrap the dev environment:
 
 Allay's tasks are spread across seven groups so they cluster in IntelliJ's Gradle tool window: `allay setup`, `allay run`, `allay test`, `allay publishing`, `allay auth`, `allay cleanup` and `allay datagen`. List one with `./gradlew tasks --group "allay setup"`, or see [§ Public task surface](#public-task-surface) for the full table.
 
+## Day-to-day
+
+Once `allaySetup` has run, the loop is short:
+
+```sh
+./gradlew runClient                 # launch the dev client
+./gradlew runServer                 # launch a real dedicated server
+./gradlew build                     # compile, process, shade, jar
+./gradlew runData                   # regenerate data-gen output
+```
+
+A few things worth knowing about that loop:
+
+- **`runServer` is a real dedicated server**, not a client with `--nogui`. It boots off a client-stripped JAR, so it reproduces server-only crashes — a client class touched on a both-sided path fails here and passes under `runClient`. Check it before every release.
+- **`runClientNoMod` / `runServerNoMod`** launch the same thing without your mod, pruning any jar a previous run staged into `run/mods/`. This is the A/B for "is this bug mine or vanilla's?".
+- **Log in once per machine** with `./gradlew allayLogin` (a device-code flow — it prints a URL and a code), then use `runClientAuthenticated` whenever you need a real account: multiplayer, skins, realms. `allayWhoami` prints the cached identity and token expiry; `allayLogout` clears it. The credentials live in `{gradleUserHome}/caches/allay/auth/`, so one login serves every Allay project.
+- **`prepareDevWorld` owns `run/`** — `options.txt` and `eula.txt`. Every run and game-test task depends on it, so you rarely invoke it directly. Override its inputs without a DSL block:
+
+  ```kotlin
+  import me.roundaround.allay.devworld.PrepareDevWorldTask
+
+  tasks.named<PrepareDevWorldTask>("prepareDevWorld") {
+      optionsTxtSoundMusic.set(0.25)
+  }
+  ```
+
+### Regenerating things
+
+| When | Run |
+|---|---|
+| After cloning, or after changing `minecraft_version` | `allaySetup` |
+| After a `latest` sentinel fails to resolve | `allayResolveVersions` |
+| After adding or moving an `@InjectedInterface` | `updateInterfaceInjections` |
+| After changing a `@DataGen` provider | `runData` |
+| To refresh IDE run configs | `generateRunConfigs` |
+
+`generateRunConfigs` writes IntelliJ, Eclipse and VS Code entries, and merges rather than overwrites: files it owns carry an `allay:managed` marker. Delete the marker to take ownership of a file and Allay will leave it alone from then on.
+
+## Multi-loader projects
+
+A multi-loader mod is one Gradle subproject per loader plus a non-project `common/` directory for shared source. Scaffold it with:
+
+```sh
+./gradlew bootstrapLoaderSubprojects     # root project only
+```
+
+Each loader subproject applies Allay and carries only what genuinely differs — `loader`, `loader_version`, and loader-specific pins like `fabric_version`. Everything shared (`group_id`, `mod_id`, `mod_version`, `minecraft_version`) lives in the root `gradle.properties`; Allay checks the subproject's file first and falls back to the root.
+
+`common/` is **not** auto-wired. Each loader subproject opts in itself:
+
+```kotlin
+sourceSets.main {
+    java.srcDir("../common/src/main/java")
+    resources.srcDir("../common/src/main/resources")
+}
+```
+
+For runtime dispatch — "which loader am I on right now?" — use stock `ServiceLoader`: declare the interface in `common/`, ship a `META-INF/services/<fqn>` entry from each loader subproject. No Allay API is involved.
+
+### Enabling and disabling a loader
+
+Loader support is rarely uniform: a new Minecraft release lands on Fabric first and the others follow over weeks. Allay supports that directly, and there are two mechanisms with different meanings.
+
+**Leave it out of `settings.gradle.kts`** — the subproject stops being part of the build entirely. Nothing configures it, nothing resolves its dependencies, and the IDE won't show it. This is what you want when a loader has *no build at all* for your Minecraft version:
+
+```kotlin
+// forge deferred: no upstream 26.3 build yet (its subproject stays in-tree).
+listOf("fabric", "neoforge").forEach { loader ->
+    val path = ":$loader"
+    include(path)
+    project(path).projectDir = file(loader)
+}
+```
+
+Note what does *not* happen: the `forge/` directory stays on disk with its sources intact. Re-enabling is a one-line edit to that list once upstream ships.
+
+**Set `allay_disabled=true`** in the subproject's `gradle.properties` — it stays in the build and the IDE still treats it as a Java project, but Allay applies only `java-library` and runs no further configurators. Use this when you want the subproject visible and navigable while its loader is broken or mid-migration.
+
+The first is cheaper and is the usual answer. Reach for the second when losing IDE visibility would cost you more than the configuration time.
+
+### When a loader catches up
+
+Re-enabling is deliberately small. Add the loader back to the `settings.gradle.kts` list, refresh the version cache, and verify:
+
+```sh
+./gradlew allayResolveVersions
+./gradlew :neoforge:build
+./gradlew :neoforge:runServerGameTests
+```
+
+`runServerGameTests` is the gate that matters. Compiling proves your source matches the new API; only a real server boot proves your **mixins still apply** — injection points drift between loaders far more often than method signatures do.
+
+If your project consumes a bundled library, check that the library's own build offers the loader at the same version before you start; a library that publishes per-loader artifacts has to add the loader on its side first.
+
+## Game tests
+
+Allay ships a build-time harness. Annotate a class and it is discovered by an ASM scan of the `gametest` source set — no registration, no manifest entry:
+
+| Annotation | Runs under | Needs |
+|---|---|---|
+| `@ServerGameTest` | `runServerGameTests` | Headless. Safe in CI. |
+| `@ClientGameTest` | `runClientGameTests` | A real window. Maintainer-local. |
+| `@IntegrationGameTest` | `runIntegrationTests` | Both — experimental, see the task table. |
+
+The runtime side (assertions, world building, screenshots) comes from the `trove-{loader}-gametest` library on the `gametestImplementation` configuration. Allay shades it into a separate relocated test-only mod, staged into `run/mods/` for the run and pruned afterwards.
+
+Both run tasks print a pass/fail overview and fail the build on any failure. `scanGameTests` reports what the scanner found — run it when a test you expect isn't executing.
+
+### Selecting what runs
+
+| Want | Do |
+|---|---|
+| Iterate on one slow test | `@Only` on the class — the rest of that side's suite is skipped |
+| Park a flaky test in source | `@Disabled` — reviewable in a diff, unlike deleting it |
+| Run one test, no source edit | `-Pallay.gametest.tests=<name>` |
+
+The command-line filter overrides both annotations, so it can force a `@Disabled` test to run. `@Disabled` beats `@Only` on the same class. Focus is scoped per side: focusing a client test does not affect the server run.
+
+### A server smoke test worth adopting
+
+The library ships a ready-made one. A three-line subclass gives you a gate that asserts the server reached a running state, its tick loop is advancing, and **no Minecraft client class was loaded into the server JVM** — the automated form of the manual dedicated-server sweep:
+
+```java
+@ServerGameTest
+public class MyModServerSmokeTest extends ServerSmokeTest {}
+```
+
+It has to be your own subclass because the scan only sees your `gametest` sources. Override `runTest(ServerTestContext)` and call `super.runTest(context)` to add your own assertions on top.
+
 ## DSL reference
 
 Every block lives under `allay { … }`. All blocks are optional.
@@ -189,9 +326,9 @@ Available under `me.roundaround.allay.api.*`. Shipped as a separate `:api` class
 | `neoforge` | `META-INF/neoforge.mods.toml` (TOML) | (loader-bundled API, no add-on properties) |
 | `forge` | `META-INF/mods.toml` (TOML) | (loader-bundled API, no add-on properties) |
 
-The active loader's launcher coordinate, official Maven repo, mod-manifest format, run-config main class + program args, and JUnit testing harness are all dispatched from a single `LoaderProfile` enum. Multi-loader mods are multi-subproject Gradle builds with one Allay subproject per loader (`fabric/`, `neoforge/`, `forge/`, plus an optional `common/` for shared code). `common/` is source merged at compile time — each loader subproject opts in by wiring `sourceSets.main.{java,resources}.srcDir("../common/src/main/…")` itself; Allay does not auto-wire it. For runtime dispatch ("am I on Fabric, NeoForge, or Forge right now?"), use stock Java `ServiceLoader`: define the interface in `common/`, ship a `META-INF/services/<fqn>` entry from each loader subproject pointing at that loader's implementation. See the workspace `examplemod/` project for a worked end-to-end demo.
+The active loader's launcher coordinate, official Maven repo, mod-manifest format, run-config main class + program args, and JUnit testing harness are all dispatched from a single `LoaderProfile` enum.
 
-The `allay_disabled=true` property lets a subproject opt out of Allay entirely — useful when (for example) NeoForge hasn't caught up to the parent project's `minecraft_version` yet and you want to keep the subproject in `settings.gradle.kts` (so the IDE sees it) without breaking builds of the loaders that have caught up.
+For project layout, shared `common/` source, runtime loader dispatch, and turning a loader on or off, see [§ Multi-loader projects](#multi-loader-projects).
 
 ## Public task surface
 
@@ -298,6 +435,80 @@ Two rules override almost everything else. Violating either is a regression:
 1. **No upstream mod-toolchain plugin.** Allay applies only `java-library`, `maven-publish`, and the shading plugin. Game-artifact resolution from Mojang, asset/native provisioning, and run-config generation are all owned by Allay itself.
 2. **All work happens in tasks; configuration time only registers them.** Every operation that produces files, opens JARs, downloads, or reads inputs is a Gradle task with explicit `@Input` / `@OutputDirectory` declarations. Configuration time only registers tasks, wires dependencies, and sets up lazy `Provider`s. The plugin remains compatible with `--configuration-cache` by construction.
 
+## Bumping Minecraft
+
+One Allay builds every supported Minecraft version, so a retarget is a property change plus whatever the game's API actually broke:
+
+```sh
+# 1. Edit minecraft_version in gradle.properties, then:
+./gradlew allayResolveVersions     # refresh the cache for the new version
+./gradlew allaySetup               # re-provision jars, sources, dev world
+./gradlew build                    # find what the API broke
+```
+
+Keep `loader_version`, `fabric_version` and `mod_menu_version` on the `latest` sentinel rather than pinning them. Pinned literals are what rots across a bump, and `allayResolveVersions` is the one command that fixes a `latest` that cannot resolve.
+
+Two things that bite:
+
+- **Loaders arrive at different times.** Drop the ones with no build yet out of `settings.gradle.kts` and ship the rest — see [Enabling and disabling a loader](#enabling-and-disabling-a-loader). Holding the whole mod for the slowest loader helps nobody.
+- **`build` is not the gate.** A migration that compiles can still fail at runtime when a mixin's injection point moved. Run `runServerGameTests` on every loader, and `runClientGameTests` for anything client-facing.
+
+Finish with `allayVerifyDerivedVersions`, which checks the values Allay *derived* from the new version — pack format, manifest version range — against that version's own metadata, so a value that quietly stopped varying with `minecraft_version` fails loudly instead of shipping.
+
+## Cutting a release
+
+Three independent workflows, each runnable on its own:
+
+1. **Upload a new version** — `publishToModrinth`, `publishToCurseForge`
+2. **Retro-fit compatibility onto a published version** — `updateModrinthCompatibility`, `updateCurseForgeCompatibility`, `updateCompatibility`
+3. **Refresh the project page** — `updateModrinthDescription`, `updateCurseForgeDescription`, `updateDescription`, `renderDescriptions`
+
+`publishMod` chains 1 + 3 for every configured platform.
+
+### Before you push the button
+
+```sh
+./gradlew build                          # green on every loader
+./gradlew runServerGameTests             # per loader — the release gate
+./gradlew publishToModrinth --preview    # resolve everything, upload nothing
+```
+
+`--preview` prints the fully resolved metadata — title, version string, game versions, loaders, dependencies, files, changelog — in a boxed layout, and needs no token and no network. It is the cheapest way to catch a wrong changelog or an unexpected game-version span, so make it the habit.
+
+It is available on each publish and update task individually, **not** on the `publishMod` aggregator — preview one platform before chaining the real thing.
+
+### The release DSL
+
+```kotlin
+allay {
+    release {
+        versionType.set("beta")                 // inferred from -alpha/-beta when unset
+        minecraftVersions("26.1".."26.1.2")     // expands against the Mojang manifest
+        changelogDir.set(file("changelogs"))    // picks changelogs/{mod_version}.md
+        descriptionFile.set(file("DESCRIPTION.md"))
+        sourcesJar.set(false)                   // Maven always ships sources regardless
+    }
+}
+```
+
+Changelog precedence is inline `changelog(...)` → `changelogFile` → `changelogDir`. A `changelogDir` scales best: one file per version, named after `mod_version`, picked up automatically and immutable once released.
+
+Version naming is derived, not configured. The version title reads `"{mod_version} for {mcRange} {Loader}"`; the Modrinth slug is `"{mod_version}+{minecraft_version}-{loader}"`, loader-distinct so all loaders coexist in one project.
+
+### Publishing every loader at once
+
+From a multi-loader root, `./gradlew publishMod` runs in every loader subproject. The uploads are sequenced by `allay.publishLoaderOrder` (default `[forge, neoforge, fabric]`) so the loader you list last lands as the newest version on the mod page — usually Fabric, since that is what most visitors want.
+
+### Maven
+
+`publishLocal` publishes to your Maven Local. `publishRelease` publishes to your self-hosted repository and is only registered when `selfHostedMavenUrl` is set. The Maven publication always includes a sources JAR, independent of `release.sourcesJar`, which only controls whether sources are attached to the Modrinth / CurseForge upload.
+
+### Credentials
+
+`modrinth_token` and `curseforge_token` belong in `~/.gradle/gradle.properties`, never in the repo. A platform with no `projectId` is skipped silently; a platform with a `projectId` but no token fails loudly rather than half-publishing.
+
+CurseForge has no project-body API, so `updateCurseForgeDescription` renders to `build/release/curseforge-description.md` for you to paste. `updateCurseForgeCompatibility` is best-effort for the same reason: with no read endpoint it can only *set* the full Minecraft list, so `--remove-version` is unsupported and an empty result is refused rather than silently clearing your compatibility.
+
 ## Mod-page descriptions
 
 The mod pages and the README serve different readers, so Allay renders them from
@@ -335,6 +546,17 @@ mechanically downgrades what its description editor cannot display:
 
 Reach for a host marker only when the difference is genuinely editorial — a
 "also available on …" cross-link, say.
+
+## Troubleshooting
+
+| Symptom | Cause |
+|---|---|
+| `loader_version=latest requested … but the version cache has no value` | The per-user cache has nothing for this `minecraft_version`. Run `allayResolveVersions`. If the project fails at plugin-apply so you cannot run it there, run it from any other Allay project — the cache is per-user and shared. |
+| Server dies with `Couldn't find Minecraft server thread` | Almost always the EULA, ~20 lines further up in the log. `prepareDevWorld` writes `eula=true`, and every run task depends on it — but a hand-edited or server-written `eula=false` will not be corrected. Delete `run/eula.txt` and re-run. |
+| `@Mixin target … was not found` storm on a dedicated server | A client-targeting mixin leaked into the common bucket. Allay infers a mixin's environment from its targets; add `@MixinEnv(CLIENT)` where the target is common but the logic is not. |
+| Mixins apply on one loader and not another | Expected, and the reason `runServerGameTests` exists per loader. Injection points and lambda shapes differ between loader-patched jars. |
+| Golden screenshot test refuses to run | `stabilizeForScreenshots` aborts when the compositor returns a framebuffer bigger than requested — HiDPI or fractional display scaling. Not a loader problem: it fails identically everywhere. Use an unscaled display. |
+| A build re-configures once after a fresh checkout | Known and bounded. The patched-game JAR is a resolved dependency whose content genuinely changes on first build; run 3 onward reuses the configuration cache. |
 
 ## Building from source
 
