@@ -236,6 +236,44 @@ class CurseForgeClientTest {
     }
 
     @Test
+    void lookupResolvesEnvironmentSlugsAgainstTheEnvironmentType() throws Exception {
+        // CF's live shape: the MC type's NAME is bare ("26.3") and only its slug
+        // carries the "minecraft-" prefix, and Client/Server live in their own group.
+        server.createContext("/api/game/version-types", exchange -> respond(exchange, """
+                [
+                  {"id": 88556, "name": "26.3",        "slug": "minecraft-26-3"},
+                  {"id": 68441, "name": "Modloader",   "slug": "modloader"},
+                  {"id": 75208, "name": "Environment", "slug": "environment"}
+                ]
+                """));
+        server.createContext("/api/game/versions", exchange -> respond(exchange, """
+                [
+                  {"id": 17045, "gameVersionTypeID": 88556, "slug": "26-3",   "name": "26.3"},
+                  {"id": 17046, "gameVersionTypeID": 1,     "slug": "26-3",   "name": "26.3"},
+                  {"id": 10150, "gameVersionTypeID": 68441, "slug": "neoforge", "name": "NeoForge"},
+                  {"id": 9638,  "gameVersionTypeID": 75208, "slug": "client", "name": "Client"},
+                  {"id": 9639,  "gameVersionTypeID": 75208, "slug": "server", "name": "Server"}
+                ]
+                """));
+
+        Map<String, Integer> result = client().lookupGameVersionIds(
+                List.of("26.3", "NeoForge", CurseForgeEnvironments.CLIENT, CurseForgeEnvironments.SERVER));
+
+        assertEquals(17045, result.get("26.3"),
+                "MC version resolves by the type's slug prefix even when its name is bare");
+        assertEquals(10150, result.get("NeoForge"));
+        assertEquals(9638, result.get("Client"), "Client resolves to the Environment-group id");
+        assertEquals(9639, result.get("Server"), "Server resolves to the Environment-group id");
+    }
+
+    @Test
+    void environmentSlugNormalizesCasing() {
+        assertEquals("Client", CurseForgeEnvironments.slug("client"));
+        assertEquals("Server", CurseForgeEnvironments.slug(" SERVER "));
+        assertEquals("Both", CurseForgeEnvironments.slug("Both"), "unknown values pass through untouched");
+    }
+
+    @Test
     void classifyTypeBucketsByNameOrSlug() {
         assertEquals(CurseForgeClient.TypeClass.MINECRAFT,
                 CurseForgeClient.classifyType("Minecraft 26.1", "minecraft-26-1"));

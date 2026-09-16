@@ -18,6 +18,7 @@ import me.roundaround.allay.publish.UpdateCurseForgeCompatibilityTask;
 import me.roundaround.allay.publish.UpdateCurseForgeDescriptionTask;
 import me.roundaround.allay.publish.UpdateModrinthCompatibilityTask;
 import me.roundaround.allay.publish.UpdateModrinthDescriptionTask;
+import me.roundaround.allay.publish.curseforge.CurseForgeEnvironments;
 import me.roundaround.allay.publish.curseforge.PublishToCurseForgeTask;
 import me.roundaround.allay.publish.description.DescriptionTokens;
 import me.roundaround.allay.publish.modrinth.PublishToModrinthTask;
@@ -102,14 +103,14 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         TaskProvider<UpdateModrinthCompatibilityTask> updateModrinthCompatibility =
                 project.getTasks().register("updateModrinthCompatibility",
                         UpdateModrinthCompatibilityTask.class,
-                        task -> wireCompatibilityInputs(task, project, releaseCacheDir));
+                        task -> wireCompatibilityInputs(task, releaseCacheDir));
         TaskProvider<UpdateCurseForgeCompatibilityTask> updateCurseForgeCompatibility =
                 project.getTasks().register("updateCurseForgeCompatibility",
                         UpdateCurseForgeCompatibilityTask.class,
-                        task -> wireCompatibilityInputs(task, project, releaseCacheDir));
+                        task -> wireCompatibilityInputs(task, releaseCacheDir));
         TaskProvider<UpdateCompatibilityTask> updateCompatibility =
                 project.getTasks().register("updateCompatibility", UpdateCompatibilityTask.class,
-                        task -> wireCompatibilityInputs(task, project, releaseCacheDir));
+                        task -> wireCompatibilityInputs(task, releaseCacheDir));
 
         // Workflow 3 — per-host workers + a dependsOn aggregator umbrella (description
         // has no per-invocation mutation options to forward, so the umbrella can fan out).
@@ -203,7 +204,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
 
     /** Shared compatibility-task inputs (both per-host workers + the umbrella). projectIds are wired in afterEvaluate. */
     private void wireCompatibilityInputs(
-            AbstractUpdateCompatibilityTask task, Project project, Directory cacheDir) {
+            AbstractUpdateCompatibilityTask task, Directory cacheDir) {
         task.getModrinthBaseUrl().convention(
                 me.roundaround.allay.publish.modrinth.ModrinthClient.DEFAULT_BASE_URL);
         task.getCurseforgeBaseUrl().convention(
@@ -214,9 +215,6 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         task.getCacheDirectory().set(cacheDir);
         task.getModrinthToken().set(properties.modrinthToken);
         task.getCurseforgeToken().set(properties.curseforgeToken);
-        // Loader slug CF keeps alongside MC versions when patching gameVersions
-        // (its array mixes MC version + loader IDs).
-        task.getCurseforgeFixedSlugs().convention(project.provider(this::buildCurseforgeFixedSlugs));
     }
 
     /** Shared description-task token bindings (both per-host workers). projectIds + file are wired in afterEvaluate. */
@@ -293,6 +291,9 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         List<String> curseforgeLoaderSlugs = compatLoaders.stream()
                 .map(ModHostingPublishingConfigurator::curseforgeLoaderSlug).toList();
 
+        // CF refuses an upload with no Environment-group entry; default both sides.
+        List<String> curseforgeEnvironmentSlugs = curseforgeEnvironmentSlugs(release);
+
         // Mojang manifest (root-hoisted task) enumerates the in-range point
         // releases for minecraftVersions("a".."b"). Optional — when the task
         // isn't present the title range falls back to the two endpoints.
@@ -335,6 +336,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
             task.getRangeStart().set(release.getMinecraftVersionRangeStart());
             task.getRangeEnd().set(release.getMinecraftVersionRangeEnd());
             task.getLoaderSlugs().set(curseforgeLoaderSlugs);
+            task.getEnvironmentSlugs().set(curseforgeEnvironmentSlugs);
             if (manifest != null) {
                 task.getVersionManifest().set(manifest);
                 task.dependsOn(manifestTask);
@@ -355,12 +357,19 @@ public final class ModHostingPublishingConfigurator implements Configurator {
             }
         });
 
+        // Non-MC slugs CF keeps alongside the MC versions when patching gameVersions —
+        // its array mixes all three groups, and dropping the environment entries fails
+        // the update the same way it fails an upload.
+        List<String> curseforgeFixedSlugs = new ArrayList<>(curseforgeLoaderSlugs);
+        curseforgeFixedSlugs.addAll(curseforgeEnvironmentSlugs);
+
         // Both per-host workers and the umbrella read both projectIds; the out-of-scope
         // one is simply never queried, so setting both everywhere is harmless.
         for (TaskProvider<? extends AbstractUpdateCompatibilityTask> compat : compatibilityTasks) {
             compat.configure(task -> {
                 task.getModrinthProjectId().set(modrinth.getProjectId());
                 task.getCurseforgeProjectId().set(curseforge.getProjectId());
+                task.getCurseforgeFixedSlugs().set(curseforgeFixedSlugs);
             });
         }
 
@@ -470,15 +479,12 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         return null;
     }
 
-    /**
-     * The same loader+Java slugs the upload uses, minus MC versions —
-     * compatibility-update keeps the loader + Java entries stable while
-     * shifting only the MC version set.
-     */
-    private List<String> buildCurseforgeFixedSlugs() {
-        List<String> slugs = new ArrayList<>();
-        slugs.add(curseforgeLoaderSlug(activeLoader.id()));
-        return slugs;
+    /** {@code release.environments} in CF slug casing, defaulting to both sides. */
+    private static List<String> curseforgeEnvironmentSlugs(ReleaseExtension release) {
+        List<String> declared = release.getEnvironments().getOrElse(List.of());
+        return declared.isEmpty()
+                ? CurseForgeEnvironments.BOTH
+                : declared.stream().map(CurseForgeEnvironments::slug).toList();
     }
 
     private static String curseforgeLoaderSlug(String loaderId) {

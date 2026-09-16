@@ -64,6 +64,15 @@ public abstract class ReleaseExtension {
     public abstract ListProperty<String> getLoaders();
 
     /**
+     * Environment(s) the mod runs in — {@code client}, {@code server}, or
+     * both (the default). CurseForge <strong>requires</strong> at least one
+     * entry from its "Environment" version group on every upload; omitting
+     * it fails the upload with {@code errorCode 1021}. Narrow it for a
+     * side-specific mod: {@code environments("client")}.
+     */
+    public abstract ListProperty<String> getEnvironments();
+
+    /**
      * Attach the sources JAR to the <strong>Modrinth / CurseForge</strong>
      * upload (default {@code false} — most mods ship sources only to Maven,
      * not as a download on the mod page). The <strong>Maven</strong>
@@ -95,6 +104,11 @@ public abstract class ReleaseExtension {
         minecraftVersions(single, single);
     }
 
+    /** Convenience for {@link #getEnvironments()}: {@code environments("client")}. */
+    public void environments(String... environments) {
+        getEnvironments().set(java.util.List.of(environments));
+    }
+
     /** Convenience for {@link #getChangelog()}: {@code changelog("Fixed X", "Added Y")}. */
     public void changelog(String... entries) {
         getChangelog().set(java.util.List.of(entries));
@@ -116,6 +130,7 @@ public abstract class ReleaseExtension {
         getMinecraftVersionRangeStart().convention(parent.getMinecraftVersionRangeStart());
         getMinecraftVersionRangeEnd().convention(parent.getMinecraftVersionRangeEnd());
         getLoaders().convention(parent.getLoaders());
+        getEnvironments().convention(parent.getEnvironments());
         getSourcesJar().convention(parent.getSourcesJar());
     }
 }

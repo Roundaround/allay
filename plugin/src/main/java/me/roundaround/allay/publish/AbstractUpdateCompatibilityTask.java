@@ -129,10 +129,11 @@ public abstract class AbstractUpdateCompatibilityTask extends DefaultTask {
     public abstract Property<String> getDefaultFullVersion();
 
     /**
-     * Loader/Java slugs that must be preserved in CurseForge's gameVersions
-     * list (it mixes MC + loader + Java versions in one numeric array, and
-     * a workflow-2 update has to keep the loader + Java entries to avoid
-     * accidentally removing them).
+     * Loader/environment/Java slugs that must be preserved in CurseForge's
+     * gameVersions list (it mixes MC + loader + environment + Java versions in
+     * one numeric array, and a workflow-2 update has to keep the non-MC entries
+     * to avoid accidentally removing them — an update with no environment entry
+     * is rejected the same way an upload is).
      */
     @Input
     public abstract ListProperty<String> getCurseforgeFixedSlugs();

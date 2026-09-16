@@ -91,6 +91,31 @@ class ModHostingPublishingFunctionalTest {
     }
 
     @Test
+    void curseForgePreviewTagsBothEnvironmentsByDefault() throws IOException {
+        // CF rejects an upload carrying no Environment-group version (errorCode 1021),
+        // so every file is tagged Client + Server unless the consumer narrows it.
+        writeBuild("");
+        String out = run("publishToCurseForge", "--preview").getOutput();
+        assertTrue(out.contains("Client, Server"),
+                "Preview shows both environments by default: " + out);
+    }
+
+    @Test
+    void curseForgePreviewHonorsNarrowedEnvironments() throws IOException {
+        writeBuild("""
+                allay {
+                    release {
+                        environments("client")
+                    }
+                }
+                """);
+        String out = run("publishToCurseForge", "--preview").getOutput();
+        assertTrue(out.contains("Environments"), "Preview has the row: " + out);
+        assertFalse(out.contains("Client, Server"),
+                "A client-only mod isn't tagged Server: " + out);
+    }
+
+    @Test
     void publishToCurseForgeSkipsSilentlyWhenProjectIdUnset() throws IOException {
         writeBuild("");
         String out = run("publishToCurseForge").getOutput();
