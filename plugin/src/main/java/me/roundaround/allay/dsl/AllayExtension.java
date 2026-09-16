@@ -250,8 +250,10 @@ public abstract class AllayExtension {
 
     /**
      * Path to the mod's icon image within the JAR. Written as
-     * {@code icon} on Fabric and used as the fallback for
-     * {@code [[mods]].logoFile} on NeoForge / Forge when
+     * {@code icon} on Fabric and {@code [[mods]].iconFile} on NeoForge
+     * (its 26.2+ mod list renders a per-row icon from that key; Forge's
+     * mod list has no analog, so nothing is emitted there). Also the
+     * fallback for {@code [[mods]].logoFile} on NeoForge / Forge when
      * {@link #getLogoFile() logoFile} is unset. Supports
      * {@code ${modId}} token expansion. Defaults to
      * {@code assets/${modId}/icon.png} when unset.

@@ -31,7 +31,9 @@ import java.util.regex.Pattern;
  *       {@code loaderVersion} ({@code [{loader_version},)} range) when missing.</li>
  *   <li>{@code [[mods]]} table: ensures one entry exists; fills missing
  *       {@code modId}, {@code version}, {@code displayName}, {@code logoFile}
- *       defaults via {@code ${modId}} / {@code ${version}} tokens.</li>
+ *       defaults via {@code ${modId}} / {@code ${version}} tokens, plus
+ *       {@code iconFile} on NeoForge only — its 26.2+ mod list renders a
+ *       per-row icon from that key, which Forge's mod list has no analog for.</li>
  *   <li>Description footer ({@code Built with Allay v{version}.}) appended
  *       to the [[mods]] entry's description if not already present.</li>
  *   <li>{@code [[mixins]] config = "..."} entries — one per discovered mixin
@@ -92,7 +94,8 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         TomlTable modsEntry = ensureModsEntry(config);
         String effectiveLogo = (context.logoFile() != null && !context.logoFile().isBlank())
                 ? context.logoFile() : context.icon();
-        applyModsEntryDefaults(modsEntry, context.displayName(), effectiveLogo);
+        applyModsEntryDefaults(modsEntry, context.displayName(), effectiveLogo,
+                context.icon(), loaderDependencyId);
         applyAuthors(modsEntry, context.authors());
         applyRepository(modsEntry, context.repository());
         applyHomepage(modsEntry, context.homepage());
@@ -281,7 +284,8 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         return mods.get(0);
     }
 
-    private static void applyModsEntryDefaults(TomlTable modsEntry, String displayName, String logoFile) {
+    private static void applyModsEntryDefaults(TomlTable modsEntry, String displayName,
+                                               String logoFile, String iconFile, String loaderId) {
         if (!modsEntry.contains("modId")) {
             modsEntry.set("modId", "${modId}");
         }
@@ -295,6 +299,11 @@ public final class TomlManifestPatcher implements ManifestPatcher {
         if (!modsEntry.contains("logoFile")) {
             String logo = (logoFile != null && !logoFile.isBlank()) ? logoFile : "assets/${modId}/icon.png";
             modsEntry.set("logoFile", logo);
+        }
+        // NeoForge 26.2+ draws a per-row mod-list icon from iconFile; Forge's screen has no such key
+        if ("neoforge".equals(loaderId) && !modsEntry.contains("iconFile")) {
+            String icon = (iconFile != null && !iconFile.isBlank()) ? iconFile : "assets/${modId}/icon.png";
+            modsEntry.set("iconFile", icon);
         }
     }
 

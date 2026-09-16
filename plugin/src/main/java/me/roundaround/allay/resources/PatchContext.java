@@ -65,7 +65,10 @@ import java.util.Map;
  *                            under {@code contact.issues}; NeoForge / Forge write
  *                            it as top-level {@code issueTrackerURL}. Null when unset.
  * @param icon                DSL-supplied icon path. Fabric writes it as
- *                            {@code icon}. Also the fallback for {@code logoFile}
+ *                            {@code icon}, NeoForge as {@code [[mods]].iconFile}
+ *                            (the per-row mod-list icon its 26.2+ screen renders;
+ *                            Forge has no such key and gets none). Also the
+ *                            fallback for {@code logoFile}
  *                            on NeoForge / Forge. Null when unset (patchers default
  *                            to {@code assets/${modId}/icon.png}).
  * @param logoFile            DSL-supplied logo path for the NeoForge / Forge mod

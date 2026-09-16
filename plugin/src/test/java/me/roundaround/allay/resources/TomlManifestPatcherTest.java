@@ -39,6 +39,7 @@ class TomlManifestPatcherTest {
         assertEquals("0.1.0+26.1", modEntry.get("version"));
         assertEquals("testmod", modEntry.get("displayName"));
         assertEquals("assets/testmod/icon.png", modEntry.get("logoFile"));
+        assertEquals("assets/testmod/icon.png", modEntry.get("iconFile"));
         assertEquals("Built with Allay v0.1.0.", modEntry.get("description"));
     }
 
@@ -480,6 +481,52 @@ class TomlManifestPatcherTest {
                 "Rendered output uses [[dependencies.testmod]] array-of-tables syntax: " + out);
     }
 
+    @Test
+    void forgeOmitsIconFile() {
+        String out = forge.patch(null, ctx().build()).manifestContent();
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
+
+        assertEquals("assets/testmod/icon.png", modEntry.get("logoFile"));
+        assertFalse(modEntry.contains("iconFile"),
+                "Forge's mod list has no iconFile key — only NeoForge gets one");
+    }
+
+    @Test
+    void dslIconDrivesIconFileAndLogoFileFallsBackToIt() {
+        String out = neoforge.patch(null,
+                ctx().icon("assets/testmod/square.png").build()).manifestContent();
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
+
+        assertEquals("assets/testmod/square.png", modEntry.get("iconFile"));
+        assertEquals("assets/testmod/square.png", modEntry.get("logoFile"));
+    }
+
+    @Test
+    void explicitLogoFileBannersWhileIconStaysSquare() {
+        String out = neoforge.patch(null, ctx()
+                .icon("assets/testmod/square.png")
+                .logoFile("assets/testmod/banner.png")
+                .build()).manifestContent();
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
+
+        assertEquals("assets/testmod/banner.png", modEntry.get("logoFile"));
+        assertEquals("assets/testmod/square.png", modEntry.get("iconFile"));
+    }
+
+    @Test
+    void authoredIconFilePreservedAgainstDsl() {
+        String source = """
+                [[mods]]
+                modId = "testmod"
+                iconFile = "authored.png"
+                """;
+        String out = neoforge.patch(source,
+                ctx().icon("assets/testmod/square.png").build()).manifestContent();
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
+
+        assertEquals("authored.png", modEntry.get("iconFile"));
+    }
+
     private static TomlDocument parseToml(String content) {
         return TomlDocument.parse(content);
     }
@@ -513,6 +560,8 @@ class TomlManifestPatcherTest {
         String description = null;
         List<String> authors = List.of();
         String repository = null;
+        String icon = null;
+        String logoFile = null;
 
         CtxBuilder scanResult(ScanResult s) { this.scanResult = s; return this; }
         CtxBuilder mixinConfigFilenames(List<String> f) { this.mixinConfigFilenames = f; return this; }
@@ -520,6 +569,8 @@ class TomlManifestPatcherTest {
         CtxBuilder description(String d) { this.description = d; return this; }
         CtxBuilder authors(List<String> a) { this.authors = a; return this; }
         CtxBuilder repository(String r) { this.repository = r; return this; }
+        CtxBuilder icon(String i) { this.icon = i; return this; }
+        CtxBuilder logoFile(String l) { this.logoFile = l; return this; }
 
         PatchContext build() {
             return new PatchContext(
@@ -527,7 +578,8 @@ class TomlManifestPatcherTest {
                     modVersion + "+" + minecraftVersion,
                     minecraftVersion, loaderVersion, allayVersion,
                     fabricApiVersion, scanResult, mixinConfigFilenames,
-                    accessTransformsPath, description, authors, repository);
+                    accessTransformsPath, null, null, description, authors,
+                    repository, null, null, icon, logoFile, Map.of());
         }
     }
 }
