@@ -12,12 +12,14 @@ import me.roundaround.allay.game.FetchVersionManifestTask;
 import me.roundaround.allay.publish.AbstractUpdateCompatibilityTask;
 import me.roundaround.allay.publish.AbstractUpdateDescriptionTask;
 import me.roundaround.allay.publish.ReleaseMetadata;
+import me.roundaround.allay.publish.RenderDescriptionsTask;
 import me.roundaround.allay.publish.UpdateCompatibilityTask;
 import me.roundaround.allay.publish.UpdateCurseForgeCompatibilityTask;
 import me.roundaround.allay.publish.UpdateCurseForgeDescriptionTask;
 import me.roundaround.allay.publish.UpdateModrinthCompatibilityTask;
 import me.roundaround.allay.publish.UpdateModrinthDescriptionTask;
 import me.roundaround.allay.publish.curseforge.PublishToCurseForgeTask;
+import me.roundaround.allay.publish.description.DescriptionTokens;
 import me.roundaround.allay.publish.modrinth.PublishToModrinthTask;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
@@ -43,6 +45,8 @@ import java.util.Map;
  *   <li>{@code updateModrinthCompatibility}, {@code updateCurseForgeCompatibility},
  *       {@code updateCompatibility} — workflow 2, per platform plus an umbrella
  *       worker narrowable with {@code --platform}.</li>
+ *   <li>{@code renderDescriptions} — workflow 3 offline: source to one
+ *       paste-ready file per platform, no credentials.</li>
  *   <li>{@code updateModrinthDescription}, {@code updateCurseForgeDescription},
  *       {@code updateDescription} — workflow 3, per platform plus a
  *       {@code dependsOn} aggregator umbrella (CF gets a write-to-disk fallback).</li>
@@ -115,11 +119,18 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                             task.getModrinthBaseUrl().convention(
                                     me.roundaround.allay.publish.modrinth.ModrinthClient.DEFAULT_BASE_URL);
                             task.getModrinthToken().set(properties.modrinthToken);
+                            task.getOutputDirectory().set(releaseOutputDir);
                             wireDescriptionBindings(task, extension);
                         });
         TaskProvider<UpdateCurseForgeDescriptionTask> updateCurseForgeDescription =
                 project.getTasks().register("updateCurseForgeDescription",
                         UpdateCurseForgeDescriptionTask.class, task -> {
+                            task.getOutputDirectory().set(releaseOutputDir);
+                            wireDescriptionBindings(task, extension);
+                        });
+        TaskProvider<RenderDescriptionsTask> renderDescriptions =
+                project.getTasks().register("renderDescriptions",
+                        RenderDescriptionsTask.class, task -> {
                             task.getOutputDirectory().set(releaseOutputDir);
                             wireDescriptionBindings(task, extension);
                         });
@@ -149,7 +160,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         project.afterEvaluate(p -> wireDslState(
                 p, extension, publishToModrinth, publishToCurseForge,
                 List.of(updateModrinthCompatibility, updateCurseForgeCompatibility, updateCompatibility),
-                updateModrinthDescription, updateCurseForgeDescription));
+                updateModrinthDescription, updateCurseForgeDescription, renderDescriptions));
     }
 
     private void wireSharedReleaseInputs(
@@ -209,7 +220,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
     }
 
     /** Shared description-task token bindings (both per-host workers). projectIds + file are wired in afterEvaluate. */
-    private void wireDescriptionBindings(AbstractUpdateDescriptionTask task, AllayExtension extension) {
+    private void wireDescriptionBindings(DescriptionTokens task, AllayExtension extension) {
         task.getGroupId().set(properties.groupId);
         task.getModId().set(properties.modId);
         // ${MOD_NAME} expands to the friendly displayName (else mod_id) — same as the publish titles.
@@ -232,7 +243,8 @@ public final class ModHostingPublishingConfigurator implements Configurator {
             TaskProvider<PublishToCurseForgeTask> publishToCurseForge,
             List<TaskProvider<? extends AbstractUpdateCompatibilityTask>> compatibilityTasks,
             TaskProvider<UpdateModrinthDescriptionTask> updateModrinthDescription,
-            TaskProvider<UpdateCurseForgeDescriptionTask> updateCurseForgeDescription) {
+            TaskProvider<UpdateCurseForgeDescriptionTask> updateCurseForgeDescription,
+            TaskProvider<RenderDescriptionsTask> renderDescriptions) {
 
         ModrinthExtension modrinth = extension.getModrinth();
         CurseForgeExtension curseforge = extension.getCurseforge();
@@ -369,26 +381,43 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                 task.getDescriptionFile().set(descriptionFile);
             }
         });
+        renderDescriptions.configure(task -> {
+            if (descriptionFile != null) {
+                task.getDescriptionFile().set(descriptionFile);
+            }
+        });
 
         configurePublishOrder(project, publishToModrinth, publishToCurseForge);
     }
 
-    /** The description source: explicit {@code release.descriptionFile}, else this project's
-     *  README.md, else the root project's README.md, else null. */
+    /**
+     * The description source: explicit {@code release.descriptionFile}, else the first
+     * of {@code DESCRIPTION.md} / {@code README.md} that exists, each tried in this
+     * project then the root project, else null.
+     *
+     * <p>DESCRIPTION.md wins so a repo can keep its README aimed at contributors
+     * (badges, build instructions) while the mod pages get prose written for players.
+     * README.md stays in the chain so consumers that never split keep working.
+     */
     private static File resolveDescriptionFile(Project project, ReleaseExtension release) {
         if (release.getDescriptionFile().isPresent()) {
             return release.getDescriptionFile().get().getAsFile();
         }
         // In a multi-loader build this configurator applies to each loader subproject,
-        // which has no README of its own — fall back to the repo root where the shared
-        // README lives. (Single-project consumers: rootProject == project, so identical.)
-        File localReadme = project.getLayout().getProjectDirectory().file("README.md").getAsFile();
-        if (localReadme.isFile()) {
-            return localReadme;
+        // which has no description file of its own — fall back to the repo root where
+        // the shared one lives. (Single-project consumers: rootProject == project.)
+        for (String name : List.of("DESCRIPTION.md", "README.md")) {
+            File local = project.getLayout().getProjectDirectory().file(name).getAsFile();
+            if (local.isFile()) {
+                return local;
+            }
+            File root = project.getRootProject().getLayout().getProjectDirectory()
+                    .file(name).getAsFile();
+            if (root.isFile()) {
+                return root;
+            }
         }
-        File rootReadme = project.getRootProject().getLayout().getProjectDirectory()
-                .file("README.md").getAsFile();
-        return rootReadme.isFile() ? rootReadme : null;
+        return null;
     }
 
     /**

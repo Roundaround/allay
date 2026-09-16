@@ -1,15 +1,13 @@
 package me.roundaround.allay.publish;
 
-import org.gradle.api.file.DirectoryProperty;
+import me.roundaround.allay.publish.description.DescriptionHost;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
-import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -32,9 +30,10 @@ public abstract class UpdateCurseForgeDescriptionTask extends AbstractUpdateDesc
     @Optional
     public abstract Property<Integer> getCurseforgeProjectId();
 
-    /** {@code {buildDir}/release/} directory — sink for the rendered markdown. */
-    @Internal
-    public abstract DirectoryProperty getOutputDirectory();
+    @Override
+    protected DescriptionHost host() {
+        return DescriptionHost.CURSEFORGE;
+    }
 
     @TaskAction
     public void update() throws IOException {
@@ -48,10 +47,8 @@ public abstract class UpdateCurseForgeDescriptionTask extends AbstractUpdateDesc
             return;
         }
 
-        String rendered = renderDescription();
+        renderAndWrite();
         Path target = outputFile();
-        Files.createDirectories(target.getParent());
-        Files.writeString(target, rendered);
 
         getLogger().warn(
                 "CurseForge: no API endpoint for project-body refresh. "
@@ -59,10 +56,6 @@ public abstract class UpdateCurseForgeDescriptionTask extends AbstractUpdateDesc
                         + "Paste it into the 'Description' field of project {} at "
                         + "https://www.curseforge.com/minecraft/mc-mods/<your-slug>/edit (Description tab).",
                 target, getCurseforgeProjectId().get());
-    }
-
-    private Path outputFile() {
-        return getOutputDirectory().get().getAsFile().toPath().resolve("curseforge-description.md");
     }
 
     // Package-private for direct unit coverage of the --preview output.

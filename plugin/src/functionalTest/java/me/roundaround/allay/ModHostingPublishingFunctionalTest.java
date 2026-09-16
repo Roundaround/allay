@@ -10,6 +10,10 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Writer;
 
+import java.nio.file.Files;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -273,5 +277,84 @@ class ModHostingPublishingFunctionalTest {
         try (Writer writer = new FileWriter(file)) {
             writer.write(content);
         }
+    }
+
+    @Test
+    void renderDescriptionsWritesOnePasteReadyFilePerHost() throws IOException {
+        // The offline half of workflow 3: no projectIds, no tokens, no network.
+        writeBuild("");
+        write(new File(projectDir, "DESCRIPTION.md"), """
+                # ${MOD_NAME}
+
+                <details>
+                <summary><b>Details</b> — <code>&lt;world&gt;/config</code></summary>
+                Collapsible body.
+                </details>
+
+                See [Setup](#setup).
+
+                <!-- modrinth:only -->Also on CurseForge.<!-- /modrinth:only -->
+                <!-- curseforge:only -->Also on Modrinth.<!-- /curseforge:only -->
+                """);
+
+        String out = run("renderDescriptions").getOutput();
+        assertTrue(out.contains("BUILD SUCCESSFUL"), out);
+
+        File releaseDir = new File(projectDir, "build/release");
+        String modrinth = Files.readString(new File(releaseDir, "modrinth-description.md").toPath());
+        String curseforge = Files.readString(new File(releaseDir, "curseforge-description.md").toPath());
+
+        assertTrue(modrinth.contains("# testmod"), "tokens expanded: " + modrinth);
+        assertTrue(modrinth.contains("<details>"), "Modrinth keeps collapsibles: " + modrinth);
+        assertTrue(modrinth.contains("[Setup](#setup)"), "Modrinth keeps anchors: " + modrinth);
+        assertTrue(modrinth.contains("Also on CurseForge."), modrinth);
+        assertFalse(modrinth.contains("Also on Modrinth."), modrinth);
+
+        assertFalse(curseforge.contains("<details>"), "CurseForge flavor unwraps: " + curseforge);
+        assertTrue(curseforge.contains("### Details — `<world>/config`"), curseforge);
+        assertTrue(curseforge.contains("See **Setup**."), curseforge);
+        assertTrue(curseforge.contains("Also on Modrinth."), curseforge);
+        assertFalse(curseforge.contains("Also on CurseForge."), curseforge);
+
+        assertFalse(modrinth.contains("<!--"), "no marker comments survive: " + modrinth);
+        assertFalse(curseforge.contains("<!--"), "no marker comments survive: " + curseforge);
+    }
+
+    @Test
+    void descriptionFilePrefersDescriptionMdOverReadme() throws IOException {
+        writeBuild("");
+        write(new File(projectDir, "README.md"), "# Contributor docs\n");
+        write(new File(projectDir, "DESCRIPTION.md"), "# Player-facing copy\n");
+
+        run("renderDescriptions");
+        String modrinth = Files.readString(
+                new File(projectDir, "build/release/modrinth-description.md").toPath());
+        assertEquals("# Player-facing copy\n", modrinth,
+                "DESCRIPTION.md wins over README.md when both exist");
+    }
+
+    @Test
+    void descriptionFileStillFallsBackToReadmeWhenNoDescriptionMd() throws IOException {
+        writeBuild("");
+        write(new File(projectDir, "README.md"), "# Only a README\n");
+
+        run("renderDescriptions");
+        String modrinth = Files.readString(
+                new File(projectDir, "build/release/modrinth-description.md").toPath());
+        assertTrue(modrinth.contains("Only a README"),
+                "consumers that never split keep working: " + modrinth);
+    }
+
+    @Test
+    void renderDescriptionsIsUpToDateOnSecondRun() throws IOException {
+        // Unlike the update* tasks this is a real cacheable transform.
+        writeBuild("");
+        write(new File(projectDir, "DESCRIPTION.md"), "# Stable\n");
+
+        run("renderDescriptions");
+        String out = run("renderDescriptions").getOutput();
+        assertTrue(out.contains("Task :renderDescriptions UP-TO-DATE")
+                        || out.contains("up-to-date"),
+                "unchanged source re-renders as UP-TO-DATE: " + out);
     }
 }

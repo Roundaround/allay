@@ -1,5 +1,6 @@
 package me.roundaround.allay.publish;
 
+import me.roundaround.allay.publish.description.DescriptionHost;
 import me.roundaround.allay.publish.modrinth.ModrinthClient;
 import org.gradle.api.GradleException;
 import org.gradle.api.provider.Property;
@@ -15,6 +16,8 @@ import java.util.List;
 /**
  * Workflow 3 for Modrinth: {@code PATCH /v2/project/{id}} with the rendered
  * {@code body}. Strict — a configured projectId with a missing token fails.
+ * The same body is also written to {@code build/release/modrinth-description.md}
+ * so the upload always leaves an inspectable artifact behind.
  * See {@link AbstractUpdateDescriptionTask}.
  */
 @DisableCachingByDefault(because = "Network call — must run every invocation")
@@ -34,6 +37,11 @@ public abstract class UpdateModrinthDescriptionTask extends AbstractUpdateDescri
     @Input
     public abstract Property<String> getModrinthBaseUrl();
 
+    @Override
+    protected DescriptionHost host() {
+        return DescriptionHost.MODRINTH;
+    }
+
     @TaskAction
     public void update() throws IOException, InterruptedException {
         boolean configured = getModrinthProjectId().isPresent() && !getModrinthProjectId().get().isBlank();
@@ -51,10 +59,11 @@ public abstract class UpdateModrinthDescriptionTask extends AbstractUpdateDescri
                     "Modrinth projectId is set but modrinth_token is missing — cannot refresh description.");
         }
 
-        String rendered = renderDescription();
+        String rendered = renderAndWrite();
         ModrinthClient client = new ModrinthClient(getModrinthBaseUrl().get(), token);
         client.patchProjectBody(getModrinthProjectId().get(), rendered);
-        getLogger().lifecycle("Modrinth: project body refreshed ({} chars).", rendered.length());
+        getLogger().lifecycle("Modrinth: project body refreshed ({} chars). Rendered copy at {}.",
+                rendered.length(), outputFile());
     }
 
     // Package-private for direct unit coverage of the --preview output.
@@ -65,6 +74,7 @@ public abstract class UpdateModrinthDescriptionTask extends AbstractUpdateDescri
                         configured ? getModrinthProjectId().get() : "(unset — would skip)"),
                 new PublishPreview.Row("API", getModrinthBaseUrl().get()),
                 new PublishPreview.Row("Endpoint", "PATCH /project/{id} (body)"),
+                new PublishPreview.Row("Rendered copy", outputFile().toString()),
                 new PublishPreview.Row("Rendered body",
                         body == null ? "(no description file set)" : body));
         return PublishPreview.render("Modrinth description · dry run (no upload)", rows);

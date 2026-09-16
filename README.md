@@ -206,7 +206,8 @@ Everything registered under the `Allay` group:
 | `generateRunConfigs` | Emit IDE run configurations (IntelliJ `.idea/runConfigurations/{name}.xml`, Eclipse `.eclipse/launches/{name}.launch`, VS Code `.vscode/launch.json` entries) for every Allay-registered run. Marker-based merge: a `<!-- allay:managed -->` comment (or `"_allay": "managed"` JSON field) tags Allay-owned files; remove the marker to take ownership and Allay leaves the file alone afterwards. Per-IDE detection at task time — only the `.idea/` / `.project` / `.vscode/` markers that exist drive emission. The authenticated sibling emits as a Gradle-task wrapper. |
 | `publishToModrinth` / `publishToCurseForge` | Workflow 1 — upload the current build's JAR(s) + version metadata. The version title is `"{mod_version} for {mcRange} {Loader}"` (e.g. `2.0.1 for 26.1-26.1.2 Fabric`, from `release.minecraftVersions`); the Modrinth `version_number` slug is `"{mod_version}+{minecraft_version}-{loader}"` (loader-distinct so all loaders coexist in one project). Skipped when `projectId` is unset; fails with a clear "missing credential" message when `projectId` is set but the token isn't. Pass **`--preview`** for a dry run that prints the fully resolved metadata (title, version, game-versions, loaders, files, deps, changelog) in a boxed layout and uploads nothing — no token or network needed. |
 | `updateModrinthCompatibility` / `updateCurseForgeCompatibility` / `updateCompatibility` | Workflow 2 — patch an already-published version's game-version list. The umbrella applies the change to every configured platform (narrow with `--platform=modrinth\|curseforge\|all`); the per-host tasks scope to one. CLI options: `--add-version`, `--remove-version`, `--replace`, `--version`, `--preview`. **Modrinth** reads the existing list and merges (add/remove/replace). **CurseForge** has no read endpoint, so it can only *set* the full MC list from `--add-version` (always a replace); `--remove-version` is unsupported (warned) and an empty resulting set is refused rather than silently cleared — best-effort, API failures warn. Does not depend on `assemble`. |
-| `updateModrinthDescription` / `updateCurseForgeDescription` / `updateDescription` | Workflow 3 — refresh project body from `release.descriptionFile` (else root `README.md`). Token expansion + `<!-- modpage:hide -->` / `<!-- modpage:only -->` markers; `${MOD_NAME}` resolves to `allay.displayName` (else `mod_id`). **Modrinth** uploads via `PATCH /project/{id}`; **CurseForge** has no project-body endpoint, so it writes the rendered markdown to `build/release/curseforge-description.md` for manual paste. `--preview` prints the post-pipeline body without uploading. The umbrella `updateDescription` is a `dependsOn` aggregator over the two per-host tasks. Does not depend on `assemble`. |
+| `renderDescriptions` | Workflow 3, offline — renders the description source to one paste-ready file per platform (`build/release/modrinth-description.md`, `build/release/curseforge-description.md`) and stops. No credentials, no network, no `assemble`. This is the task to run when the goal is a clean file to paste into a web form, which is the only route CurseForge offers. A real cacheable transform, so an unchanged source is `UP-TO-DATE`. |
+| `updateModrinthDescription` / `updateCurseForgeDescription` / `updateDescription` | Workflow 3 — refresh project body from `release.descriptionFile` (else `DESCRIPTION.md`, else `README.md`, each tried in this project then the root). Token expansion + `<!-- modpage:hide -->` / `<!-- modpage:keep -->` trim markers + `<!-- modrinth:only -->` / `<!-- curseforge:hide -->` host scopes + the CurseForge flavor downgrade; `${MOD_NAME}` resolves to `allay.displayName` (else `mod_id`). **Modrinth** uploads via `PATCH /project/{id}`; **CurseForge** has no project-body endpoint, so it stops at the rendered file. Both write their rendered body to `build/release/{host}-description.md` every run. `--preview` prints the post-pipeline body without uploading or writing. The umbrella `updateDescription` is a `dependsOn` aggregator over the two per-host tasks. Does not depend on `assemble`. |
 | `publishMod` | Chains workflows 1 + 3 across all configured platforms. Depends on `assemble`. **From an umbrella root** it runs in every loader subproject (Gradle task-name matching), so `./gradlew publishMod` publishes Fabric + NeoForge + Forge in one command — and the per-loader uploads are sequenced by `allay.publishLoaderOrder` (default `[forge, neoforge, fabric]`, so Fabric uploads last and shows up as the newest version). Same ordering applies to a bare `./gradlew publishToModrinth` / `publishToCurseForge` from the root. |
 | `publishLocal` / `publishRelease` | Aliases for `publishMavenPublicationToMavenLocal` and `publishMavenPublicationTo{selfHostedMavenName}Repository`. `publishRelease` is only registered when `selfHostedMavenUrl` is set. |
 | `openMavenLocalRepo` | Open the consumer's Maven Local artifact directory in the OS file explorer. |
@@ -274,6 +275,44 @@ Two rules override almost everything else. Violating either is a regression:
 
 1. **No upstream mod-toolchain plugin.** Allay applies only `java-library`, `maven-publish`, and the shading plugin. Game-artifact resolution from Mojang, asset/native provisioning, and run-config generation are all owned by Allay itself.
 2. **All work happens in tasks; configuration time only registers them.** Every operation that produces files, opens JARs, downloads, or reads inputs is a Gradle task with explicit `@Input` / `@OutputDirectory` declarations. Configuration time only registers tasks, wires dependencies, and sets up lazy `Provider`s. The plugin remains compatible with `--configuration-cache` by construction.
+
+## Mod-page descriptions
+
+The mod pages and the README serve different readers, so Allay renders them from
+a file of their own. Precedence: explicit `release.descriptionFile`, else
+`DESCRIPTION.md`, else `README.md` — each tried in the current project then the
+root project, so a multi-loader consumer keeps one shared source at the repo root.
+
+Author `DESCRIPTION.md` once, in Modrinth-flavored markdown. Run
+`./gradlew renderDescriptions` and Allay writes one clean file per platform to
+`build/release/`. Paste from those, never from the source — the markers never
+reach your clipboard.
+
+Four marker kinds. The marker comments themselves never appear in the output:
+
+| Marker | Effect |
+|---|---|
+| `<!-- modpage:hide -->` … `<!-- /modpage:hide -->` | Dropped from every mod page; kept on GitHub. |
+| `<!-- modpage:keep -->` … `<!-- /modpage:keep -->` | Whole-file whitelist — when any appear, *only* their contents are published. |
+| `<!-- modrinth:only -->` / `<!-- curseforge:only -->` | Per-block: published to that host only. |
+| `<!-- modrinth:hide -->` / `<!-- curseforge:hide -->` | Per-block: published everywhere except that host. |
+
+`modpage:*` is whole-file; the host scopes are per-block and never discard the
+surrounding document.
+
+Most differences between the two pages are structural rather than editorial, so
+Allay handles them without a second copy to keep in sync. The CurseForge render
+mechanically downgrades what its description editor cannot display:
+
+- `<details>` / `<summary>` becomes an `###` heading plus the body. CurseForge
+  strips `<details>` outright, which would silently flatten a collapsible into an
+  unlabeled wall of text.
+- In-page anchor links (`[Configuration](#configuration)`) become bold text.
+  CurseForge has no heading anchors, so the link would be dead. External links
+  are untouched.
+
+Reach for a host marker only when the difference is genuinely editorial — a
+"also available on …" cross-link, say.
 
 ## Building from source
 

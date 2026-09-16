@@ -84,7 +84,7 @@ These are independently invocable and have their own variants/caching:
 
 1. `publishToModrinth` / `publishToCurseForge` — initial upload of a new version's artifacts.
 2. `updateCompatibility` — retroactively patches an *already-published* version's `game_versions` list. Accepts `--add-version`, `--remove-version`, `--replace`, `--version`, `--platform`. Does not depend on `assemble`.
-3. `updateDescription` — refreshes project page body from `release.descriptionFile`. Does not depend on `assemble`.
+3. `updateDescription` — refreshes project page body from `release.descriptionFile` (else `DESCRIPTION.md`, else `README.md`). `renderDescriptions` is the offline half: source to one paste-ready file per platform in `build/release/`, no credentials. Neither depends on `assemble`.
 
 `publishMod` chains 1 + 3. Workflow 2 is intentionally separate because it targets prior releases.
 
