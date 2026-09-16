@@ -1,8 +1,16 @@
 # Every push to main and every pull request builds the plugin and runs both test
-# source sets, then re-applies the plugin to the example projects to prove the
+# source sets, then re-applies the plugin to the fixture projects to prove the
 # configuration cache still stores AND reuses.
 #
 # No secrets. Nothing here publishes.
+#
+# ACTION POLICY: actions/checkout is the only action used, pinned by commit SHA.
+# The Gitea runner's go-git cannot read some action repos' packfiles ("Unable to
+# resolve v4: unsupported object type" — hit on actions/setup-java), so anything
+# else is done with plain run steps. setup-gradle's dependency caching,
+# actions/cache for the Mojang artifacts, and upload-artifact for reports are all
+# worth adding back once the runner is known to resolve them; until then CI is
+# slower but green.
 name: CI
 on:
   push:
@@ -17,26 +25,33 @@ jobs:
   plugin:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      # The plugin compiles on 17 (Gradle compatibility); the functionalTest
-      # runner needs 25, because TestKit's inner builds compile consumer sources
-      # at Allay's default java_version through `options.release`.
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: |
-            17
-            25
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # actions/setup-java does not resolve on the Gitea runner — go-git reports
+      # "unsupported object type" reading that repo's packfile, while
+      # actions/checkout from the same cache resolves fine. Pulling the JDKs
+      # straight from the Adoptium API removes the dependency entirely.
+      # Gradle runs on 25 because Allay compiles consumers with options.release=25;
+      # 17 is Allay's own plugin toolchain.
+      - name: JDKs
+        run: |
+          set -euo pipefail
+          # $HOME, not /opt: the runner image may already be root, in which case
+          # sudo isn't installed.
+          for v in 17 25; do
+            mkdir -p "$HOME/jdks/$v"
+            curl -fsSL "https://api.adoptium.net/v3/binary/latest/$v/ga/linux/x64/jdk/hotspot/normal/eclipse" \
+              | tar -xz -C "$HOME/jdks/$v" --strip-components=1
+          done
+          "$HOME/jdks/25/bin/java" -version
+          echo "JAVA_HOME=$HOME/jdks/25" >> "$GITHUB_ENV"
+          echo "$HOME/jdks/25/bin" >> "$GITHUB_PATH"
+          echo "GRADLE_OPTS=-Dorg.gradle.java.installations.paths=$HOME/jdks/17,$HOME/jdks/25" >> "$GITHUB_ENV"
       - name: Build + unit + functional tests
         run: ./gradlew build --configuration-cache --warning-mode=fail
-      - name: Test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: plugin-test-reports
-          path: plugin/build/reports/tests/
-          if-no-files-found: ignore
+      - name: Failing test output
+        if: failure()
+        run: |
+          find plugin/build/reports/tests -name '*.txt' -print -exec tail -n 60 {} \; 2>/dev/null || true
 
   fixtures:
     # Each fixture must apply the plugin cleanly under --configuration-cache
@@ -49,14 +64,21 @@ jobs:
       matrix:
         project: [sample-library, sample-consumer]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: |
-            17
-            25
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: JDKs
+        run: |
+          set -euo pipefail
+          # $HOME, not /opt: the runner image may already be root, in which case
+          # sudo isn't installed.
+          for v in 17 25; do
+            mkdir -p "$HOME/jdks/$v"
+            curl -fsSL "https://api.adoptium.net/v3/binary/latest/$v/ga/linux/x64/jdk/hotspot/normal/eclipse" \
+              | tar -xz -C "$HOME/jdks/$v" --strip-components=1
+          done
+          "$HOME/jdks/25/bin/java" -version
+          echo "JAVA_HOME=$HOME/jdks/25" >> "$GITHUB_ENV"
+          echo "$HOME/jdks/25/bin" >> "$GITHUB_PATH"
+          echo "GRADLE_OPTS=-Dorg.gradle.java.installations.paths=$HOME/jdks/17,$HOME/jdks/25" >> "$GITHUB_ENV"
       - name: Publish plugin to Maven Local
         run: ./gradlew :plugin:publishToMavenLocal --warning-mode=fail
       - name: First run (cold cache)
@@ -84,20 +106,21 @@ jobs:
         minecraft: ["26.1", "26.2", "26.3"]
         loader: [fabric]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: |
-            17
-            25
-      - uses: gradle/actions/setup-gradle@v4
-      # Allay's game cache is per-Gradle-user-home and holds the Mojang jars,
-      # assets and natives. Keyed on the MC version so a cell reuses its own.
-      - uses: actions/cache@v4
-        with:
-          path: ~/.gradle/caches/allay
-          key: allay-game-${{ matrix.minecraft }}-${{ matrix.loader }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: JDKs
+        run: |
+          set -euo pipefail
+          # $HOME, not /opt: the runner image may already be root, in which case
+          # sudo isn't installed.
+          for v in 17 25; do
+            mkdir -p "$HOME/jdks/$v"
+            curl -fsSL "https://api.adoptium.net/v3/binary/latest/$v/ga/linux/x64/jdk/hotspot/normal/eclipse" \
+              | tar -xz -C "$HOME/jdks/$v" --strip-components=1
+          done
+          "$HOME/jdks/25/bin/java" -version
+          echo "JAVA_HOME=$HOME/jdks/25" >> "$GITHUB_ENV"
+          echo "$HOME/jdks/25/bin" >> "$GITHUB_PATH"
+          echo "GRADLE_OPTS=-Dorg.gradle.java.installations.paths=$HOME/jdks/17,$HOME/jdks/25" >> "$GITHUB_ENV"
       - name: Publish plugin to Maven Local
         run: ./gradlew :plugin:publishToMavenLocal --warning-mode=fail
       # compat-canary takes its whole version axis from -P, so every invocation
@@ -120,8 +143,4 @@ jobs:
             --warning-mode=fail
       - name: Verify report
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: derived-versions-${{ matrix.minecraft }}-${{ matrix.loader }}
-          path: testProjects/compat-canary/build/allay/verify/derived-versions.txt
-          if-no-files-found: ignore
+        run: cat testProjects/compat-canary/build/allay/verify/derived-versions.txt || true
