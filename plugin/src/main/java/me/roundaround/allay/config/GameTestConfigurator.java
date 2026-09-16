@@ -588,6 +588,8 @@ public final class GameTestConfigurator implements Configurator {
                 task.getInputs().files(goldenTrees).withPropertyName("screenshotGoldens");
             }
             task.dependsOn(scanGameTests);
+            // Same reason as the run tasks: no eula.txt means no server boot.
+            task.dependsOn("prepareDevWorld");
             task.doFirst("prepareTestReportDir", t -> {
                 if (!reportDir.exists() && !reportDir.mkdirs()) {
                     throw new RuntimeException("Could not create test-report dir: " + reportDir);

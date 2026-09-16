@@ -772,6 +772,10 @@ public final class RunConfigConfigurator implements Configurator {
             Path credentialsFile,
             boolean noMod) {
         task.setGroup(AllayTaskGroups.RUN);
+        // Without this a fresh run dir has no eula.txt, and a dedicated server
+        // refuses to boot with "Couldn't find Minecraft server thread" — the EULA
+        // line scrolls past well above the stack trace.
+        task.dependsOn("prepareDevWorld");
         String descriptionSuffix = (noMod ? " WITHOUT the consumer's mod loaded" : "")
                 + (authenticated ? " using the cached Microsoft account (run :allayLogin once)"
                         : (noMod ? " — useful for A/B repros" : ""));
