@@ -8,8 +8,10 @@ import com.google.gson.JsonParseException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 
 /**
@@ -154,7 +156,20 @@ public final class VersionDefaultsCache {
 
         try {
             Files.createDirectories(path.getParent());
-            Files.writeString(path, gson.toJson(root), StandardCharsets.UTF_8);
+            // allayResolveVersions registers on every project, so a multi-loader
+            // root under parallel execution has several tasks writing this one
+            // per-user file at once.
+            Path tmp = Files.createTempFile(path.getParent(), path.getFileName().toString(), ".tmp");
+            try {
+                Files.writeString(tmp, gson.toJson(root), StandardCharsets.UTF_8);
+                try {
+                    Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to write version cache to " + path, e);
         }
