@@ -1,0 +1,119 @@
+# Every push to main and every pull request builds the plugin and runs both test
+# source sets, then re-applies the plugin to the example projects to prove the
+# configuration cache still stores AND reuses.
+#
+# No secrets. Nothing here publishes.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The plugin compiles on 17 (Gradle compatibility); the functionalTest
+      # runner needs 25, because TestKit's inner builds compile consumer sources
+      # at Allay's default java_version through `options.release`.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            25
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build + unit + functional tests
+        run: ./gradlew build --configuration-cache --warning-mode=fail
+      - name: Test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-test-reports
+          path: plugin/build/reports/tests/
+          if-no-files-found: ignore
+
+  examples:
+    # Each example must apply the plugin cleanly under --configuration-cache
+    # --warning-mode=fail, AND a second invocation must reuse the cache
+    # (Calculating -> Reusing). trove-bundle-test is excluded: it needs Trove in
+    # Maven Local, which is examplemod's job to prove.
+    needs: plugin
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        example: [sample-library, sample-consumer]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            25
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Publish plugin to Maven Local
+        run: ./gradlew :plugin:publishToMavenLocal --warning-mode=fail
+      - name: First run (cold cache)
+        run: |
+          ./gradlew -p examples/${{ matrix.example }} help \
+            --configuration-cache --warning-mode=fail 2>&1 | tee first.log
+          grep -q "Calculating task graph" first.log
+      - name: Second run (must reuse cache)
+        run: |
+          ./gradlew -p examples/${{ matrix.example }} help \
+            --configuration-cache --warning-mode=fail 2>&1 | tee second.log
+          grep -q "Reusing configuration cache" second.log
+
+  compat-matrix:
+    # AL-078's verify task driven across (MC x loader) cells against the
+    # compat-canary fixture: catches any Minecraft-derived value that has quietly
+    # stopped varying with minecraft_version. Downloads real Mojang artifacts, so
+    # it is kept off pull requests.
+    if: github.event_name != 'pull_request'
+    needs: plugin
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        minecraft: ["26.1", "26.2", "26.3"]
+        loader: [fabric]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            25
+      - uses: gradle/actions/setup-gradle@v4
+      # Allay's game cache is per-Gradle-user-home and holds the Mojang jars,
+      # assets and natives. Keyed on the MC version so a cell reuses its own.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/allay
+          key: allay-game-${{ matrix.minecraft }}-${{ matrix.loader }}
+      - name: Publish plugin to Maven Local
+        run: ./gradlew :plugin:publishToMavenLocal --warning-mode=fail
+      - name: Resolve loader versions
+        run: |
+          ./gradlew -p examples/compat-canary allayResolveVersions \
+            -Pminecraft_version=${{ matrix.minecraft }} -Ploader=${{ matrix.loader }}
+      - name: Verify derived versions
+        run: |
+          ./gradlew -p examples/compat-canary allayVerifyDerivedVersions \
+            -Pminecraft_version=${{ matrix.minecraft }} -Ploader=${{ matrix.loader }} \
+            --warning-mode=fail
+      - name: Verify report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: derived-versions-${{ matrix.minecraft }}-${{ matrix.loader }}
+          path: examples/compat-canary/build/allay/verify/derived-versions.txt
+          if-no-files-found: ignore

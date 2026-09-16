@@ -131,5 +131,46 @@ publishing {
             artifact(apiJar)
             artifact(apiSourcesJar)
         }
+        pom {
+            url.set("https://src.rnda.dev/Roundaround/allay")
+            licenses {
+                license {
+                    name.set("The Apache License, Version 2.0")
+                    url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                }
+            }
+            developers {
+                developer {
+                    id.set("roundaround")
+                    name.set("Evan Steinkerchner")
+                }
+            }
+            scm {
+                url.set("https://src.rnda.dev/Roundaround/allay")
+                connection.set("scm:git:https://src.rnda.dev/Roundaround/allay.git")
+                developerConnection.set("scm:git:ssh://src.rnda.dev/Roundaround/allay.git")
+            }
+        }
+    }
+
+    // Mirrors the consumer-side gating Allay itself applies (PublishingConfigurator):
+    // the remote only registers when both credentials are present, so a
+    // credentials-free `publishToMavenLocal` still works for development.
+    // Both publications must reach the remote — `pluginMaven` carries the
+    // artifact, `allayPluginMarkerMaven` is what `plugins { id(...) version ... }`
+    // resolves against.
+    val mavenUser = providers.gradleProperty("selfHostedMavenUser").orNull
+    val mavenPass = providers.gradleProperty("selfHostedMavenPass").orNull
+    if (mavenUser != null && mavenPass != null) {
+        repositories {
+            maven {
+                name = "RoundaroundMaven"
+                url = uri("https://maven.rnda.dev/releases/")
+                credentials {
+                    username = mavenUser
+                    password = mavenPass
+                }
+            }
+        }
     }
 }

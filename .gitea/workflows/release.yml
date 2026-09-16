@@ -1,0 +1,52 @@
+# Cut a release with `git tag v0.1.0 && git push --tags`.
+# Publishes both Maven publications to https://maven.rnda.dev/releases/:
+#   me.roundaround:allay                                        (the plugin JAR + api/sources)
+#   me.roundaround.allay:me.roundaround.allay.gradle.plugin     (the marker `plugins {}` resolves)
+# Publishing BOTH is required — without the marker, a consumer's
+# `plugins { id("me.roundaround.allay") version "..." }` cannot resolve.
+#
+# The tag drives the version: v0.1.0 -> -Pallay_version=0.1.0, overriding the
+# -SNAPSHOT literal in gradle.properties. Nothing is committed back.
+#
+# Secrets, set on the Roundaround org (or this repo):
+#   MAVEN_USER, MAVEN_PASS  credentials for the maven.rnda.dev releases repo.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            25
+      - uses: gradle/actions/setup-gradle@v4
+      - id: version
+        env:
+          TAG: ${{ gitea.ref_name }}
+        run: echo "value=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Build + test at the tagged version
+        run: |
+          ./gradlew build --warning-mode=fail \
+            -Pallay_version=${{ steps.version.outputs.value }}
+      - name: Publish to maven.rnda.dev
+        run: |
+          ./gradlew :plugin:publishAllPublicationsToRoundaroundMavenRepository \
+            --warning-mode=fail \
+            -Pallay_version=${{ steps.version.outputs.value }} \
+            -PselfHostedMavenUser="$MAVEN_USER" \
+            -PselfHostedMavenPass="$MAVEN_PASS"
+        env:
+          MAVEN_USER: ${{ secrets.MAVEN_USER }}
+          MAVEN_PASS: ${{ secrets.MAVEN_PASS }}
