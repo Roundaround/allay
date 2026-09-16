@@ -100,14 +100,23 @@ jobs:
           key: allay-game-${{ matrix.minecraft }}-${{ matrix.loader }}
       - name: Publish plugin to Maven Local
         run: ./gradlew :plugin:publishToMavenLocal --warning-mode=fail
+      # compat-canary takes its whole version axis from -P, so every invocation
+      # has to pass all three; loader_version stays the `latest` sentinel that
+      # allayResolveVersions populates.
       - name: Resolve loader versions
         run: |
           ./gradlew -p testProjects/compat-canary allayResolveVersions \
-            -Pminecraft_version=${{ matrix.minecraft }} -Ploader=${{ matrix.loader }}
+            -Pminecraft_version=${{ matrix.minecraft }} \
+            -Ploader=${{ matrix.loader }} \
+            -Ploader_version=latest
+      # `build` first: the verify task checks the resources Allay actually
+      # emitted, so there has to be a build output to check.
       - name: Verify derived versions
         run: |
-          ./gradlew -p testProjects/compat-canary allayVerifyDerivedVersions \
-            -Pminecraft_version=${{ matrix.minecraft }} -Ploader=${{ matrix.loader }} \
+          ./gradlew -p testProjects/compat-canary build allayVerifyDerivedVersions \
+            -Pminecraft_version=${{ matrix.minecraft }} \
+            -Ploader=${{ matrix.loader }} \
+            -Ploader_version=latest \
             --warning-mode=fail
       - name: Verify report
         if: always()
