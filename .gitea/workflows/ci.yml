@@ -38,17 +38,16 @@ jobs:
           path: plugin/build/reports/tests/
           if-no-files-found: ignore
 
-  examples:
-    # Each example must apply the plugin cleanly under --configuration-cache
+  fixtures:
+    # Each fixture must apply the plugin cleanly under --configuration-cache
     # --warning-mode=fail, AND a second invocation must reuse the cache
-    # (Calculating -> Reusing). trove-bundle-test is excluded: it needs Trove in
-    # Maven Local, which is examplemod's job to prove.
+    # (Calculating -> Reusing).
     needs: plugin
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        example: [sample-library, sample-consumer]
+        project: [sample-library, sample-consumer]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -62,12 +61,12 @@ jobs:
         run: ./gradlew :plugin:publishToMavenLocal --warning-mode=fail
       - name: First run (cold cache)
         run: |
-          ./gradlew -p examples/${{ matrix.example }} help \
+          ./gradlew -p testProjects/${{ matrix.project }} help \
             --configuration-cache --warning-mode=fail 2>&1 | tee first.log
           grep -q "Calculating task graph" first.log
       - name: Second run (must reuse cache)
         run: |
-          ./gradlew -p examples/${{ matrix.example }} help \
+          ./gradlew -p testProjects/${{ matrix.project }} help \
             --configuration-cache --warning-mode=fail 2>&1 | tee second.log
           grep -q "Reusing configuration cache" second.log
 
@@ -103,11 +102,11 @@ jobs:
         run: ./gradlew :plugin:publishToMavenLocal --warning-mode=fail
       - name: Resolve loader versions
         run: |
-          ./gradlew -p examples/compat-canary allayResolveVersions \
+          ./gradlew -p testProjects/compat-canary allayResolveVersions \
             -Pminecraft_version=${{ matrix.minecraft }} -Ploader=${{ matrix.loader }}
       - name: Verify derived versions
         run: |
-          ./gradlew -p examples/compat-canary allayVerifyDerivedVersions \
+          ./gradlew -p testProjects/compat-canary allayVerifyDerivedVersions \
             -Pminecraft_version=${{ matrix.minecraft }} -Ploader=${{ matrix.loader }} \
             --warning-mode=fail
       - name: Verify report
@@ -115,5 +114,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: derived-versions-${{ matrix.minecraft }}-${{ matrix.loader }}
-          path: examples/compat-canary/build/allay/verify/derived-versions.txt
+          path: testProjects/compat-canary/build/allay/verify/derived-versions.txt
           if-no-files-found: ignore

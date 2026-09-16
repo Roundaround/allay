@@ -15,18 +15,18 @@ The CI workflow gates on `gradle help` rather than `gradle build` because `build
 Run manually:
 
 ```sh
-gradle -p examples/sample-consumer build \
+gradle -p testProjects/sample-consumer build \
   --configuration-cache --warning-mode=fail
 
 # Second run should be UP-TO-DATE:
-gradle -p examples/sample-consumer build \
+gradle -p testProjects/sample-consumer build \
   --configuration-cache --warning-mode=fail
 ```
 
 ## 2. `runClient` smoke
 
 ```sh
-gradle -p examples/sample-consumer runClient
+gradle -p testProjects/sample-consumer runClient
 ```
 
 Watch for the Minecraft window. Close it, confirm Gradle exits cleanly. Requires a working OpenGL setup on the host (won't work on a headless CI runner).
@@ -34,7 +34,7 @@ Watch for the Minecraft window. Close it, confirm Gradle exits cleanly. Requires
 ## 3. `publishToMavenLocal` against the sample
 
 ```sh
-gradle -p examples/sample-consumer publishToMavenLocal --warning-mode=fail
+gradle -p testProjects/sample-consumer publishToMavenLocal --warning-mode=fail
 ls ~/.m2/repository/com/example/sampleconsumer/0.1.0-beta+26.1/
 ```
 
@@ -46,13 +46,13 @@ Corrupt a cached game JAR and confirm the build fails loudly.
 
 ```sh
 # Pre-populate the cache.
-gradle -p examples/sample-consumer fetchGameJars
+gradle -p testProjects/sample-consumer fetchGameJars
 
 # Corrupt one of the downloaded JARs.
 truncate -s 100 ~/.gradle/caches/allay/game/versions/26.1/client.jar
 
 # Re-run; expect a hash-mismatch failure with both expected + actual hashes.
-gradle -p examples/sample-consumer build
+gradle -p testProjects/sample-consumer build
 ```
 
 Failure message should mention both the expected SHA-1 and the corrupted file's SHA-1.
@@ -90,11 +90,11 @@ runtime visibility of the targets it lists. CI verifies the build-side
 pipeline (parser, AT translation, library merge, Shadow exclude, manifest
 patch) end-to-end, but verifying that the loader actually applies the
 modification at runtime needs a real client. The sample consumer ships
-a class tweaker at `examples/sample-consumer/src/main/resources/sampleconsumer.classtweaker`
+a class tweaker at `testProjects/sample-consumer/src/main/resources/sampleconsumer.classtweaker`
 that widens `net/minecraft/world/entity/player/Player`.
 
 ```sh
-gradle -p examples/sample-consumer runClient
+gradle -p testProjects/sample-consumer runClient
 ```
 
 Inside Minecraft, open a single-player world (or join any server) and
@@ -108,14 +108,14 @@ crash before the world finishes loading.
 For NeoForge / Forge the equivalent check uses the AT path:
 
 ```sh
-gradle -p examples/sample-consumer runClient \
+gradle -p testProjects/sample-consumer runClient \
   -Dloader=neoforge -Dloader_version=21.0.0
 ```
 
 …and inspect the assembled JAR for the translated AT line:
 
 ```sh
-unzip -p examples/sample-consumer/build/libs/sampleconsumer-*.jar \
+unzip -p testProjects/sample-consumer/build/libs/sampleconsumer-*.jar \
   META-INF/accesstransformer.cfg
 ```
 
@@ -130,9 +130,9 @@ contains both consumer and library entries.
 Add real `modrinth_token` and a real Modrinth `projectId` for a staging project. Run:
 
 ```sh
-gradle -p examples/sample-consumer publishToModrinth
+gradle -p testProjects/sample-consumer publishToModrinth
 ```
 
-Expect a successful upload. Check `examples/sample-consumer/.gradle/allay/release/published-versions.json` for the cached version ID.
+Expect a successful upload. Check `testProjects/sample-consumer/.gradle/allay/release/published-versions.json` for the cached version ID.
 
 Same shape for CurseForge with `curseforge_token` + a real numeric `projectId`.

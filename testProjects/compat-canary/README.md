@@ -9,7 +9,7 @@ Unlike [`sample-consumer`](../sample-consumer/), this project pins **nothing** a
 ./gradlew :plugin:publishToMavenLocal
 
 # 2. Build one cell and verify what came out.
-gradle -p examples/compat-canary build allayVerifyDerivedVersions \
+gradle -p testProjects/compat-canary build allayVerifyDerivedVersions \
   -Pminecraft_version=26.2 -Ploader=fabric -Ploader_version=0.19.3 \
   --configuration-cache --warning-mode=fail
 ```

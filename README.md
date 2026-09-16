@@ -218,7 +218,7 @@ Every task Allay registers under one of its seven `allay *` groups. Chain tasks 
 | `runClientNoModAuthenticated` | `runClientNoMod` launched with the cached Microsoft account. |
 | `runClientGameTests` / `runServerGameTests` | Run the `@ClientGameTest` / `@ServerGameTest` harness (registered on non-library consumers; the run discovers and executes the annotated test classes). |
 | `runData` | Loader-neutral data generation. Launches trove-datagen's `DatagenLauncher` (a vanilla `net.minecraft.data` launcher) against the raw client JAR + Mojang libs + consumer classes + unrelocated `libBundle` — no loader, no launch profile — running every `@DataGen` provider. Writes into `datagen.outputDir` (default committed `src/main/generated`). Disabled when `datagen.enabled = false`. |
-| `allayVerifyDerivedVersions` | Assert that every Minecraft-coupled value this build emitted matches what the targeted version's own metadata says: `pack.mcmeta`'s `pack_format` / `min_format` / `max_format` against the client jar's `version.json`, and the manifest's Minecraft dependency against the rule "admits the version built against, excludes the next Minecraft line". Also fails when Allay configured no loader chain at all — with `loader_version=latest` and an empty version cache Allay degrades to java-library-only, and without this a build can report success having produced nothing loader-shaped. Writes `build/allay/verify/derived-versions.txt`. Disabled in library mode. Drive it per (MC × loader) cell against [`examples/compat-canary/`](examples/compat-canary/). |
+| `allayVerifyDerivedVersions` | Assert that every Minecraft-coupled value this build emitted matches what the targeted version's own metadata says: `pack.mcmeta`'s `pack_format` / `min_format` / `max_format` against the client jar's `version.json`, and the manifest's Minecraft dependency against the rule "admits the version built against, excludes the next Minecraft line". Also fails when Allay configured no loader chain at all — with `loader_version=latest` and an empty version cache Allay degrades to java-library-only, and without this a build can report success having produced nothing loader-shaped. Writes `build/allay/verify/derived-versions.txt`. Disabled in library mode. Drive it per (MC × loader) cell against [`testProjects/compat-canary/`](testProjects/compat-canary/). |
 | `allayLogin` / `allayLogout` / `allayWhoami` | Manage the cached Microsoft / Mojang credentials at `{gradleUserHome}/caches/allay/auth/credentials.json` — a single login per machine serves every Allay project. `allayLogin` runs the OAuth 2.0 Device Authorization Grant flow interactively from stdout (open URL, enter code, sign in); `allayLogout` clears the cache; `allayWhoami` prints the cached identity + token expiry windows. |
 | `generateRunConfigs` | Emit IDE run configurations (IntelliJ `.idea/runConfigurations/{name}.xml`, Eclipse `.eclipse/launches/{name}.launch`, VS Code `.vscode/launch.json` entries) for every Allay-registered run. Marker-based merge: a `<!-- allay:managed -->` comment (or `"_allay": "managed"` JSON field) tags Allay-owned files; remove the marker to take ownership and Allay leaves the file alone afterwards. Per-IDE detection at task time — only the `.idea/` / `.project` / `.vscode/` markers that exist drive emission. The authenticated sibling emits as a Gradle-task wrapper. |
 | `publishToModrinth` / `publishToCurseForge` | Workflow 1 — upload the current build's JAR(s) + version metadata. The version title is `"{mod_version} for {mcRange} {Loader}"` (e.g. `2.0.1 for 26.1-26.1.2 Fabric`, from `release.minecraftVersions`); the Modrinth `version_number` slug is `"{mod_version}+{minecraft_version}-{loader}"` (loader-distinct so all loaders coexist in one project). Skipped when `projectId` is unset; fails with a clear "missing credential" message when `projectId` is set but the token isn't. Pass **`--preview`** for a dry run that prints the fully resolved metadata (title, version, game-versions, loaders, files, deps, changelog) in a boxed layout and uploads nothing — no token or network needed. |
@@ -268,19 +268,22 @@ Common optional knobs (defaults in parens):
 
 Full list in the property-surface table above.
 
-## Examples
+## Test projects
 
-- [`examples/sample-consumer/`](examples/sample-consumer/) — exercises the broad DSL surface: annotations system, modrinth/curseforge config, constants generation. Library bundling shown commented-out.
-- [`examples/sample-library/`](examples/sample-library/) — minimal library project demonstrating `libraryMode()` and the per-library `@InjectedInterface` source pattern.
+`testProjects/` holds three small fixtures that exercise Allay's contract end to end. They are **not templates** — they pin an older Minecraft version deliberately, and CI plus [`scripts/maintainer-smoke.md`](scripts/maintainer-smoke.md) drive them. To start a real mod, copy [`examplemod`](https://src.rnda.dev/Roundaround/mc-examplemod).
 
-To run either:
+- [`testProjects/compat-canary/`](testProjects/compat-canary/) — the smallest consumer that still runs the version-derived pipeline; built once per supported (MC × loader) cell and checked with `allayVerifyDerivedVersions`.
+- [`testProjects/sample-library/`](testProjects/sample-library/) — `libraryMode()` and the per-library `@InjectedInterface` source pattern.
+- [`testProjects/sample-consumer/`](testProjects/sample-consumer/) — the broad DSL surface: annotations, modrinth/curseforge config, constants generation, class tweakers. Library bundling shown commented-out.
+
+To drive one:
 
 ```sh
 # From the repo root: publish the in-development plugin to your Maven Local first.
 ./gradlew :plugin:publishToMavenLocal
 
-# Then drive the example:
-./gradlew -p examples/sample-consumer help --configuration-cache --warning-mode=fail
+# Then:
+./gradlew -p testProjects/sample-consumer help --configuration-cache --warning-mode=fail
 ```
 
 ## Documentation

@@ -11,7 +11,7 @@ Same shape as the sample-consumer:
 ./gradlew :plugin:publishToMavenLocal
 
 # Then build/publish the library.
-gradle -p examples/sample-library publishToMavenLocal --configuration-cache --warning-mode=fail
+gradle -p testProjects/sample-library publishToMavenLocal --configuration-cache --warning-mode=fail
 ```
 
 ## What it demonstrates

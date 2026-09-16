@@ -11,14 +11,14 @@ This is a standalone Gradle build. From the repo root:
 ./gradlew :plugin:publishToMavenLocal
 
 # 2. Invoke the sample build. With Gradle on your PATH:
-cd examples/sample-consumer
+cd testProjects/sample-consumer
 gradle help --configuration-cache --warning-mode=fail
 ```
 
 Or — without leaving the repo root — point Gradle at the project dir:
 
 ```sh
-gradle -p examples/sample-consumer help --configuration-cache --warning-mode=fail
+gradle -p testProjects/sample-consumer help --configuration-cache --warning-mode=fail
 ```
 
 `gradle help` is enough to verify the plugin applies cleanly. `gradle build` would also work but pulls down the full Mojang game-artifact set on first invocation, which can take a few minutes; rerun `gradle build` to confirm the `--configuration-cache` is reused.
