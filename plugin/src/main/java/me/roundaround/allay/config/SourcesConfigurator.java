@@ -127,7 +127,6 @@ public final class SourcesConfigurator implements Configurator {
             return tasks.named(taskName, LinemapGameJarTask.class);
         }
         return tasks.register(taskName, LinemapGameJarTask.class, task -> {
-            task.setGroup(AllayTaskGroups.SETUP);
             task.setDescription("Rewrite the merged game jar's line numbers onto the " + profile.id()
                     + " decompiled sources (debugger + mixin-target navigation land on the right line).");
             task.getGameJar().set(mergedJar(tasks, profile));
@@ -154,7 +153,6 @@ public final class SourcesConfigurator implements Configurator {
             return tasks.named(taskName, LinkRuntimeSourcesTask.class);
         }
         return tasks.register(taskName, LinkRuntimeSourcesTask.class, task -> {
-            task.setGroup(AllayTaskGroups.SETUP);
             task.setDescription("Place the " + profile.id() + " decompiled game sources next to the game jars "
                     + "the IDE wraps as <jar>-sources.jar so it attaches them to the runtime library too.");
             task.getSourcesJar().set(genGameSources.flatMap(GenGameSourcesTask::getSourcesJar));

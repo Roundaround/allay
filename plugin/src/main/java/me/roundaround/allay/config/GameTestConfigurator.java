@@ -324,7 +324,6 @@ public final class GameTestConfigurator implements Configurator {
                             .map(LibraryBundleConfigurator::toBundledArtifacts)
                     : project.provider(java.util.Set::of);
 
-            task.setGroup(AllayTaskGroups.TEST);
             task.setDescription("Builds the relocated, test-only game-test mod jar: "
                     + "trove-gametest + the gametest source set, relocated into the consumer's "
                     + "bundled-library namespace.");
@@ -687,9 +686,10 @@ public final class GameTestConfigurator implements Configurator {
         File reportDir = new File(reportRoot, "integrationTests");
 
         configureTestTask(project, RUN_INTEGRATION_TESTS_TASK, "client-integration",
-                "Boots a background dedicated server (runServer) and runs every "
+                "EXPERIMENTAL — boots a background dedicated server (runServer) and runs every "
                         + "@IntegrationGameTest against it (real client → remote server), then aggregates a "
-                        + "pass/fail verdict. Select integration tests with -Pallay.gametest.tests.",
+                        + "pass/fail verdict. The two-process launch is config-verified but has not been "
+                        + "run end-to-end. Select integration tests with -Pallay.gametest.tests.",
                 reportDir, scanResultFile, "integrationGameTests", username, timeoutSeconds, globalTimeoutSeconds,
                 filterSpec, active, gametestSourceSet, scanGameTests, gametestShadowJar, /*summarize*/ true,
                 screenshotSettings);
@@ -784,7 +784,6 @@ public final class GameTestConfigurator implements Configurator {
         }
         File pidFile = new File(new File(new File(project.getProjectDir(), "run"), "integration"), "server.pid");
         project.getTasks().register(STOP_INTEGRATION_SERVER_TASK, task -> {
-            task.setGroup(AllayTaskGroups.TEST);
             task.setDescription("Stops the background dedicated server started by runIntegrationTests.");
             task.doLast(t -> stopServerByPidFile(pidFile, t.getLogger()));
         });

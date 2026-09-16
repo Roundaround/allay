@@ -8,9 +8,13 @@ package me.roundaround.allay;
  * group unset so they fall into the IDE's "other tasks" bucket — out of
  * the way of the run / publish / setup workflows.
  *
- * <p>Group naming intentionally shares an {@code allay} prefix so the five
+ * <p>Group naming intentionally shares an {@code allay} prefix so the seven
  * sub-groups cluster together in IntelliJ's alphabetically-sorted Gradle
  * tool window.
+ *
+ * <p>The rule for whether a task carries a group: a consumer has a reason to
+ * invoke it directly. Everything the dependency chain runs on their behalf
+ * stays ungrouped, however visible it is in the build.
  */
 public final class AllayTaskGroups {
     /**
@@ -38,9 +42,10 @@ public final class AllayTaskGroups {
     /**
      * Scaffolding / one-shot regeneration tasks
      * ({@code allaySetup}, {@code allayResolveVersions},
-     * {@code patchGameJarForInjection}, {@code genPatchedGameSources},
-     * {@code prepareDevWorld}, {@code bootstrapLoaderSubprojects},
-     * {@code updateInterfaceInjections}, {@code generateRunConfigs}).
+     * {@code allayVerifyDerivedVersions}, {@code patchGameJarForInjection},
+     * {@code genPatchedGameSources}, {@code prepareDevWorld},
+     * {@code bootstrapLoaderSubprojects}, {@code updateInterfaceInjections},
+     * {@code generateRunConfigs}).
      */
     public static final String SETUP = "allay setup";
 
@@ -57,7 +62,9 @@ public final class AllayTaskGroups {
 
     /**
      * Game-test tasks ({@code runClientGameTests} — end-to-end client tests in a real
-     * window; {@code runServerGameTests} — headless server {@code @GameTest}s). Both
+     * window; {@code runServerGameTests} — headless server {@code @GameTest}s;
+     * {@code runIntegrationTests} — two-process client-against-server, experimental;
+     * {@code scanGameTests} — reports what the scanner discovered). The run tasks
      * reuse the {@code runClient} / {@code runServer} launch and let trove-gametest
      * hijack startup via {@code -Dtrove.gametest.*} system properties.
      */
