@@ -215,13 +215,15 @@ class ModHostingPublishingFunctionalTest {
     void updateCompatibilityPreviewPrintsDryRunWithoutCredentials() throws IOException {
         // No platforms, no tokens — --preview must still render and touch no network.
         writeBuild("");
-        String out = run("updateCompatibility", "--preview", "--add-version=26.1.2", "--add-loader=quilt").getOutput();
+        String out = run("updateCompatibility", "--preview", "--add-version=26.1.2", "--add-loader=quilt",
+                "--target-version=9.9.9+26.1-fabric").getOutput();
         assertTrue(out.contains("BUILD SUCCESSFUL"), "preview needs no credentials: " + out);
         assertTrue(out.contains("dry run"), "labelled a dry run: " + out);
         assertTrue(out.contains("26.1.2"), "echoes the requested add: " + out);
         assertTrue(out.contains("Add loaders") && out.contains("quilt"), "echoes the loader add: " + out);
         assertTrue(out.contains("26.1.2, Fabric, Client, Server, Quilt"),
                 "CurseForge target set folds the added loader in after the configured slugs: " + out);
+        assertTrue(out.contains("9.9.9+26.1-fabric"), "--target-version overrides the build's own version: " + out);
         assertTrue(out.contains("unset"), "unconfigured platform flagged as would-skip: " + out);
     }
 

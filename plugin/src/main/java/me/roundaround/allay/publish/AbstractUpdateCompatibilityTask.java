@@ -44,8 +44,9 @@ import java.util.Set;
  *       loader ids ({@code fabric}, {@code quilt}, …) merged into the
  *       version's loader list the same way (never affected by
  *       {@code --replace}).</li>
- *   <li>{@code --version=X} — published version to update; defaults to
- *       the current build's full version.</li>
+ *   <li>{@code --target-version=X} — published version to update; defaults
+ *       to the current build's full version. (Not {@code --version}: Gradle
+ *       claims that one globally and prints its own version instead.)</li>
  *   <li>{@code --preview} — dry run: print the resolved change per in-scope
  *       platform and call no API (no network, no credentials needed).</li>
  * </ul>
@@ -111,7 +112,7 @@ public abstract class AbstractUpdateCompatibilityTask extends DefaultTask {
         this.replace = replace;
     }
 
-    @Option(option = "version", description = "Published version to update. Defaults to the current build's version.")
+    @Option(option = "target-version", description = "Published version to update. Defaults to the current build's version.")
     public void setVersionOverride(String version) {
         this.versionOverride = version;
     }
@@ -145,7 +146,7 @@ public abstract class AbstractUpdateCompatibilityTask extends DefaultTask {
     @Input
     public abstract Property<String> getCurseforgeBaseUrl();
 
-    /** The current build's full version — fallback when {@code --version} isn't passed. */
+    /** The current build's full version — fallback when {@code --target-version} isn't passed. */
     @Input
     public abstract Property<String> getDefaultFullVersion();
 
