@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CurseForgeClientTest {
@@ -152,25 +153,26 @@ class CurseForgeClientTest {
             exchange.close();
         });
 
-        boolean ok = client().tryUpdateFileGameVersions(67890, 12345, List.of(9990, 9991));
-        assertTrue(ok);
+        assertNull(client().tryUpdateFileGameVersions(67890, 12345, List.of(9990, 9991)));
         String body = requests.get(0).body;
         assertTrue(body.contains("\"fileID\":12345"));
         assertTrue(body.contains("\"gameVersions\":[9990,9991]"));
     }
 
     @Test
-    void tryUpdateFileGameVersionsReturnsFalseOn4xx() {
+    void tryUpdateFileGameVersionsReturnsReasonOn4xx() {
         server.createContext("/api/projects/67890/update-file", exchange -> {
             requests.add(captureRequest(exchange));
-            exchange.sendResponseHeaders(400, -1);
+            byte[] resp = "{\"errorCode\":1009}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(400, resp.length);
+            exchange.getResponseBody().write(resp);
             exchange.close();
         });
 
-        // Best-effort: returns false rather than throwing — caller logs the project URL
-        // and falls back to a "manual edit" warning (workflow 2 CF clause).
-        boolean ok = client().tryUpdateFileGameVersions(67890, 12345, List.of(9990));
-        assertFalse(ok);
+        // Best-effort: returns the reason rather than throwing — caller logs it with the
+        // project URL and falls back to a "manual edit" warning (workflow 2 CF clause).
+        String failure = client().tryUpdateFileGameVersions(67890, 12345, List.of(9990));
+        assertEquals("HTTP 400: {\"errorCode\":1009}", failure);
     }
 
     @Test

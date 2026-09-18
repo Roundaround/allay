@@ -282,12 +282,13 @@ public abstract class AbstractUpdateCompatibilityTask extends DefaultTask {
         Map<String, Integer> resolved = client.lookupGameVersionIds(allSlugs);
         List<Integer> ids = new ArrayList<>(resolved.values());
 
-        boolean ok = client.tryUpdateFileGameVersions(projectId, fileId, ids);
-        if (ok) {
+        getLogger().info("CurseForge: resolved {} → {}", allSlugs, resolved);
+        String failure = client.tryUpdateFileGameVersions(projectId, fileId, ids);
+        if (failure == null) {
             return "CurseForge: updated file " + fileId + " → " + allSlugs;
         }
-        return "CurseForge: API update of file " + fileId + " failed; "
-                + "manual edit needed at https://www.curseforge.com/minecraft/mc-mods/<your-slug>. "
+        return "CurseForge: API answered " + failure + " for file " + fileId + " — the live endpoint "
+                + "returns 500 even when the change applied, so check the file page before editing by hand. "
                 + "Target version set: " + allSlugs;
     }
 

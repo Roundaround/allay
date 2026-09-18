@@ -106,11 +106,12 @@ public final class CurseForgeClient {
 
     /**
      * Workflow 2 (best-effort): update an already-published file's
-     * {@code gameVersions} list. Returns true on success, false on any
-     * error — the caller logs the project URL + new version set on
-     * failure rather than aborting the build (CurseForge best-effort clause).
+     * {@code gameVersions} list. Returns {@code null} on success, else the
+     * reason ({@code HTTP <status>: <body>} or the exception) — the caller
+     * logs it with the project URL rather than aborting the build. Note the
+     * live endpoint answers HTTP 500 even when it has applied the change.
      */
-    public boolean tryUpdateFileGameVersions(int projectId, int fileId, List<Integer> gameVersionIds) {
+    public String tryUpdateFileGameVersions(int projectId, int fileId, List<Integer> gameVersionIds) {
         try {
             Map<String, Object> meta = new LinkedHashMap<>();
             meta.put("fileID", fileId);
@@ -125,13 +126,16 @@ public final class CurseForgeClient {
                     .POST(body.bodyPublisher())
                     .build();
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            return response.statusCode() >= 200 && response.statusCode() < 300;
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                return null;
+            }
+            return "HTTP " + response.statusCode() + ": " + response.body();
         } catch (IOException | InterruptedException e) {
             // Best-effort — re-interrupting is correct etiquette but we don't propagate.
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }
-            return false;
+            return e.toString();
         }
     }
 
