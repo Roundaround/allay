@@ -3,6 +3,7 @@ package me.roundaround.allay.publish;
 import me.roundaround.allay.AllayTaskGroups;
 
 import me.roundaround.allay.publish.curseforge.CurseForgeClient;
+import me.roundaround.allay.publish.curseforge.CurseForgeLoaders;
 import me.roundaround.allay.publish.modrinth.ModrinthClient;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
@@ -26,7 +27,7 @@ import java.util.Set;
 
 /**
  * Workflow 2 (compatibility update). Patches an already-published
- * version's game-version compatibility list. Shared base for the per-host
+ * version's game-version and loader compatibility lists. Shared base for the per-host
  * tasks ({@code updateModrinthCompatibility}, {@code updateCurseForgeCompatibility})
  * and the {@code updateCompatibility} umbrella — they differ only in which
  * platform(s) {@link #modrinthInScope()} / {@link #curseforgeInScope()} return.
@@ -37,8 +38,12 @@ import java.util.Set;
  *   <li>{@code --add-version=X} (repeatable) — merge into the existing list.</li>
  *   <li>{@code --remove-version=X} (repeatable) — drop from the existing list
  *       (Modrinth only; see the CurseForge note below).</li>
- *   <li>{@code --replace} — replace the existing list entirely with the
- *       supplied {@code --add-version} args.</li>
+ *   <li>{@code --replace} — replace the existing game-version list entirely
+ *       with the supplied {@code --add-version} args.</li>
+ *   <li>{@code --add-loader=X} / {@code --remove-loader=X} (repeatable) —
+ *       loader ids ({@code fabric}, {@code quilt}, …) merged into the
+ *       version's loader list the same way (never affected by
+ *       {@code --replace}).</li>
  *   <li>{@code --version=X} — published version to update; defaults to
  *       the current build's full version.</li>
  *   <li>{@code --preview} — dry run: print the resolved change per in-scope
@@ -49,14 +54,18 @@ import java.util.Set;
  *
  * <ul>
  *   <li><strong>Modrinth</strong> exposes a version GET, so the task reads the
- *       existing {@code game_versions}, applies add/remove/replace, and
- *       {@code PATCH}es the merged set. Strict — failures throw.</li>
+ *       existing {@code game_versions} + {@code loaders}, applies
+ *       add/remove/replace, and {@code PATCH}es the merged sets. Strict —
+ *       failures throw.</li>
  *   <li><strong>CurseForge</strong>'s upload API has NO read endpoint, so a
- *       true merge is impossible. The task can only <em>set</em> the full MC
- *       set, so it treats the {@code --add-version} args as the complete list
- *       and always replaces. {@code --remove-version} is unsupported (warned),
- *       and an empty resulting set is refused rather than silently clearing all
- *       game versions. Best-effort — failures warn, they don't fail the build.</li>
+ *       true merge is impossible. The task can only <em>set</em> the full
+ *       mixed array (MC versions + loaders + environments), so it treats the
+ *       {@code --add-version} args as the complete MC list and always
+ *       replaces; the loader entries are the build's configured
+ *       {@code release.loaders} ∪ {@code --add-loader} ∖ {@code --remove-loader}.
+ *       {@code --remove-version} is unsupported (warned), and an empty MC set
+ *       is refused rather than silently clearing all game versions.
+ *       Best-effort — failures warn, they don't fail the build.</li>
  * </ul>
  */
 @DisableCachingByDefault(because = "Network call — must run every invocation")
@@ -70,6 +79,8 @@ public abstract class AbstractUpdateCompatibilityTask extends DefaultTask {
 
     private final List<String> addVersions = new ArrayList<>();
     private final List<String> removeVersions = new ArrayList<>();
+    private final List<String> addLoaders = new ArrayList<>();
+    private final List<String> removeLoaders = new ArrayList<>();
     private boolean replace = false;
     private String versionOverride;
     private boolean preview = false;
@@ -85,7 +96,17 @@ public abstract class AbstractUpdateCompatibilityTask extends DefaultTask {
         this.removeVersions.addAll(versions);
     }
 
-    @Option(option = "replace", description = "Replace the existing list entirely with --add-version args.")
+    @Option(option = "add-loader", description = "Add a loader (fabric, quilt, neoforge, forge). Repeatable.")
+    public void setAddLoader(List<String> loaders) {
+        this.addLoaders.addAll(loaders);
+    }
+
+    @Option(option = "remove-loader", description = "Remove a loader. Repeatable.")
+    public void setRemoveLoader(List<String> loaders) {
+        this.removeLoaders.addAll(loaders);
+    }
+
+    @Option(option = "replace", description = "Replace the existing game-version list entirely with --add-version args.")
     public void setReplace(boolean replace) {
         this.replace = replace;
     }
@@ -211,10 +232,15 @@ public abstract class AbstractUpdateCompatibilityTask extends DefaultTask {
             }
         }
 
-        List<String> existing = client.getVersionGameVersions(versionId);
-        List<String> merged = computeMergedGameVersions(existing);
-        client.patchVersionGameVersions(versionId, merged);
-        return "Modrinth: updated version " + versionId + " → " + merged;
+        ModrinthClient.VersionCompatibility existing = client.getVersionCompatibility(versionId);
+        List<String> merged = computeMergedGameVersions(existing.gameVersions());
+        List<String> loaders = computeMergedLoaders(existing.loaders());
+        if (loaders.isEmpty()) {
+            return "Modrinth: refusing to clear every loader on version " + versionId
+                    + " (existing " + existing.loaders() + ", --remove-loader " + removeLoaders + ")";
+        }
+        client.patchVersionCompatibility(versionId, merged, loaders);
+        return "Modrinth: updated version " + versionId + " → " + merged + " " + loaders;
     }
 
     private String updateCurseforge(String version, PublishedVersionsCache cache)
@@ -249,8 +275,7 @@ public abstract class AbstractUpdateCompatibilityTask extends DefaultTask {
         }
         int fileId = Integer.parseInt(fileIdStr);
 
-        List<String> allSlugs = new ArrayList<>(mcSet);
-        allSlugs.addAll(getCurseforgeFixedSlugs().get());
+        List<String> allSlugs = curseforgeSlugSet();
 
         CurseForgeClient client = new CurseForgeClient(getCurseforgeBaseUrl().get(), token);
         Map<String, Integer> resolved = client.lookupGameVersionIds(allSlugs);
@@ -280,9 +305,30 @@ public abstract class AbstractUpdateCompatibilityTask extends DefaultTask {
         return new ArrayList<>(merged);
     }
 
+    /** Loader ids: {@code existing} ∪ {@code --add-loader} ∖ {@code --remove-loader}; {@code --replace} never applies. */
+    List<String> computeMergedLoaders(List<String> existing) {
+        Set<String> merged = new LinkedHashSet<>(existing);
+        merged.addAll(normalizeLoaders(addLoaders));
+        merged.removeAll(normalizeLoaders(removeLoaders));
+        return new ArrayList<>(merged);
+    }
+
     /** The full MC-version set a CurseForge update will set — deduped {@code --add-version} args (CF always replaces). */
     List<String> curseforgeMcSet() {
         return new ArrayList<>(new LinkedHashSet<>(addVersions));
+    }
+
+    /** CF's whole mixed array: MC set + (configured loader/environment slugs ∪ added loaders ∖ removed loaders). */
+    List<String> curseforgeSlugSet() {
+        Set<String> slugs = new LinkedHashSet<>(curseforgeMcSet());
+        slugs.addAll(getCurseforgeFixedSlugs().getOrElse(List.of()));
+        normalizeLoaders(addLoaders).forEach(id -> slugs.add(CurseForgeLoaders.slug(id)));
+        normalizeLoaders(removeLoaders).forEach(id -> slugs.remove(CurseForgeLoaders.slug(id)));
+        return new ArrayList<>(slugs);
+    }
+
+    private static List<String> normalizeLoaders(List<String> ids) {
+        return ids.stream().map(id -> id.trim().toLowerCase(java.util.Locale.ROOT)).toList();
     }
 
     // Package-private for direct unit coverage of the --preview output.
@@ -304,14 +350,19 @@ public abstract class AbstractUpdateCompatibilityTask extends DefaultTask {
                     removeVersions.isEmpty() ? "(none)" : join(dedup(removeVersions))));
             rows.add(new PublishPreview.Row("Final set", "existing ∪ add ∖ remove (computed live at run time)"));
         }
+        if (!addLoaders.isEmpty() || !removeLoaders.isEmpty()) {
+            rows.add(new PublishPreview.Row("Add loaders",
+                    addLoaders.isEmpty() ? "(none)" : join(dedup(normalizeLoaders(addLoaders)))));
+            rows.add(new PublishPreview.Row("Remove loaders",
+                    removeLoaders.isEmpty() ? "(none)" : join(dedup(normalizeLoaders(removeLoaders)))));
+        }
         return PublishPreview.render("Modrinth compatibility · dry run (no API call)", rows);
     }
 
     // Package-private for direct unit coverage of the --preview output.
     String renderCurseforgePreview(String version, String cachedFileId) {
         List<String> mcSet = curseforgeMcSet();
-        List<String> allSlugs = new ArrayList<>(mcSet);
-        allSlugs.addAll(getCurseforgeFixedSlugs().getOrElse(List.of()));
+        List<String> allSlugs = curseforgeSlugSet();
         List<PublishPreview.Row> rows = new ArrayList<>();
         rows.add(new PublishPreview.Row("Project ID",
                 getCurseforgeProjectId().isPresent() ? String.valueOf(getCurseforgeProjectId().get())

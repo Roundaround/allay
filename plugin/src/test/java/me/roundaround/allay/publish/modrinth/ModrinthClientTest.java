@@ -210,6 +210,30 @@ class ModrinthClientTest {
     }
 
     @Test
+    void patchVersionCompatibilitySendsLoadersOnlyWhenGiven() throws Exception {
+        register("/version/abc", 204, "", req -> req.method.equals("PATCH"));
+
+        client().patchVersionCompatibility("abc", List.of("26.1"), List.of("fabric", "quilt"));
+        assertTrue(lastRequest.get().body.contains("\"loaders\":[\"fabric\",\"quilt\"]"));
+
+        client().patchVersionCompatibility("abc", List.of("26.1"), null);
+        assertTrue(!lastRequest.get().body.contains("loaders"), "null loaders → field omitted");
+    }
+
+    @Test
+    void getVersionCompatibilityReadsLoadersAndTolerantOfMissingArrays() throws Exception {
+        register("/version/abc", 200,
+                "{\"id\":\"abc\",\"game_versions\":[\"26.1\"],\"loaders\":[\"fabric\",\"quilt\"]}",
+                req -> req.method.equals("GET"));
+        ModrinthClient.VersionCompatibility compat = client().getVersionCompatibility("abc");
+        assertEquals(List.of("26.1"), compat.gameVersions());
+        assertEquals(List.of("fabric", "quilt"), compat.loaders());
+
+        register("/version/bare", 200, "{\"id\":\"bare\"}", req -> req.method.equals("GET"));
+        assertEquals(List.of(), client().getVersionCompatibility("bare").loaders());
+    }
+
+    @Test
     void patchProjectBodySendsJsonPatch() throws Exception {
         register("/project/testmod", 204, "", req -> req.method.equals("PATCH"));
 

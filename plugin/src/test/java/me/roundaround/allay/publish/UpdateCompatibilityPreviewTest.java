@@ -53,6 +53,44 @@ class UpdateCompatibilityPreviewTest {
     }
 
     @Test
+    void modrinthLoaderMergeIgnoresReplaceAndNormalizesCase() {
+        UpdateModrinthCompatibilityTask task = modrinthTask();
+        task.setReplace(true);  // game-version-only semantics — loaders still merge
+        task.setAddLoader(List.of("Quilt", "quilt"));
+        task.setRemoveLoader(List.of("FORGE"));
+        assertEquals(List.of("fabric", "quilt"),
+                task.computeMergedLoaders(List.of("fabric", "forge")),
+                "existing ∪ add ∖ remove, lower-cased + deduped, --replace not applied");
+        assertEquals(List.of("fabric"), modrinthTask().computeMergedLoaders(List.of("fabric")),
+                "no loader args → unchanged");
+    }
+
+    @Test
+    void modrinthPreviewShowsLoaderOpsOnlyWhenGiven() {
+        UpdateModrinthCompatibilityTask plain = modrinthTask();
+        plain.setAddVersion(List.of("26.1.2"));
+        assertTrue(!plain.renderModrinthPreview("1.0.0+26.1-fabric", null).contains("loaders"),
+                "no loader rows without loader args");
+
+        UpdateModrinthCompatibilityTask task = modrinthTask();
+        task.setAddLoader(List.of("quilt"));
+        String preview = task.renderModrinthPreview("1.0.0+26.1-fabric", null);
+        assertTrue(preview.contains("Add loaders") && preview.contains("quilt"), "shows the loader add: " + preview);
+    }
+
+    @Test
+    void curseforgeSlugSetFoldsLoaderArgsIntoFixedSlugs() {
+        UpdateCurseForgeCompatibilityTask task = curseforgeTask();
+        task.getCurseforgeFixedSlugs().set(List.of("Fabric", "Client"));
+        task.setAddVersion(List.of("26.2"));
+        task.setAddLoader(List.of("quilt"));
+        task.setRemoveLoader(List.of("fabric"));
+        assertEquals(List.of("26.2", "Client", "Quilt"), task.curseforgeSlugSet(),
+                "loader args map to CF slugs; environment entries untouched");
+        assertTrue(task.renderCurseforgePreview("1.0.0+26.2-fabric", "42").contains("26.2, Client, Quilt"));
+    }
+
+    @Test
     void modrinthPreviewShowsOpsAndCacheState() {
         UpdateModrinthCompatibilityTask task = modrinthTask();
         task.setAddVersion(List.of("26.1.2"));

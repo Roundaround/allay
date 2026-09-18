@@ -155,9 +155,18 @@ public final class ModrinthClient {
      */
     public void patchVersionGameVersions(String versionId, List<String> gameVersions)
             throws IOException, InterruptedException {
+        patchVersionCompatibility(versionId, gameVersions, null);
+    }
+
+    /** Workflow 2: patch a version's {@code game_versions} and, when non-null, its {@code loaders}. */
+    public void patchVersionCompatibility(String versionId, List<String> gameVersions, List<String> loaders)
+            throws IOException, InterruptedException {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("game_versions", gameVersions);
-        sendJsonPatch("/version/" + versionId, data, "patchVersionGameVersions");
+        if (loaders != null) {
+            data.put("loaders", loaders);
+        }
+        sendJsonPatch("/version/" + versionId, data, "patchVersionCompatibility");
     }
 
     /**
@@ -171,11 +180,16 @@ public final class ModrinthClient {
         sendJsonPatch("/project/" + projectIdOrSlug, data, "patchProjectBody");
     }
 
-    /**
-     * Read the current {@code game_versions} list of a version — needed
-     * before workflow 2's merge can compute the new list.
-     */
+    /** Read the current {@code game_versions} list of a version. */
     public List<String> getVersionGameVersions(String versionId) throws IOException, InterruptedException {
+        return getVersionCompatibility(versionId).gameVersions();
+    }
+
+    /** A version's current {@code game_versions} + {@code loaders} — what workflow 2's merge starts from. */
+    public record VersionCompatibility(List<String> gameVersions, List<String> loaders) {
+    }
+
+    public VersionCompatibility getVersionCompatibility(String versionId) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + "/version/" + versionId))
                 .header("Authorization", token)
@@ -185,11 +199,15 @@ public final class ModrinthClient {
         ensure2xx("getVersion", response);
 
         JsonObject parsed = JsonParser.parseString(response.body()).getAsJsonObject();
-        if (!parsed.has("game_versions") || !parsed.get("game_versions").isJsonArray()) {
+        return new VersionCompatibility(stringArray(parsed, "game_versions"), stringArray(parsed, "loaders"));
+    }
+
+    private static List<String> stringArray(JsonObject obj, String field) {
+        if (!obj.has(field) || !obj.get(field).isJsonArray()) {
             return List.of();
         }
         List<String> result = new ArrayList<>();
-        for (JsonElement el : parsed.getAsJsonArray("game_versions")) {
+        for (JsonElement el : obj.getAsJsonArray(field)) {
             result.add(el.getAsString());
         }
         return result;

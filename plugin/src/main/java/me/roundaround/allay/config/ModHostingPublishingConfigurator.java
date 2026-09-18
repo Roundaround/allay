@@ -19,6 +19,7 @@ import me.roundaround.allay.publish.UpdateCurseForgeDescriptionTask;
 import me.roundaround.allay.publish.UpdateModrinthCompatibilityTask;
 import me.roundaround.allay.publish.UpdateModrinthDescriptionTask;
 import me.roundaround.allay.publish.curseforge.CurseForgeEnvironments;
+import me.roundaround.allay.publish.curseforge.CurseForgeLoaders;
 import me.roundaround.allay.publish.curseforge.PublishToCurseForgeTask;
 import me.roundaround.allay.publish.description.DescriptionTokens;
 import me.roundaround.allay.publish.modrinth.PublishToModrinthTask;
@@ -289,7 +290,7 @@ public final class ModHostingPublishingConfigurator implements Configurator {
         List<String> compatLoaders = declaredLoaders.isEmpty()
                 ? List.of(activeLoader.id()) : declaredLoaders;
         List<String> curseforgeLoaderSlugs = compatLoaders.stream()
-                .map(ModHostingPublishingConfigurator::curseforgeLoaderSlug).toList();
+                .map(CurseForgeLoaders::slug).toList();
 
         // CF refuses an upload with no Environment-group entry; default both sides.
         List<String> curseforgeEnvironmentSlugs = curseforgeEnvironmentSlugs(release);
@@ -487,19 +488,6 @@ public final class ModHostingPublishingConfigurator implements Configurator {
                 : declared.stream().map(CurseForgeEnvironments::slug).toList();
     }
 
-    private static String curseforgeLoaderSlug(String loaderId) {
-        return switch (loaderId) {
-            case "fabric" -> "Fabric";
-            case "quilt" -> "Quilt";
-            case "neoforge" -> "NeoForge";
-            case "forge" -> "Forge";
-            // Any other loader the consumer lists: capitalize first letter (CF's
-            // modloader slugs are capitalized). Unrecognized slugs are warned +
-            // dropped by the task, so a miss is non-fatal.
-            default -> loaderId.isEmpty() ? loaderId
-                    : Character.toUpperCase(loaderId.charAt(0)) + loaderId.substring(1);
-        };
-    }
 
     private static <T> Map<String, List<String>> toBucketMap(
             PlatformDependencies<T> deps, java.util.function.Function<T, String> stringify) {
