@@ -52,7 +52,9 @@ class ConstantsConfiguratorFunctionalTest {
         assertTrue(content.contains("public static final String VERSION = \"0.1.0\";"));
         assertTrue(content.contains("public static final String MINECRAFT_VERSION = \"26.1\";"));
         assertTrue(content.contains("public static final String FULL_VERSION = \"0.1.0+26.1\";"));
-        assertTrue(content.contains("public static final String GRADLE_PLUGIN_VERSION = \"0.1.0-SNAPSHOT\";"));
+        assertTrue(content.contains("public static final String GRADLE_PLUGIN_VERSION = \""
+                + System.getProperty("allay.test.expectedVersion") + "\";"),
+                "GRADLE_PLUGIN_VERSION matches the version the plugin was built at: " + content);
         assertTrue(content.contains("public static final String LOADER = \"fabric\";"),
                 "loader defaults to fabric and emits as an always-included String: " + content);
         assertTrue(content.contains("public static final String LOADER_VERSION = \"0.16.0\";"),

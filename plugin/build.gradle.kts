@@ -107,6 +107,7 @@ val functionalTest by tasks.registering(Test::class) {
     javaLauncher.set(javaToolchains.launcherFor {
         languageVersion.set(JavaLanguageVersion.of(25))
     })
+    systemProperty("allay.test.expectedVersion", project.version.toString())
 }
 
 gradlePlugin.testSourceSets.add(functionalTestSourceSet)

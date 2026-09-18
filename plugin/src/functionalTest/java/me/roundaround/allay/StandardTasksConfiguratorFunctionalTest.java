@@ -57,8 +57,7 @@ class StandardTasksConfiguratorFunctionalTest {
                 """);
 
         String out = run("printJarSpec").getOutput();
-        assertTrue(out.contains("MANIFEST_PLUGIN_VERSION: 0.1.0-SNAPSHOT")
-                        || out.contains("MANIFEST_PLUGIN_VERSION:"),
+        assertTrue(out.contains("MANIFEST_PLUGIN_VERSION: " + System.getProperty("allay.test.expectedVersion")),
                 "Allay-Plugin-Version manifest attribute set: " + out);
         assertTrue(out.contains("LICENSE_SOURCES: 1"),
                 "LICENSE file added to the jar's source spec: " + out);
