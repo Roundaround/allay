@@ -101,7 +101,7 @@ pluginManagement {
         gradlePluginPortal()
     }
     plugins {
-        id("me.roundaround.allay") version "0.1.3"
+        id("me.roundaround.allay") version "0.1.4"
     }
 }
 
@@ -263,9 +263,11 @@ Allay ships a build-time harness. Annotate a class and it is discovered by an AS
 
 | Annotation | Runs under | Needs |
 |---|---|---|
-| `@ServerGameTest` | `runServerGameTests` | Headless. Safe in CI. |
+| `@ServerGameTest` | `runServerGameTests` | Headless. A local or release-cut gate, not a per-push CI step. |
 | `@ClientGameTest` | `runClientGameTests` | A real window. Maintainer-local. |
 | `@IntegrationGameTest` | `runIntegrationTests` | Both — experimental, see the task table. |
+
+In a multi-loader project the three tasks take one build-wide lock, so `./gradlew runServerGameTests` at the root runs the loaders one after another: every dedicated server binds port 25565, and a second one launched alongside fails with "address already in use".
 
 The runtime side (assertions, world building, screenshots) comes from the `trove-{loader}-gametest` library on the `gametestImplementation` configuration. Allay shades it into a separate relocated test-only mod, staged into `run/mods/` for the run and pruned afterwards.
 

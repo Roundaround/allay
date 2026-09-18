@@ -74,6 +74,8 @@ import java.util.stream.Collectors;
  *       non-zero-exit handling. (The server runner used to always exit 0, so a
  *       red server test couldn't fail the build; it now halts with the real
  *       pass/fail code, read back here.)</li>
+ *   <li>Makes every game-test task take the build-wide {@link GameTestLaunchLock}
+ *       so a multi-loader build launches one game at a time.</li>
  *   <li>Disables a task when its half of the {@code allay { gametest { … } }}
  *       DSL is off (or game testing is disabled entirely).</li>
  * </ul>
@@ -551,6 +553,11 @@ public final class GameTestConfigurator implements Configurator {
             // run hasn't finished in time, so a wedged run never leaves a server
             // idling forever. For runIntegrationTests the stopIntegrationServer
             // finalizer additionally reaps the background server on this failure.
+            // Second loader's server dies with "address already in use" if two launch
+            // at once (org.gradle.parallel + a root-level task) — serialize them all.
+            task.usesService(project.getGradle().getSharedServices().registerIfAbsent(
+                    GameTestLaunchLock.NAME, GameTestLaunchLock.class,
+                    spec -> spec.getMaxParallelUsages().set(1)));
             task.getTimeout().set(java.time.Duration.ofSeconds(globalTimeoutSeconds));
             // Both test tasks own their pass/fail reporting: don't let a non-zero
             // exit (a failed test — trove-gametest halts with 1) abort the task
