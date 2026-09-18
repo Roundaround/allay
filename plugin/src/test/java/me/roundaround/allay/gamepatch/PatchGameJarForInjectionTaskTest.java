@@ -90,8 +90,8 @@ class PatchGameJarForInjectionTaskTest {
         Path outJar = tempDir.resolve(".gradle/allay/game/versions/26.1/client.jar");
 
         Project project = ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build();
-        PatchGameJarForInjectionTask task = project.getTasks().create(
-                "patchGameJarForInjection", PatchGameJarForInjectionTask.class);
+        PatchGameJarForInjectionTask task = project.getTasks().register(
+                "patchGameJarForInjection", PatchGameJarForInjectionTask.class).get();
         task.getRawClientJar().set(rawJar.toFile());
         task.getSourceRoots().from(srcRoot.toFile());
         task.getClassTweakerSource().set(tweakerSource.toFile());
@@ -138,8 +138,8 @@ class PatchGameJarForInjectionTaskTest {
 
         Path outJar = tempDir.resolve("out.jar");
         Project project = ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build();
-        PatchGameJarForInjectionTask task = project.getTasks().create(
-                "patchGameJarForInjection", PatchGameJarForInjectionTask.class);
+        PatchGameJarForInjectionTask task = project.getTasks().register(
+                "patchGameJarForInjection", PatchGameJarForInjectionTask.class).get();
         task.getRawClientJar().set(rawJar.toFile());
         task.getSourceRoots().from(srcRoot.toFile());
         task.getPatchedJar().set(outJar.toFile());
@@ -164,8 +164,8 @@ class PatchGameJarForInjectionTaskTest {
         Files.createDirectories(srcRoot);
 
         Project project = ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build();
-        PatchGameJarForInjectionTask task = project.getTasks().create(
-                "patchGameJarForInjection", PatchGameJarForInjectionTask.class);
+        PatchGameJarForInjectionTask task = project.getTasks().register(
+                "patchGameJarForInjection", PatchGameJarForInjectionTask.class).get();
         task.getRawClientJar().set(rawJar.toFile());
         task.getLinemappedClientJar().from(linemappedJar.toFile());
         task.getSourceRoots().from(srcRoot.toFile());

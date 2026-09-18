@@ -97,8 +97,8 @@ class GenPatchedGameSourcesTaskTest {
         Path reportDir = tempDir.resolve(".gradle/allay/sources/26.1/report");
 
         Project project = ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build();
-        GenPatchedGameSourcesTask task = project.getTasks().create(
-                "genPatchedGameSources", GenPatchedGameSourcesTask.class);
+        GenPatchedGameSourcesTask task = project.getTasks().register(
+                "genPatchedGameSources", GenPatchedGameSourcesTask.class).get();
         task.getRawSourcesJar().set(rawJar.toFile());
         task.getSourceRoots().from(srcRoot.toFile());
         task.getClassTweakerSource().set(tweakerSource.toFile());
@@ -150,8 +150,8 @@ class GenPatchedGameSourcesTaskTest {
         Path outJar = tempDir.resolve("out.jar");
 
         Project project = ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build();
-        GenPatchedGameSourcesTask task = project.getTasks().create(
-                "genPatchedGameSources", GenPatchedGameSourcesTask.class);
+        GenPatchedGameSourcesTask task = project.getTasks().register(
+                "genPatchedGameSources", GenPatchedGameSourcesTask.class).get();
         task.getRawSourcesJar().set(rawJar.toFile());
         task.getSourceRoots().from(srcRoot.toFile());
         task.getPatchedSourcesJar().set(outJar.toFile());

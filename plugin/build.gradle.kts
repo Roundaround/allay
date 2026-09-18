@@ -109,6 +109,8 @@ val functionalTest by tasks.registering(Test::class) {
     javaLauncher.set(javaToolchains.launcherFor {
         languageVersion.set(JavaLanguageVersion.of(25))
     })
+    // Gradle's native-platform loads a native lib into the TestKit client JVM.
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
     systemProperty("allay.test.expectedVersion", project.version.toString())
 }
 

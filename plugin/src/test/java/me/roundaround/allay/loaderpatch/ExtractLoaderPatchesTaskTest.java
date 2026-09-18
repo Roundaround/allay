@@ -100,8 +100,8 @@ class ExtractLoaderPatchesTaskTest {
         Path outDir = tempDir.resolve("out-" + jarContents.hashCode());
 
         Project project = ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build();
-        ExtractLoaderPatchesTask task = project.getTasks().create(
-                "extractLoaderPatches", ExtractLoaderPatchesTask.class);
+        ExtractLoaderPatchesTask task = project.getTasks().register(
+                "extractLoaderPatches", ExtractLoaderPatchesTask.class).get();
         task.getUserdevJar().set(jar.toFile());
         task.getOutputDirectory().set(outDir.toFile());
         task.extract();
