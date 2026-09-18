@@ -130,13 +130,13 @@ public final class CompilationConfigurator implements Configurator {
     private void addRepositories(Project project, AllayExtension extension) {
         RepositoryHandler repositories = project.getRepositories();
 
-        // Optional self-hosted Maven. Registered only when
-        // `selfHostedMavenUrl` is set — the plugin no longer ships with a
+        // Optional release Maven. Registered only when
+        // `releaseMavenUrl` is set — the plugin no longer ships with a
         // single-tenant default URL.
-        if (properties.hasSelfHostedMaven()) {
+        if (properties.hasReleaseMaven()) {
             repositories.maven(repo -> {
-                repo.setName(properties.selfHostedMavenName.get());
-                repo.setUrl(properties.selfHostedMavenUrl.get());
+                repo.setName(properties.releaseMavenName.get());
+                repo.setUrl(properties.releaseMavenUrl.get());
             });
         }
 

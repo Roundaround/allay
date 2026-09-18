@@ -326,7 +326,7 @@ class CompilationConfiguratorFunctionalTest {
     }
 
     @Test
-    void selfHostedMavenOptIn_loaderRepoSwapsPerLoader() throws IOException {
+    void releaseMavenOptIn_loaderRepoSwapsPerLoader() throws IOException {
         writeBuild("""
                 tasks.register("printRepos") {
                     val names = repositories.map { it.name }
@@ -335,11 +335,11 @@ class CompilationConfiguratorFunctionalTest {
                 """);
         writeGradleProperties("");
 
-        // No selfHostedMavenUrl set — the plugin no longer ships with a
-        // single-tenant default URL, so the self-hosted Maven is absent.
+        // No releaseMavenUrl set — the plugin no longer ships with a
+        // single-tenant default URL, so the release Maven is absent.
         String repos = run("printRepos").getOutput();
-        assertFalse(repos.contains("REPO: SelfHostedMaven"),
-                "Self-hosted Maven absent without selfHostedMavenUrl: " + repos);
+        assertFalse(repos.contains("REPO: ReleaseMaven"),
+                "Release Maven absent without releaseMavenUrl: " + repos);
         assertFalse(repos.contains("REPO: RoundaroundMaven"),
                 "No hardcoded Roundaround Maven registration anymore: " + repos);
         assertTrue(repos.contains("REPO: FabricMC"),
@@ -348,25 +348,25 @@ class CompilationConfiguratorFunctionalTest {
                 "Mojang library Maven (libraries.minecraft.net) is registered loader-agnostic: " + repos);
         assertFalse(repos.contains("REPO: ModMenu"), "ModMenu repo absent when mod_menu_version unset: " + repos);
 
-        // Opt into the self-hosted Maven by setting URL only — name picks up its default.
+        // Opt into the release Maven by setting URL only — name picks up its default.
         writeGradleProperties("""
-                selfHostedMavenUrl=https://maven.example.invalid/releases/
+                releaseMavenUrl=https://maven.example.invalid/releases/
                 """);
         repos = run("printRepos").getOutput();
-        assertTrue(repos.contains("REPO: SelfHostedMaven"),
-                "Self-hosted Maven registered when selfHostedMavenUrl set, with default name: " + repos);
+        assertTrue(repos.contains("REPO: ReleaseMaven"),
+                "Release Maven registered when releaseMavenUrl set, with default name: " + repos);
 
         // Custom name overrides the default.
         writeGradleProperties("""
-                selfHostedMavenName=MyOrgMaven
-                selfHostedMavenUrl=https://maven.example.invalid/releases/
+                releaseMavenName=MyOrgMaven
+                releaseMavenUrl=https://maven.example.invalid/releases/
                 """);
         repos = run("printRepos").getOutput();
         assertTrue(repos.contains("REPO: MyOrgMaven"),
-                "selfHostedMavenName overrides the default: " + repos);
+                "releaseMavenName overrides the default: " + repos);
 
         // Switch to neoforge — loader repo dispatch swaps independently of the
-        // self-hosted Maven knob.
+        // release Maven knob.
         writeGradleProperties("loader=neoforge\n");
         repos = run("printRepos").getOutput();
         assertTrue(repos.contains("REPO: NeoForged"),
@@ -526,8 +526,8 @@ class CompilationConfiguratorFunctionalTest {
                 fabric_version=0.100.0
                 mod_menu_version=11.0.0
                 init_loader_testing=true
-                selfHostedMavenUser=ci-stub
-                selfHostedMavenPass=ci-stub
+                releaseMavenUser=ci-stub
+                releaseMavenPass=ci-stub
                 """);
 
         run("generatePomFileForMavenPublication");
@@ -563,8 +563,8 @@ class CompilationConfiguratorFunctionalTest {
         writeGradleProperties("""
                 loader=neoforge
                 loader_version=26.1.2.36-beta
-                selfHostedMavenUser=ci-stub
-                selfHostedMavenPass=ci-stub
+                releaseMavenUser=ci-stub
+                releaseMavenPass=ci-stub
                 """);
 
         run("generatePomFileForMavenPublication");

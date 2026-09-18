@@ -100,6 +100,8 @@ val functionalTest by tasks.registering(Test::class) {
     // api artifact CompilationConfigurator puts on every consumer's compileOnly —
     // the inner builds resolve that from Maven Local like a real consumer does.
     dependsOn(tasks.named("publishToMavenLocal"))
+    // Inner builds are Allay's own consumers, so they take it from Maven Local.
+    environment("ORG_GRADLE_PROJECT_allay_plugin_maven_local", "true")
     // TestKit spawns its inner builds on the runner's JVM, and those builds
     // compile consumer sources at Allay's default java_version (25) through
     // `options.release` — which javac 17 cannot emit. The plugin itself must
@@ -164,8 +166,8 @@ publishing {
     // Both publications must reach the remote — `pluginMaven` carries the
     // artifact, `allayPluginMarkerMaven` is what `plugins { id(...) version ... }`
     // resolves against.
-    val mavenUser = providers.gradleProperty("selfHostedMavenUser").orNull
-    val mavenPass = providers.gradleProperty("selfHostedMavenPass").orNull
+    val mavenUser = providers.gradleProperty("releaseMavenUser").orNull
+    val mavenPass = providers.gradleProperty("releaseMavenPass").orNull
     if (mavenUser != null && mavenPass != null) {
         repositories {
             maven {

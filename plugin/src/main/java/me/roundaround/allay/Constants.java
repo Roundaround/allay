@@ -58,12 +58,12 @@ public final class Constants {
             "net.fabricmc:sponge-mixin:0.17.0+mixin.0.8.7";
 
     public static final class Repositories {
-        // The self-hosted Maven name + URL used to live here as
+        // The release Maven name + URL used to live here as
         // ROUNDAROUND_NAME / ROUNDAROUND_URL defaults. They're now
-        // configured per-consumer via the selfHostedMavenName +
-        // selfHostedMavenUrl property so the
+        // configured per-consumer via the releaseMavenName +
+        // releaseMavenUrl property so the
         // plugin doesn't ship with a single-tenant default. The Roundaround
-        // values can be opted into by setting selfHostedMavenUrl=
+        // values can be opted into by setting releaseMavenUrl=
         // https://maven.rnda.dev/releases/ in ~/.gradle/gradle.properties.
 
         public static final String MOD_MENU_NAME = "ModMenu";

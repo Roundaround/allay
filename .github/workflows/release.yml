@@ -60,8 +60,8 @@ jobs:
           ./gradlew :plugin:publishAllPublicationsToRoundaroundMavenRepository \
             --warning-mode=fail \
             -Pallay_version=${{ steps.version.outputs.value }} \
-            -PselfHostedMavenUser="$MAVEN_USER" \
-            -PselfHostedMavenPass="$MAVEN_PASS"
+            -PreleaseMavenUser="$MAVEN_USER" \
+            -PreleaseMavenPass="$MAVEN_PASS"
         env:
           MAVEN_USER: ${{ secrets.MAVEN_USER }}
           MAVEN_PASS: ${{ secrets.MAVEN_PASS }}

@@ -25,18 +25,18 @@ import org.gradle.api.tasks.bundling.Jar;
  *       Maven credentials are present (gating already enforced in
  *       {@link CorePluginsConfigurator}, which only applies
  *       {@code maven-publish} in that case).</li>
- *   <li>An optional self-hosted remote Maven repository, configured via the
- *       {@code selfHostedMavenName} / {@code selfHostedMavenUrl} properties
- *       Registered only when {@code selfHostedMavenUrl} is set —
+ *   <li>An optional release Maven repository, configured via the
+ *       {@code releaseMavenName} / {@code releaseMavenUrl} properties
+ *       Registered only when {@code releaseMavenUrl} is set —
  *       the plugin does not ship with a single-tenant default URL. Carries
  *       {@link PasswordCredentials} pulled from the
- *       {@code selfHostedMavenUser} / {@code selfHostedMavenPass} properties.</li>
+ *       {@code releaseMavenUser} / {@code releaseMavenPass} properties.</li>
  *   <li>{@code afterEvaluate} primary-artifact wiring: {@code java}
  *       software component for non-bundling consumers and library-mode
  *       projects, the {@code shadowJar} task for consumers that bundle a
  *       library.</li>
  *   <li>{@code publishLocal} (always when creds present) and
- *       {@code publishRelease} (only when the self-hosted Maven is also
+ *       {@code publishRelease} (only when the release Maven is also
  *       configured) convenience aliases for the standard maven-publish task
  *       names that the publication generates.</li>
  *   <li>{@link OpenLocalMavenRepoTask} ({@code openMavenLocalRepo}).</li>
@@ -92,15 +92,15 @@ public final class PublishingConfigurator implements Configurator {
         publishing.getPublications().register(
                 PUBLICATION_NAME, MavenPublication.class);
 
-        if (properties.hasSelfHostedMaven()) {
-            String repoName = properties.selfHostedMavenName.get();
-            String repoUrl = properties.selfHostedMavenUrl.get();
+        if (properties.hasReleaseMaven()) {
+            String repoName = properties.releaseMavenName.get();
+            String repoUrl = properties.releaseMavenUrl.get();
             publishing.getRepositories().maven(repo -> {
                 repo.setName(repoName);
                 repo.setUrl(repoUrl);
                 repo.credentials(PasswordCredentials.class, creds -> {
-                    creds.setUsername(properties.selfHostedMavenUser.get());
-                    creds.setPassword(properties.selfHostedMavenPass.get());
+                    creds.setUsername(properties.releaseMavenUser.get());
+                    creds.setPassword(properties.releaseMavenPass.get());
                 });
             });
         }
@@ -109,7 +109,7 @@ public final class PublishingConfigurator implements Configurator {
         // the underlying task names from the publication name and repo name —
         // expose simple aliases so consumer build commands stay readable
         // (./gradlew publishLocal vs ./gradlew publishMavenPublicationToMavenLocal).
-        // publishRelease is gated on the self-hosted Maven being configured.
+        // publishRelease is gated on the release Maven being configured.
         registerPublishAliases(project);
 
         // Primary-artifact wiring depends on DSL state (library opt-in) that's
@@ -131,9 +131,9 @@ public final class PublishingConfigurator implements Configurator {
             task.dependsOn(localTaskName);
         });
 
-        if (properties.hasSelfHostedMaven()) {
+        if (properties.hasReleaseMaven()) {
             String remoteTaskName = "publish" + capitalize(PUBLICATION_NAME)
-                    + "PublicationTo" + properties.selfHostedMavenName.get() + "Repository";
+                    + "PublicationTo" + properties.releaseMavenName.get() + "Repository";
             project.getTasks().register("publishRelease", task -> {
                 task.setGroup(AllayTaskGroups.PUBLISHING);
                 task.setDescription("Convenience alias for " + remoteTaskName + ".");

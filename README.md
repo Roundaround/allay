@@ -101,7 +101,7 @@ pluginManagement {
         gradlePluginPortal()
     }
     plugins {
-        id("me.roundaround.allay") version "0.1.1"
+        id("me.roundaround.allay") version "0.1.2"
     }
 }
 
@@ -305,7 +305,7 @@ Every block lives under `allay { … }`. All blocks are optional.
 | `datagen { enabled, outputDir }` | Loader-neutral data generation. `enabled` (`Property<Boolean>`, default `true`) toggles the `runData` task; `outputDir` (`Property<String>`, default `"src/main/generated"`) is the committed generated-output dir, added to the `main` resources so generated assets are packaged. |
 | `modrinth { projectId, dependencies { required/optional/incompatible/embedded } }` | Modrinth project identity + dependency relations. `projectId` accepts either a slug or a Base62 ID. |
 | `curseforge { projectId, dependencies { … } }` | Same shape as `modrinth`, but `projectId` is a numeric `Integer` (CurseForge's API doesn't accept slugs). |
-| `release { minecraftVersions(…), gameVersions, loaders, environments, changelog(…), changelogFile, changelogDir, descriptionFile, versionType, sourcesJar }` | Per-version metadata for the mod-hosting workflows. **`minecraftVersions("26.1".."26.1.2")`** declares the compatible MC span — expanded against the Mojang manifest to every release in the window (`26.1`, `26.1.1`, `26.1.2`); an explicit `gameVersions` list overrides it; default `[minecraft_version]`. **`loaders`** is the platform compatibility field only (Modrinth `loaders[]` / CF modloader slugs), default the active loader — e.g. `loaders.set(listOf("fabric", "quilt"))` to advertise a Fabric build as Quilt-compatible; it does **not** change the version name/slug/artifact. **`environments`** is CurseForge's Environment tag (`client` / `server`), default both — CF rejects an upload carrying neither (`errorCode 1021`), so narrow it only for a genuinely side-specific mod. **Changelog** (highest precedence first): `changelog("Fixed X", "Added Y")` inline bullets → `changelogFile` → `changelogDir` (auto-picks `{dir}/{mod_version}.md`, also tries `.markdown`/`.txt`/no-ext); file contents are read at task time. `versionType` inferred from `-alpha` / `-beta` when unset. **`sourcesJar`** (default `false`) attaches the sources JAR as a download on the **Modrinth / CurseForge** upload; the **Maven** publication (`publishLocal` / self-hosted) **always** includes a sources JAR regardless, so most mods leave this off (sources to Maven only). |
+| `release { minecraftVersions(…), gameVersions, loaders, environments, changelog(…), changelogFile, changelogDir, descriptionFile, versionType, sourcesJar }` | Per-version metadata for the mod-hosting workflows. **`minecraftVersions("26.1".."26.1.2")`** declares the compatible MC span — expanded against the Mojang manifest to every release in the window (`26.1`, `26.1.1`, `26.1.2`); an explicit `gameVersions` list overrides it; default `[minecraft_version]`. **`loaders`** is the platform compatibility field only (Modrinth `loaders[]` / CF modloader slugs), default the active loader — e.g. `loaders.set(listOf("fabric", "quilt"))` to advertise a Fabric build as Quilt-compatible; it does **not** change the version name/slug/artifact. **`environments`** is CurseForge's Environment tag (`client` / `server`), default both — CF rejects an upload carrying neither (`errorCode 1021`), so narrow it only for a genuinely side-specific mod. **Changelog** (highest precedence first): `changelog("Fixed X", "Added Y")` inline bullets → `changelogFile` → `changelogDir` (auto-picks `{dir}/{mod_version}.md`, also tries `.markdown`/`.txt`/no-ext); file contents are read at task time. `versionType` inferred from `-alpha` / `-beta` when unset. **`sourcesJar`** (default `false`) attaches the sources JAR as a download on the **Modrinth / CurseForge** upload; the **Maven** publication (`publishLocal` / `publishRelease`) **always** includes a sources JAR regardless, so most mods leave this off (sources to Maven only). |
 
 ## Plugin-defined annotations
 
@@ -363,7 +363,7 @@ Every task Allay registers under one of its seven `allay *` groups. Chain tasks 
 | `renderDescriptions` | Workflow 3, offline — renders the description source to one paste-ready file per platform (`build/release/modrinth-description.md`, `build/release/curseforge-description.md`) and stops. No credentials, no network, no `assemble`. This is the task to run when the goal is a clean file to paste into a web form, which is the only route CurseForge offers. A real cacheable transform, so an unchanged source is `UP-TO-DATE`. |
 | `updateModrinthDescription` / `updateCurseForgeDescription` / `updateDescription` | Workflow 3 — refresh project body from `release.descriptionFile` (else `DESCRIPTION.md`, else `README.md`, each tried in this project then the root). Token expansion + `<!-- modpage:hide -->` / `<!-- modpage:keep -->` trim markers + `<!-- modrinth:only -->` / `<!-- curseforge:hide -->` host scopes + the CurseForge flavor downgrade; `${MOD_NAME}` resolves to `allay.displayName` (else `mod_id`). **Modrinth** uploads via `PATCH /project/{id}`; **CurseForge** has no project-body endpoint, so it stops at the rendered file. Both write their rendered body to `build/release/{host}-description.md` every run. `--preview` prints the post-pipeline body without uploading or writing. The umbrella `updateDescription` is a `dependsOn` aggregator over the two per-host tasks. Does not depend on `assemble`. |
 | `publishMod` | Chains workflows 1 + 3 across all configured platforms. Depends on `assemble`. **From an umbrella root** it runs in every loader subproject (Gradle task-name matching), so `./gradlew publishMod` publishes Fabric + NeoForge + Forge in one command — and the per-loader uploads are sequenced by `allay.publishLoaderOrder` (default `[forge, neoforge, fabric]`, so Fabric uploads last and shows up as the newest version). Same ordering applies to a bare `./gradlew publishToModrinth` / `publishToCurseForge` from the root. |
-| `publishLocal` / `publishRelease` | Aliases for `publishMavenPublicationToMavenLocal` and `publishMavenPublicationTo{selfHostedMavenName}Repository`. `publishRelease` is only registered when `selfHostedMavenUrl` is set. |
+| `publishLocal` / `publishRelease` | Aliases for `publishMavenPublicationToMavenLocal` and `publishMavenPublicationTo{releaseMavenName}Repository`. `publishRelease` is only registered when `releaseMavenUrl` is set. |
 | `openMavenLocalRepo` | Open the consumer's Maven Local artifact directory in the OS file explorer. |
 | `cleanGameArtifacts` | Wipe the per-Gradle-user-home game cache (`{gradleHome}/caches/allay/game/`). |
 | `cleanAllayCache` | Wipe the per-project Allay cache (`{projectDir}/.gradle/allay/`). |
@@ -395,12 +395,14 @@ Common optional knobs (defaults in parens):
 |---|---|---|
 | `loader` | `"fabric"` | `fabric` \| `neoforge` \| `forge` |
 | `allay_disabled` | `false` | Opt this subproject out of Allay entirely |
+| `allay_plugin_maven_local` | `false` | Resolve Allay's own api artifact (`me.roundaround:allay:…:api`, on every `compileOnly`) from an exclusive Maven Local instead of your repositories — for developing Allay itself. When `false`, the repository serving it is whatever your build declares (see the `settings.gradle.kts` recipe above and the `exclusiveContent` note below). |
+| `allay_plugin_snapshot` | `false` | With Maven Local off, compile against the `-SNAPSHOT` of the applied plugin version instead of the exact release. |
 | `java_version` | `25` | `--release` target for `JavaCompile` |
 | `fabric_version` | *(unset)* | Adds `net.fabricmc.fabric-api:fabric-api` (Fabric only). Accepts the literal `latest` to pull the curated value for the current `minecraft_version`. |
 | `mod_menu_version` | *(unset)* | Adds ModMenu (Fabric only). Accepts `latest` — same shape as `fabric_version`. |
 | `init_loader_testing` | `false` | Wires the loader's JUnit harness + flips `test` to JUnit Platform |
-| `selfHostedMavenUser` / `selfHostedMavenPass` | *(unset)* | When BOTH set, registers the `maven` publication and the `publishLocal` task |
-| `selfHostedMavenName` / `selfHostedMavenUrl` | `"SelfHostedMaven"` / *(unset)* | When URL is set, registers a self-hosted remote Maven (resolution + publish) under the configured name. Without the URL, no self-hosted repo is added — the plugin no longer ships with a single-tenant default. Note this only affects *dependency* resolution inside Allay-applied projects; a repository your build needs at plugin-resolution time still belongs in `settings.gradle.kts`, and a repository only some dependencies should come from is better declared in the consumer's own `repositories { … }` block with an `exclusiveContent` filter. |
+| `releaseMavenUser` / `releaseMavenPass` | *(unset)* | When BOTH set, registers the `maven` publication and the `publishLocal` task |
+| `releaseMavenName` / `releaseMavenUrl` | `"ReleaseMaven"` / *(unset)* | When URL is set, registers a release Maven (resolution + publish) under the configured name. Without the URL, no release repo is added — the plugin no longer ships with a single-tenant default. Note this only affects *dependency* resolution inside Allay-applied projects; a repository your build needs at plugin-resolution time still belongs in `settings.gradle.kts`, and a repository only some dependencies should come from is better declared in the consumer's own `repositories { … }` block with an `exclusiveContent` filter. |
 | `modrinth_token` / `curseforge_token` | *(unset)* | Required for the corresponding mod-hosting workflows. Recommend storing in `~/.gradle/gradle.properties`. |
 
 Full list in the property-surface table above.
@@ -502,7 +504,7 @@ From a multi-loader root, `./gradlew publishMod` runs in every loader subproject
 
 ### Maven
 
-`publishLocal` publishes to your Maven Local. `publishRelease` publishes to your self-hosted repository and is only registered when `selfHostedMavenUrl` is set. The Maven publication always includes a sources JAR, independent of `release.sourcesJar`, which only controls whether sources are attached to the Modrinth / CurseForge upload.
+`publishLocal` publishes to your Maven Local. `publishRelease` publishes to your release repository and is only registered when `releaseMavenUrl` is set. The Maven publication always includes a sources JAR, independent of `release.sourcesJar`, which only controls whether sources are attached to the Modrinth / CurseForge upload.
 
 ### Credentials
 

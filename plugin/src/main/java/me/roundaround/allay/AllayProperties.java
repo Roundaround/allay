@@ -80,10 +80,10 @@ public final class AllayProperties {
     public final Provider<String> jetbrainsAnnotations;
     public final Provider<Boolean> allayPluginMavenLocal;
     public final Provider<Boolean> allayPluginSnapshot;
-    public final Provider<String> selfHostedMavenName;
-    public final Provider<String> selfHostedMavenUrl;
-    public final Provider<String> selfHostedMavenUser;
-    public final Provider<String> selfHostedMavenPass;
+    public final Provider<String> releaseMavenName;
+    public final Provider<String> releaseMavenUrl;
+    public final Provider<String> releaseMavenUser;
+    public final Provider<String> releaseMavenPass;
     public final Provider<String> modrinthToken;
     public final Provider<String> curseforgeToken;
     public final Provider<Boolean> forgeDisableEarlyWindow;
@@ -119,12 +119,12 @@ public final class AllayProperties {
         this.modMenuCompileOnly = property("mod_menu_compile_only").map(Boolean::parseBoolean).orElse(false);
         this.initLoaderTesting = property("init_loader_testing").map(Boolean::parseBoolean).orElse(false);
         this.jetbrainsAnnotations = property("jetbrains_annotations");
-        this.allayPluginMavenLocal = property("allay_plugin_maven_local").map(Boolean::parseBoolean).orElse(true);
+        this.allayPluginMavenLocal = property("allay_plugin_maven_local").map(Boolean::parseBoolean).orElse(false);
         this.allayPluginSnapshot = property("allay_plugin_snapshot").map(Boolean::parseBoolean).orElse(false);
-        this.selfHostedMavenName = property("selfHostedMavenName").orElse("SelfHostedMaven");
-        this.selfHostedMavenUrl = property("selfHostedMavenUrl");
-        this.selfHostedMavenUser = property("selfHostedMavenUser");
-        this.selfHostedMavenPass = property("selfHostedMavenPass");
+        this.releaseMavenName = property("releaseMavenName").orElse("ReleaseMaven");
+        this.releaseMavenUrl = property("releaseMavenUrl");
+        this.releaseMavenUser = property("releaseMavenUser");
+        this.releaseMavenPass = property("releaseMavenPass");
         this.modrinthToken = property("modrinth_token");
         this.curseforgeToken = property("curseforge_token");
         this.forgeDisableEarlyWindow = property("allay_forge_disable_early_window")
@@ -190,18 +190,18 @@ public final class AllayProperties {
      * the precondition for applying maven-publish.
      */
     public boolean hasMavenCredentials() {
-        return selfHostedMavenUser.isPresent() && selfHostedMavenPass.isPresent();
+        return releaseMavenUser.isPresent() && releaseMavenPass.isPresent();
     }
 
     /**
-     * Returns {@code true} when a self-hosted Maven URL has been configured.
-     * Gates registration of the self-hosted repository on both the resolution
+     * Returns {@code true} when a release Maven URL has been configured.
+     * Gates registration of the release repository on both the resolution
      * side ({@code CompilationConfigurator}) and the publishing side
      * ({@code PublishingConfigurator}). The plugin no longer ships with a
-     * single-tenant default URL ({@code selfHostedMavenUrl} property).
+     * single-tenant default URL ({@code releaseMavenUrl} property).
      */
-    public boolean hasSelfHostedMaven() {
-        return selfHostedMavenUrl.isPresent();
+    public boolean hasReleaseMaven() {
+        return releaseMavenUrl.isPresent();
     }
 
     /**

@@ -113,7 +113,7 @@ Output is serialized to `build/allay/annotations/out.txt` so `populateModResourc
 
 ## Property surface
 
-Required properties live in `gradle.properties`: `group_id`, `mod_id`, `mod_version`, `minecraft_version`, `loader_version`. Missing required properties must fail with a clear message. Optional properties include `java_version` (default 25), `fabric_version`, `mod_menu_version`, `dev_login_version`, `init_loader_testing`, plus credentials (`selfHostedMavenUser`/`Pass`, `modrinth_token`, `curseforge_token`).
+Required properties live in `gradle.properties`: `group_id`, `mod_id`, `mod_version`, `minecraft_version`, `loader_version`. Missing required properties must fail with a clear message. Optional properties include `java_version` (default 25), `fabric_version`, `mod_menu_version`, `dev_login_version`, `init_loader_testing`, plus credentials (`releaseMavenUser`/`Pass`, `modrinth_token`, `curseforge_token`).
 
 Project version is always `{mod_version}+{minecraft_version}`.
 

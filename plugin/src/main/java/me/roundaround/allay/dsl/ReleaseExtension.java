@@ -76,7 +76,7 @@ public abstract class ReleaseExtension {
      * Attach the sources JAR to the <strong>Modrinth / CurseForge</strong>
      * upload (default {@code false} — most mods ship sources only to Maven,
      * not as a download on the mod page). The <strong>Maven</strong>
-     * publication ({@code publishLocal} / self-hosted) ALWAYS includes a
+     * publication ({@code publishLocal} / {@code publishRelease}) ALWAYS includes a
      * sources JAR regardless of this flag, so this controls only the
      * mod-hosting upload.
      */
