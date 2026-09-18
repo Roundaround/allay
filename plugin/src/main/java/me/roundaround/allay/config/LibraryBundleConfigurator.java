@@ -163,7 +163,7 @@ public final class LibraryBundleConfigurator implements Configurator {
      * empty; population comes entirely from the consumer's dep
      * declarations.
      */
-    private static void registerBundleConfigurations(Project project) {
+    public static void registerBundleConfigurations(Project project) {
         ConfigurationContainer configurations = project.getConfigurations();
 
         String bundleName = LibraryIdentity.BUNDLE_CONFIGURATION_NAME;

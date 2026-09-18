@@ -376,7 +376,7 @@ public final class GameTestConfigurator implements Configurator {
      * JavaPluginExtension lookup throws and the caller is in a context that
      * never registered the run tasks anyway.
      */
-    private SourceSet createGameTestSourceSet(Project project) {
+    public static SourceSet createGameTestSourceSet(Project project) {
         JavaPluginExtension java = project.getExtensions().getByType(JavaPluginExtension.class);
         SourceSetContainer sourceSets = java.getSourceSets();
         SourceSet main = sourceSets.getByName(SourceSet.MAIN_SOURCE_SET_NAME);

@@ -364,7 +364,10 @@ public class AllayPlugin implements Plugin<Project> {
     /**
      * Degraded mode for a project whose {@code =latest} sentinels can't
      * resolve yet (no version cache for this MC version). Applies
-     * java-library so the IDE still sees a valid Java project, and fails
+     * java-library so the IDE still sees a valid Java project, registers the
+     * {@code libBundle} configurations, the {@code gametest} source set and
+     * {@code prepareDevWorld} so consumer build scripts that reference them
+     * still evaluate, and fails
      * the build at task-graph time — after task selection, so
      * {@code allayResolveVersions} itself always runs — for any other
      * requested task in this project.
@@ -373,6 +376,11 @@ public class AllayPlugin implements Plugin<Project> {
         String mc = properties.minecraftVersion.get();
         String offenders = String.join(", ", sentinelProperties(properties));
         project.getPluginManager().apply("java-library");
+        // The build script still evaluates before the task-graph check below,
+        // so the Allay surface scripts reference by name has to exist here too.
+        LibraryBundleConfigurator.registerBundleConfigurations(project);
+        GameTestConfigurator.createGameTestSourceSet(project);
+        new DevWorldConfigurator().apply(project);
         project.getLogger().warn(
                 "Allay: {} but no version data exists for MC {}.\n"
                         + "  Run `./gradlew allayResolveVersions` to fetch versions from"

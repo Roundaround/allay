@@ -1,5 +1,7 @@
 package me.roundaround.allay;
 
+import me.roundaround.allay.devworld.PrepareDevWorldTask;
+import me.roundaround.allay.dsl.LibraryIdentity;
 import org.gradle.api.Project;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
@@ -9,6 +11,8 @@ import java.io.File;
 import java.nio.file.Files;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -54,5 +58,18 @@ class AllayPluginVersionResolveOnlyModeTest {
         // "task not found", which says nothing about the cause.
         assertTrue(project.getTasks().getNames().contains("allayVerifyDerivedVersions"),
                 "the verify task must stay selectable so degraded mode reports its own reason");
+        // Consumer build scripts declare `"libBundle"(...)` and
+        // `"gametestImplementation"(...)` deps and customize
+        // `tasks.named<PrepareDevWorldTask>("prepareDevWorld")` — all evaluate
+        // before the task-graph check, so all must exist or the script itself
+        // fails and allayResolveVersions is unreachable again.
+        assertNotNull(project.getConfigurations().findByName(LibraryIdentity.BUNDLE_CONFIGURATION_NAME),
+                "libBundle must exist so consumer dependency blocks evaluate");
+        assertNotNull(project.getConfigurations().findByName(LibraryIdentity.BUNDLE_SOURCES_CONFIGURATION_NAME),
+                "libBundleSources must exist alongside libBundle");
+        assertNotNull(project.getConfigurations().findByName("gametestImplementation"),
+                "the gametest source set must exist so consumer gametest dependency blocks evaluate");
+        assertInstanceOf(PrepareDevWorldTask.class, project.getTasks().findByName("prepareDevWorld"),
+                "prepareDevWorld must exist with its real type so typed customization blocks evaluate");
     }
 }
