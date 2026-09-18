@@ -101,7 +101,7 @@ pluginManagement {
         gradlePluginPortal()
     }
     plugins {
-        id("me.roundaround.allay") version "0.1.2"
+        id("me.roundaround.allay") version "0.1.3"
     }
 }
 
