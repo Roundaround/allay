@@ -22,6 +22,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -64,9 +65,8 @@ import java.util.stream.Stream;
  * Gradle's standard task caching covers the {@code @InputFile} /
  * {@code @InputFiles} declarations. The expensive operation is the
  * per-class ASM read+write; passthrough of non-{@code .class} entries
- * and unmatched classes is byte-level so a project with no patches at
- * all just byte-copies the JAR (still slower than a no-op but bounded
- * by Mojang JAR size, not patcher complexity).
+ * and unmatched classes is byte-level. A project with no patches at
+ * all skips the rewrite and copies the JAR file as-is.
  */
 public abstract class PatchGameJarForInjectionTask extends DefaultTask {
 
@@ -130,6 +130,15 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
         Path outJar = getPatchedJar().get().getAsFile().toPath();
         Files.createDirectories(outJar.getParent());
 
+        if (plan.isEmpty()) {
+            // re-deflating the whole Minecraft jar costs seconds for an identical result
+            Files.copy(rawJar, outJar, StandardCopyOption.REPLACE_EXISTING);
+            getLogger().lifecycle(
+                    "Allay: no @InjectedInterface and no .classtweaker source — copied {} unpatched",
+                    rawJar.getFileName());
+            return;
+        }
+
         int totalEntries = 0;
         int classEntries = 0;
         int patchedEntries = 0;
@@ -141,7 +150,7 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
                 totalEntries++;
                 String name = entry.getName();
                 JarEntry copy = copyEntry(entry);
-                if (name.endsWith(".class") && !plan.isEmpty()) {
+                if (name.endsWith(".class")) {
                     classEntries++;
                     byte[] original = in.readAllBytes();
                     byte[] patched = GameJarPatcher.patch(original, plan);
@@ -162,11 +171,6 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
         getLogger().lifecycle(
                 "Allay: patched {} of {} .class entries ({} total entries) — wrote {}",
                 patchedEntries, classEntries, totalEntries, outJar.getFileName());
-        if (plan.isEmpty()) {
-            getLogger().info(
-                    "Allay: patch plan was empty (no @InjectedInterface + no .classtweaker source); "
-                            + "output is a byte-equivalent copy of the input JAR.");
-        }
     }
 
     /**

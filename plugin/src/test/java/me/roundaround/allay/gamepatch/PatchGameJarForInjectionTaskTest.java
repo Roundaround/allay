@@ -21,6 +21,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarInputStream;
 import java.util.jar.JarOutputStream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -146,13 +147,8 @@ class PatchGameJarForInjectionTaskTest {
 
         task.patch();
 
-        Map<String, byte[]> out = readJar(outJar);
-        assertEquals(contents.keySet(), out.keySet());
-        for (String name : contents.keySet()) {
-            assertEquals(new String(contents.get(name), StandardCharsets.ISO_8859_1),
-                    new String(out.get(name), StandardCharsets.ISO_8859_1),
-                    "entry " + name + " passes through unchanged");
-        }
+        assertArrayEquals(Files.readAllBytes(rawJar), Files.readAllBytes(outJar),
+                "empty plan copies the jar file as-is instead of rewriting it");
     }
 
     @Test
