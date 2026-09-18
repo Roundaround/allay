@@ -79,6 +79,39 @@ import java.time.Instant;
  * intentionally.
  */
 public final class VersionDefaultsCache {
+    /**
+     * The committed lockfile, relative to the root project directory. Same
+     * schema as a cache file; consulted before the per-user cache so a clean
+     * checkout resolves {@code latest} to what was current when the branch
+     * was cut, and so the read is a real configuration-cache input.
+     */
+    public static final String LOCKFILE_PATH = "gradle/allay-versions.json";
+
+    /** One parsed cache or lockfile: the MC version it was written for plus its pairing. */
+    public record Snapshot(String minecraftVersion, VersionDefaults.VersionPairing pairing) {
+    }
+
+    public static Path lockfile(Path rootProjectDir) {
+        return rootProjectDir.resolve(LOCKFILE_PATH);
+    }
+
+    /**
+     * Parse cache/lockfile JSON already read by the caller (a CC-tracked
+     * {@code providers.fileContents(...)} read at the consumer site).
+     * Returns {@code null} for null/blank input or anything that fails to parse.
+     */
+    public static Snapshot parseSnapshotOrNull(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            JsonObject root = JsonParser_parseObject(json);
+            return new Snapshot(stringOrNull(root, "minecraftVersion"), parsePairing(root));
+        } catch (JsonParseException | IllegalStateException e) {
+            return null;
+        }
+    }
+
 
     /**
      * Filename pattern matching {@code resolve(...)} below — exposed so
@@ -176,7 +209,10 @@ public final class VersionDefaultsCache {
     }
 
     private static VersionDefaults.VersionPairing parseJson(String json) {
-        JsonObject root = JsonParser_parseObject(json);
+        return parsePairing(JsonParser_parseObject(json));
+    }
+
+    private static VersionDefaults.VersionPairing parsePairing(JsonObject root) {
         JsonObject loadersObj = root.has("loaders") && root.get("loaders").isJsonObject()
                 ? root.getAsJsonObject("loaders")
                 : new JsonObject();

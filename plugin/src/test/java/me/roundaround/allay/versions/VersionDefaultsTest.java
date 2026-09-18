@@ -169,4 +169,67 @@ class VersionDefaultsTest {
         assertThrows(GradleException.class,
                 () -> VersionDefaults.resolveModMenu(null, tempDir.toPath()));
     }
+
+    private static String lockfileJson(String mc, String fabricLoader, String fabricApi, String modMenu) {
+        return "{\"minecraftVersion\": \"" + mc + "\", \"fetchedAt\": \"2026-09-18T12:00:00Z\","
+                + " \"loaders\": {\"fabric\": " + quoteOrNull(fabricLoader) + ", \"neoforge\": null, \"forge\": null},"
+                + " \"fabricApi\": " + quoteOrNull(fabricApi) + ", \"modMenu\": " + quoteOrNull(modMenu) + "}";
+    }
+
+    private static String quoteOrNull(String v) {
+        return v == null ? "null" : "\"" + v + "\"";
+    }
+
+    @Test
+    void lockfileResolvesWithoutAnyUserCache() {
+        Path emptyCacheRoot = tempDir.toPath();
+        String lock = lockfileJson("26.1", "0.19.0", "0.150.0+26.1", "19.0.0");
+
+        assertEquals("0.19.0", VersionDefaults.resolveLoaderVersion("26.1", "fabric", lock, emptyCacheRoot));
+        assertEquals("0.150.0+26.1", VersionDefaults.resolveFabricApi("26.1", lock, emptyCacheRoot));
+        assertEquals("19.0.0", VersionDefaults.resolveModMenu("26.1", lock, emptyCacheRoot));
+    }
+
+    @Test
+    void lockfileWinsOverCachePerFieldAndCacheFillsItsGaps() {
+        Path cacheRoot = tempDir.toPath();
+        VersionDefaultsCache.write(VersionDefaultsCache.resolve(cacheRoot, "26.1"), "26.1",
+                new VersionDefaults.VersionPairing(
+                        new VersionDefaults.LoaderVersions("0.20.0", "26.1.2.50-beta", "63.0.0"),
+                        "0.151.0+26.1", "19.1.0"),
+                Instant.now());
+        // Lockfile pins the Fabric loader but has no ModMenu value.
+        String lock = lockfileJson("26.1", "0.19.0", null, null);
+
+        assertEquals("0.19.0", VersionDefaults.resolveLoaderVersion("26.1", "fabric", lock, cacheRoot),
+                "the committed lockfile wins over the per-user cache");
+        assertEquals("26.1.2.50-beta", VersionDefaults.resolveLoaderVersion("26.1", "neoforge", lock, cacheRoot),
+                "a field the lockfile lacks falls through to the cache");
+        assertEquals("19.1.0", VersionDefaults.resolveModMenu("26.1", lock, cacheRoot));
+    }
+
+    @Test
+    void lockfileForAnotherMinecraftVersionIsIgnored() {
+        Path emptyCacheRoot = tempDir.toPath();
+        String stale = lockfileJson("26.1", "0.19.0", "0.150.0+26.1", "19.0.0");
+
+        assertNull(VersionDefaults.get("26.2", stale, emptyCacheRoot),
+                "a lockfile written for a different minecraft_version must not leak across an MC bump");
+        GradleException ex = assertThrows(GradleException.class,
+                () -> VersionDefaults.resolveLoaderVersion("26.2", "fabric", stale, emptyCacheRoot));
+        assertTrue(ex.getMessage().contains(VersionDefaultsCache.LOCKFILE_PATH),
+                "the error names the lockfile as well as the cache: " + ex.getMessage());
+    }
+
+    @Test
+    void malformedLockfileFallsThroughToCache() {
+        Path cacheRoot = tempDir.toPath();
+        VersionDefaultsCache.write(VersionDefaultsCache.resolve(cacheRoot, "26.1"), "26.1",
+                new VersionDefaults.VersionPairing(
+                        new VersionDefaults.LoaderVersions("0.20.0", null, null), null, null),
+                Instant.now());
+
+        assertEquals("0.20.0", VersionDefaults.resolveLoaderVersion("26.1", "fabric", "{not json", cacheRoot));
+        assertNull(VersionDefaultsCache.parseSnapshotOrNull("   "));
+    }
 }

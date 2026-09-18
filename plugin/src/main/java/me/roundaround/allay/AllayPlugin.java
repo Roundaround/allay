@@ -343,9 +343,9 @@ public class AllayPlugin implements Plugin<Project> {
     }
 
     /**
-     * True when {@code =latest} sentinels are in use but the version cache
-     * doesn't exist for the current MC version. Only checks file existence —
-     * doesn't resolve the Provider chain (that stays lazy for CC correctness).
+     * True when {@code =latest} sentinels are in use but neither the committed
+     * lockfile nor the per-user cache has data for the current MC version.
+     * Reads the files, not the sentinel Provider chain (that stays lazy).
      */
     private static boolean sentinelCacheMissing(AllayProperties properties) {
         if (sentinelProperties(properties).isEmpty()) {
@@ -357,8 +357,7 @@ public class AllayPlugin implements Plugin<Project> {
             return false;
         }
 
-        java.nio.file.Path cachePath = VersionDefaultsCache.resolve(properties.allayCacheRoot(), mc);
-        return !java.nio.file.Files.isRegularFile(cachePath);
+        return VersionDefaults.get(mc, properties.lockfileText().getOrNull(), properties.allayCacheRoot()) == null;
     }
 
     /**
@@ -385,6 +384,8 @@ public class AllayPlugin implements Plugin<Project> {
                 "Allay: {} but no version data exists for MC {}.\n"
                         + "  Run `./gradlew allayResolveVersions` to fetch versions from"
                         + " the canonical mavens, then re-run your build.\n"
+                        + "  Commit the " + VersionDefaultsCache.LOCKFILE_PATH + " it writes so clean"
+                        + " checkouts and CI resolve without this step.\n"
                         + "  This task must be run after every minecraft_version change.\n"
                         + "  Until then this project is configured as version-resolve-only.",
                 offenders, mc);
@@ -411,7 +412,8 @@ public class AllayPlugin implements Plugin<Project> {
                 throw new org.gradle.api.GradleException(
                         "Allay could not resolve " + offenders + " for project '" + projectPath
                                 + "': no version data cached for MC " + mc + ".\n"
-                                + "Run `./gradlew allayResolveVersions` once, then re-run this build.");
+                                + "Run `./gradlew allayResolveVersions` once, then re-run this build"
+                                + " (and commit " + VersionDefaultsCache.LOCKFILE_PATH + ").");
             }
         });
     }

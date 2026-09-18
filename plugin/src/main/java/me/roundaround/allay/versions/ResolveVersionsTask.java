@@ -3,14 +3,18 @@ package me.roundaround.allay.versions;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.options.Option;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 /**
  * Maintainer-invoked Gradle task that fetches the
@@ -32,7 +36,9 @@ import java.time.Instant;
  * actionable message.
  *
  * <p>Output: writes
- * {@code {gradleUserHome}/caches/allay/versions/{minecraftVersion}.json}.
+ * {@code {gradleUserHome}/caches/allay/versions/{minecraftVersion}.json} and,
+ * when the MC version is the project's own, the committed
+ * {@code gradle/allay-versions.json} lockfile in the root project.
  * On a fresh re-run for the same MC version the file is overwritten —
  * the cache is a curated snapshot, not an append-only log. Per-source
  * failures (HTTP error, no matching version) log a warning and leave
@@ -69,6 +75,19 @@ public abstract class ResolveVersionsTask extends DefaultTask {
     @Internal
     public abstract DirectoryProperty getAllayCacheRoot();
 
+    /**
+     * The root project's {@code gradle/allay-versions.json}. Written only when
+     * the resolved MC version is the project's own — a {@code --mc} preview of
+     * a future version must not replace the lockfile the branch builds with.
+     * {@code Internal} rather than an output: every project's task writes the
+     * same file (atomically), and the task must stay always-run.
+     */
+    @Internal
+    public abstract RegularFileProperty getLockfile();
+
+    @Internal
+    public abstract Property<String> getProjectMinecraftVersion();
+
     @TaskAction
     public void run() {
         String mc = getMinecraftVersion().getOrNull();
@@ -86,14 +105,40 @@ public abstract class ResolveVersionsTask extends DefaultTask {
         VersionFetcher fetcher = new VersionFetcher();
         VersionDefaults.VersionPairing pairing = fetcher.fetchAll(mc, getLogger());
 
-        VersionDefaultsCache.write(target, mc, pairing, Instant.now());
+        Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        VersionDefaultsCache.write(target, mc, pairing, now);
 
         getLogger().lifecycle("Allay: cache written to {}", target);
+        writeLockfile(mc, pairing, now);
         logSummary(pairing);
         getLogger().lifecycle("");
         getLogger().lifecycle("After a minecraft_version change, also run:");
         getLogger().lifecycle("  ./gradlew prepareDevWorld    — re-initialize dev world for the new MC version");
         getLogger().lifecycle("  ./gradlew clean build        — game JARs + libraries re-fetch automatically");
+    }
+
+    /** Committed file: only rewritten when the versions actually moved, so a no-op refresh leaves git clean. */
+    private void writeLockfile(String mc, VersionDefaults.VersionPairing pairing, Instant now) {
+        if (!mc.equals(getProjectMinecraftVersion().getOrNull())) {
+            getLogger().lifecycle("Allay: lockfile left alone — --mc {} is not this project's minecraft_version", mc);
+            return;
+        }
+        Path lockfile = getLockfile().getAsFile().get().toPath();
+        VersionDefaultsCache.Snapshot existing = VersionDefaultsCache.parseSnapshotOrNull(readOrNull(lockfile));
+        if (existing != null && mc.equals(existing.minecraftVersion()) && pairing.equals(existing.pairing())) {
+            getLogger().lifecycle("Allay: lockfile {} already has these versions", lockfile);
+            return;
+        }
+        VersionDefaultsCache.write(lockfile, mc, pairing, now);
+        getLogger().lifecycle("Allay: lockfile written to {} — commit it so clean checkouts and CI resolve the same versions", lockfile);
+    }
+
+    private static String readOrNull(Path path) {
+        try {
+            return Files.isRegularFile(path) ? Files.readString(path) : null;
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     private void logSummary(VersionDefaults.VersionPairing pairing) {

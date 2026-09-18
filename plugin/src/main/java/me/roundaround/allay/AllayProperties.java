@@ -2,6 +2,7 @@ package me.roundaround.allay;
 
 import me.roundaround.allay.properties.SubprojectPropertyValueSource;
 import me.roundaround.allay.versions.VersionDefaults;
+import me.roundaround.allay.versions.VersionDefaultsCache;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.provider.Provider;
@@ -91,6 +92,7 @@ public final class AllayProperties {
     private final ProviderFactory providers;
     private final java.io.File subprojectPropertiesFile;
     private final java.nio.file.Path allayCacheRoot;
+    private final Provider<String> lockfileText;
 
     private AllayProperties(Project project) {
         this.providers = project.getProviders();
@@ -104,6 +106,10 @@ public final class AllayProperties {
         // reach back into Project for it (cleaner Provider chain, no eager
         // Project lookup at task-execution time).
         this.allayCacheRoot = project.getGradle().getGradleUserHomeDir().toPath().resolve("caches/allay");
+        // fileContents keeps the lockfile a configuration-cache input; a plain
+        // Files.readString would let a stale CC entry outlive a git pull.
+        this.lockfileText = providers.fileContents(project.getRootProject().getLayout()
+                .getProjectDirectory().file(VersionDefaultsCache.LOCKFILE_PATH)).getAsText();
 
         this.groupId = property("group_id");
         this.modId = property("mod_id");
@@ -241,7 +247,7 @@ public final class AllayProperties {
                 return raw;
             }
             return VersionDefaults.resolveLoaderVersion(
-                    minecraftVersion.getOrNull(), loader.getOrNull(), allayCacheRoot);
+                    minecraftVersion.getOrNull(), loader.getOrNull(), lockfileText.getOrNull(), allayCacheRoot);
         });
     }
 
@@ -255,7 +261,7 @@ public final class AllayProperties {
             if (!VersionDefaults.isSentinel(raw)) {
                 return raw;
             }
-            return VersionDefaults.resolveFabricApi(minecraftVersion.getOrNull(), allayCacheRoot);
+            return VersionDefaults.resolveFabricApi(minecraftVersion.getOrNull(), lockfileText.getOrNull(), allayCacheRoot);
         });
     }
 
@@ -269,7 +275,7 @@ public final class AllayProperties {
             if (!VersionDefaults.isSentinel(raw)) {
                 return raw;
             }
-            return VersionDefaults.resolveModMenu(minecraftVersion.getOrNull(), allayCacheRoot);
+            return VersionDefaults.resolveModMenu(minecraftVersion.getOrNull(), lockfileText.getOrNull(), allayCacheRoot);
         });
     }
 
@@ -282,5 +288,10 @@ public final class AllayProperties {
      */
     public java.nio.file.Path allayCacheRoot() {
         return allayCacheRoot;
+    }
+
+    /** Contents of the root project's committed {@code gradle/allay-versions.json}; absent when it doesn't exist. */
+    public Provider<String> lockfileText() {
+        return lockfileText;
     }
 }

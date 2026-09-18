@@ -18,9 +18,11 @@ import java.nio.file.Path;
  *   mod_menu_version=latest
  * }</pre>
  *
- * <p>Resolution reads the per-user cache at
+ * <p>Resolution reads the committed {@code gradle/allay-versions.json}
+ * lockfile first (when written for the current MC version), then the
+ * per-user cache at
  * {@code {gradleUserHome}/caches/allay/versions/{minecraftVersion}.json}.
- * When no cache file exists, the resolver throws an actionable
+ * When neither exists, the resolver throws an actionable
  * {@link GradleException} directing the user to run
  * {@code :allayResolveVersions}. This task must be run after every
  * {@code minecraft_version} change.
@@ -74,12 +76,22 @@ public final class VersionDefaults {
      * supports, or the cache has no value for the combination.
      */
     public static String resolveLoaderVersion(String minecraftVersion, String loaderName, Path cacheRoot) {
+        return resolveLoaderVersion(minecraftVersion, loaderName, null, cacheRoot);
+    }
+
+    /**
+     * Lockfile-aware variant: {@code lockfileJson} is the committed
+     * {@code gradle/allay-versions.json} contents (or {@code null}); it wins
+     * per field over the per-user cache when written for this MC version.
+     */
+    public static String resolveLoaderVersion(String minecraftVersion, String loaderName,
+                                              String lockfileJson, Path cacheRoot) {
         if (minecraftVersion == null) {
             throw new GradleException(
                     "Allay: loader_version=" + SENTINEL + " requested but minecraft_version"
                             + " is not set. Set minecraft_version in gradle.properties.");
         }
-        VersionPairing pairing = requireCached(minecraftVersion, cacheRoot, "loader_version");
+        VersionPairing pairing = require(minecraftVersion, lockfileJson, cacheRoot, "loader_version");
         LoaderVersions loaders = pairing.loaders();
         if (loaderName == null) {
             loaderName = "fabric";
@@ -105,12 +117,16 @@ public final class VersionDefaults {
      * no Fabric API value for the targeted MC version.
      */
     public static String resolveFabricApi(String minecraftVersion, Path cacheRoot) {
+        return resolveFabricApi(minecraftVersion, null, cacheRoot);
+    }
+
+    public static String resolveFabricApi(String minecraftVersion, String lockfileJson, Path cacheRoot) {
         if (minecraftVersion == null) {
             throw new GradleException(
                     "Allay: fabric_version=" + SENTINEL + " requested but minecraft_version"
                             + " is not set. Set minecraft_version in gradle.properties.");
         }
-        VersionPairing pairing = requireCached(minecraftVersion, cacheRoot, "fabric_version");
+        VersionPairing pairing = require(minecraftVersion, lockfileJson, cacheRoot, "fabric_version");
         if (pairing.fabricApi() == null) {
             throw missing(minecraftVersion, "fabric_version");
         }
@@ -123,12 +139,16 @@ public final class VersionDefaults {
      * no ModMenu value for the targeted MC version.
      */
     public static String resolveModMenu(String minecraftVersion, Path cacheRoot) {
+        return resolveModMenu(minecraftVersion, null, cacheRoot);
+    }
+
+    public static String resolveModMenu(String minecraftVersion, String lockfileJson, Path cacheRoot) {
         if (minecraftVersion == null) {
             throw new GradleException(
                     "Allay: mod_menu_version=" + SENTINEL + " requested but minecraft_version"
                             + " is not set. Set minecraft_version in gradle.properties.");
         }
-        VersionPairing pairing = requireCached(minecraftVersion, cacheRoot, "mod_menu_version");
+        VersionPairing pairing = require(minecraftVersion, lockfileJson, cacheRoot, "mod_menu_version");
         if (pairing.modMenu() == null) {
             throw missing(minecraftVersion, "mod_menu_version");
         }
@@ -136,34 +156,64 @@ public final class VersionDefaults {
     }
 
     /**
-     * Returns the cached pairing for a given MC version, or {@code null}
-     * when no cache file exists. Used by the early-warning check in
-     * {@code AllayPlugin} — callers that need an actionable error use
-     * {@link #requireCached} instead.
+     * Returns the pairing for a given MC version from the per-user cache
+     * alone, or {@code null} when no cache file exists.
      */
     public static VersionPairing get(String minecraftVersion, Path cacheRoot) {
-        if (cacheRoot == null) {
-            return null;
-        }
-        return VersionDefaultsCache.readOrNull(
-                VersionDefaultsCache.resolve(cacheRoot, minecraftVersion));
+        return get(minecraftVersion, null, cacheRoot);
     }
 
     /**
-     * Read the per-user cache for the given MC version. Throws
-     * {@link GradleException} when no cache file exists — directing
-     * the user to run {@code :allayResolveVersions}.
+     * Returns the merged lockfile-then-cache pairing for a given MC version,
+     * or {@code null} when neither source has anything for it. Used by the
+     * early-warning check in {@code AllayPlugin} — callers that need an
+     * actionable error use {@link #require} instead.
      */
-    private static VersionPairing requireCached(String minecraftVersion, Path cacheRoot, String propertyName) {
-        if (cacheRoot == null) {
-            throw cacheMissing(minecraftVersion, null, propertyName);
+    public static VersionPairing get(String minecraftVersion, String lockfileJson, Path cacheRoot) {
+        VersionPairing locked = lockedPairing(minecraftVersion, lockfileJson);
+        VersionPairing cached = cacheRoot == null ? null : VersionDefaultsCache.readOrNull(
+                VersionDefaultsCache.resolve(cacheRoot, minecraftVersion));
+        return merge(locked, cached);
+    }
+
+    /** The lockfile's pairing, only when it was written for this MC version. */
+    private static VersionPairing lockedPairing(String minecraftVersion, String lockfileJson) {
+        VersionDefaultsCache.Snapshot snapshot = VersionDefaultsCache.parseSnapshotOrNull(lockfileJson);
+        if (snapshot == null || !minecraftVersion.equals(snapshot.minecraftVersion())) {
+            return null;
         }
-        java.nio.file.Path cachePath = VersionDefaultsCache.resolve(cacheRoot, minecraftVersion);
-        VersionPairing cached = VersionDefaultsCache.readOrNull(cachePath);
-        if (cached == null) {
+        return snapshot.pairing();
+    }
+
+    /** Field-wise: lockfile value, else cache value. Null when both sources are absent. */
+    private static VersionPairing merge(VersionPairing locked, VersionPairing cached) {
+        if (locked == null) return cached;
+        if (cached == null) return locked;
+        return new VersionPairing(
+                new LoaderVersions(
+                        first(locked.loaders().fabric(), cached.loaders().fabric()),
+                        first(locked.loaders().neoforge(), cached.loaders().neoforge()),
+                        first(locked.loaders().forge(), cached.loaders().forge())),
+                first(locked.fabricApi(), cached.fabricApi()),
+                first(locked.modMenu(), cached.modMenu()));
+    }
+
+    private static String first(String a, String b) {
+        return a != null ? a : b;
+    }
+
+    /**
+     * Lockfile → per-user cache → actionable {@link GradleException}
+     * directing the user to run {@code :allayResolveVersions}.
+     */
+    private static VersionPairing require(String minecraftVersion, String lockfileJson, Path cacheRoot,
+                                          String propertyName) {
+        VersionPairing pairing = get(minecraftVersion, lockfileJson, cacheRoot);
+        if (pairing == null) {
+            Path cachePath = cacheRoot == null ? null : VersionDefaultsCache.resolve(cacheRoot, minecraftVersion);
             throw cacheMissing(minecraftVersion, cachePath, propertyName);
         }
-        return cached;
+        return pairing;
     }
 
     private static GradleException cacheMissing(String minecraftVersion, java.nio.file.Path cachePath, String propertyName) {
@@ -173,11 +223,13 @@ public final class VersionDefaults {
         return new GradleException(
                 "Allay: " + propertyName + "=" + SENTINEL + " requested for"
                         + " minecraft_version=" + minecraftVersion
-                        + " but no version cache exists.\n\n"
+                        + " but neither the committed " + VersionDefaultsCache.LOCKFILE_PATH
+                        + " nor the version cache has it.\n\n"
                         + "Expected cache file: " + pathDisplay + "\n\n"
                         + "Fix: run `./gradlew allayResolveVersions` to fetch the latest\n"
-                        + "versions from the canonical mavens for MC " + minecraftVersion + ".\n"
-                        + "This task must be run after every minecraft_version change.\n\n"
+                        + "versions from the canonical mavens for MC " + minecraftVersion + ",\n"
+                        + "then commit the lockfile it writes. This task must be run after\n"
+                        + "every minecraft_version change.\n\n"
                         + "Alternatively, set " + propertyName + " to an explicit version"
                         + " in gradle.properties.");
     }

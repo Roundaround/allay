@@ -3,6 +3,7 @@ package me.roundaround.allay.config;
 import me.roundaround.allay.AllayProperties;
 import me.roundaround.allay.AllayTaskGroups;
 import me.roundaround.allay.versions.ResolveVersionsTask;
+import me.roundaround.allay.versions.VersionDefaultsCache;
 import org.gradle.api.Project;
 
 import java.io.File;
@@ -48,7 +49,8 @@ public final class VersionsConfigurator implements Configurator {
             task.setGroup(AllayTaskGroups.SETUP);
             task.setDescription(
                     "Fetch latest stable versions from the canonical mavens"
-                            + " and write to the per-user Allay version cache."
+                            + " and write them to the per-user Allay version cache"
+                            + " and the committed gradle/allay-versions.json lockfile."
                             + " Must be run after every minecraft_version change"
                             + " when using 'latest' sentinels in gradle.properties.");
 
@@ -59,6 +61,9 @@ public final class VersionsConfigurator implements Configurator {
 
             File cacheRootFile = properties.allayCacheRoot().toFile();
             task.getAllayCacheRoot().set(cacheRootFile);
+            task.getProjectMinecraftVersion().set(properties.minecraftVersion);
+            task.getLockfile().set(project.getRootProject().getLayout()
+                    .getProjectDirectory().file(VersionDefaultsCache.LOCKFILE_PATH));
         });
     }
 }

@@ -132,7 +132,7 @@ org.gradle.caching=true
 org.gradle.configuration-cache=true
 ```
 
-`loader_version`, `fabric_version` and `mod_menu_version` all accept the literal `latest`, which resolves against a per-user cache of curated version pairings keyed by `minecraft_version`. Prefer it over a pinned literal: the pin is what rots when you bump Minecraft. The cache is populated by [`allayResolveVersions`](#public-task-surface), which is also the fix for a build that fails with *"`loader_version=latest` requested for `minecraft_version=X` but the version cache has no value for this field"* — run it after every `minecraft_version` change.
+`loader_version`, `fabric_version` and `mod_menu_version` all accept the literal `latest`, which resolves from the committed `gradle/allay-versions.json` lockfile first and then a per-user cache of curated version pairings keyed by `minecraft_version`. Prefer it over a pinned literal: the pin is what rots when you bump Minecraft. Both are written by [`allayResolveVersions`](#public-task-surface), which is also the fix for a build that fails with *"`loader_version=latest` requested for `minecraft_version=X` but the version cache has no value for this field"* — run it after every `minecraft_version` change and commit the lockfile, so a clean checkout (or CI) builds with the versions that were current when the branch was cut instead of whatever is current when it happens to build.
 
 ### `build.gradle.kts`
 
@@ -337,7 +337,7 @@ Every task Allay registers under one of its seven `allay *` groups. Chain tasks 
 | Task | Purpose |
 |---|---|
 | `allaySetup` | **The post-clone bootstrap.** Resolves `latest` sentinels, patches the game JARs, generates patched sources, prepares the dev world. Run after cloning and after every `minecraft_version` change; every other task assumes it has run. |
-| `allayResolveVersions` | Fetch the current stable loader / Fabric API / ModMenu versions from the canonical mavens into the per-user version cache (`{gradleUserHome}/caches/allay/versions/{mc}.json`). Required after a `minecraft_version` change when using `latest` sentinels, and the fix for a "version cache has no value for this field" failure. Registered before the disabled / umbrella early-returns, so it is reachable from any project. |
+| `allayResolveVersions` | Fetch the current stable loader / Fabric API / ModMenu versions from the canonical mavens into the per-user version cache (`{gradleUserHome}/caches/allay/versions/{mc}.json`) and the root project's committed `gradle/allay-versions.json` lockfile (skipped for `--mc` previews of another version). Required after a `minecraft_version` change when using `latest` sentinels, and the fix for a "version cache has no value for this field" failure. Registered before the disabled / umbrella early-returns, so it is reachable from any project. |
 | `patchGameJarForInjection` | Patch the joined Minecraft JAR with the consumer's interface injections + class tweaker directives. The result is what the consumer compiles against. Folded into `allaySetup`. |
 | `genPatchedGameSources` | Generate the matching patched **sources** JAR, so the IDE attaches real sources to the patched game JAR. Folded into `allaySetup`. |
 | `bootstrapLoaderSubprojects` | Scaffold `fabric/` / `neoforge/` / `forge/` subproject dirs for a multi-loader build. Registered on the root project only. |
@@ -383,7 +383,7 @@ minecraft_version=26.1
 loader_version=latest
 ```
 
-`loader_version` accepts the literal `latest` (as do `fabric_version` and `mod_menu_version`), resolved from the per-user version cache that [`allayResolveVersions`](#public-task-surface) populates. A pinned literal works too, but it is the value that silently rots across a Minecraft bump — prefer the sentinel.
+`loader_version` accepts the literal `latest` (as do `fabric_version` and `mod_menu_version`), resolved from the committed `gradle/allay-versions.json` lockfile, then the per-user version cache; [`allayResolveVersions`](#public-task-surface) writes both. A pinned literal works too, but it is the value that silently rots across a Minecraft bump — prefer the sentinel.
 
 **Multi-loader projects:** Allay resolves each property against the subproject's own `gradle.properties` first, then falls back to the root file. For a multi-loader **consumer mod** (one mod identity across fabric/, neoforge/, forge/), put `group_id` / `mod_id` / `mod_version` / `minecraft_version` in the **root** `gradle.properties`, and keep only `loader` / `loader_version` (+ loader-specific add-ons like `fabric_version`) in each per-loader file. For a multi-subproject **library** with one publishable artifact per `(module × loader)` pair, the per-subproject identity (its own `mod_id` / `loader_version`) belongs in each subproject's own file. See `examplemod/` and `trove/` for worked examples of each shape.
 
@@ -443,7 +443,7 @@ One Allay builds every supported Minecraft version, so a retarget is a property 
 
 ```sh
 # 1. Edit minecraft_version in gradle.properties, then:
-./gradlew allayResolveVersions     # refresh the cache for the new version
+./gradlew allayResolveVersions     # refresh the cache + lockfile for the new version (commit the lockfile)
 ./gradlew allaySetup               # re-provision jars, sources, dev world
 ./gradlew build                    # find what the API broke
 ```
