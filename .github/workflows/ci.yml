@@ -44,6 +44,16 @@ jobs:
           path: ~/.gradle/caches/modules-2
           key: gradle-deps-plugin-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-deps-plugin-
+      # functionalTest's inner builds run against TestKit's own Gradle home, which
+      # a clean checkout starts empty: game artifacts, compiled build scripts and
+      # generated Gradle jars, about a minute of the suite.
+      - name: Restore TestKit home
+        id: testkit
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: plugin/build/tmp/functionalTest/work/.gradle-test-kit/caches
+          key: testkit-plugin-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'plugin/src/functionalTest/**') }}
+          restore-keys: testkit-plugin-
       # Pulling the JDKs straight from the Adoptium API instead of
       # actions/setup-java, which does not resolve on the Gitea runner.
       # Gradle runs on 25 because Allay compiles consumers with options.release=25;
@@ -74,6 +84,8 @@ jobs:
         run: |
           ./gradlew --stop
           rm -f ~/.gradle/caches/modules-2/modules-2.lock ~/.gradle/caches/modules-2/gc.properties
+          find plugin/build/tmp/functionalTest/work/.gradle-test-kit/caches -name '*.lock' -delete
+          rm -rf plugin/build/tmp/functionalTest/work/.gradle-test-kit/caches/allay/auth
       - name: Save toolchain
         if: github.event_name != 'pull_request' && steps.toolchain.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -88,6 +100,12 @@ jobs:
         with:
           path: ~/.gradle/caches/modules-2
           key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Save TestKit home
+        if: github.event_name != 'pull_request' && steps.testkit.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: plugin/build/tmp/functionalTest/work/.gradle-test-kit/caches
+          key: ${{ steps.testkit.outputs.cache-primary-key }}
 
   fixtures:
     # Each fixture must apply the plugin cleanly under --configuration-cache
