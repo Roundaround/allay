@@ -3,7 +3,6 @@ package me.roundaround.allay;
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
@@ -19,27 +18,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * End-to-end coverage for the {@code generateRunConfigs} task wired in
  * {@code RunConfigConfigurator}. Drives the task via
- * Gradle TestKit and inspects the emitted IDE files. The first test
- * downloads real Mojang artifacts (~100MB) into the static shared
- * {@link #gradleUserHome}; subsequent tests reuse the warm cache.
+ * Gradle TestKit and inspects the emitted IDE files. The task chain
+ * downloads real Mojang artifacts (~100MB) into TestKit's Gradle user
+ * home the first time; every later build reuses them.
  */
 class GenerateRunConfigsFunctionalTest {
 
     @TempDir
     File projectDir;
-
-    // Static @TempDir = one dir shared across every test method in
-    // the class. The first test pays the Mojang artifact download
-    // (~100MB game JAR + assets); subsequent tests reuse the warm
-    // cache and run in seconds.
-    //
-    // The inner Gradle build leaves locked cache files (file watcher
-    // native libs, jar transforms) that JUnit's default cleanup can't
-    // delete on Windows — a passing test would still fail at cleanup
-    // time. CleanupMode.NEVER skips the delete; the OS clears Temp/
-    // periodically so the cache leak is bounded.
-    @TempDir(cleanup = CleanupMode.NEVER)
-    static File gradleUserHome;
 
     @Test
     void emitsIntelliJXmlWhenIdeaDirPresent() throws IOException {
@@ -275,21 +261,9 @@ class GenerateRunConfigsFunctionalTest {
         return GradleRunner.create()
                 .forwardOutput()
                 .withPluginClasspath()
-                .withArguments(allArgs(args))
+                .withArguments(args)
                 .withProjectDir(projectDir)
                 .build();
-    }
-
-    private String[] allArgs(String[] base) {
-        // --gradle-user-home pins the inner Gradle's caches dir to the
-        // shared static @TempDir, so all tests reuse the same warm
-        // Mojang artifact cache (first test pays the download, rest
-        // reuse). It also keeps the inner build's caches isolated from
-        // the user's real ~/.gradle so the test stays hermetic.
-        String[] all = new String[base.length + 1];
-        System.arraycopy(base, 0, all, 0, base.length);
-        all[base.length] = "--gradle-user-home=" + gradleUserHome.getAbsolutePath();
-        return all;
     }
 
     private void primeStubs(String loaderVersion, String loader) throws IOException {
@@ -300,9 +274,8 @@ class GenerateRunConfigsFunctionalTest {
      * Lay down the consumer-side build script + gradle.properties for
      * one test. The task chain {@code generateRunConfigs} depends on
      * (fetchVersionMetadata, fetchAssets, extractNatives) downloads
-     * real Mojang artifacts on first invocation; the static shared
-     * {@link #gradleUserHome} caches them so subsequent tests reuse
-     * the warm cache.
+     * real Mojang artifacts on first invocation; TestKit's Gradle user
+     * home caches them for every later build.
      */
     private void primeStubs(String loaderVersion, String loader, String extraProps) throws IOException {
         write(new File(projectDir, "settings.gradle.kts"),
