@@ -103,4 +103,33 @@ class AllayPluginVersionResolveOnlyModeTest {
                 "with a committed lockfile the per-loader chain configures without a user cache");
         assertEquals("0.19.0", AllayProperties.read(project).resolvedLoaderVersion().get());
     }
+
+    @Test
+    void lockfileWithoutThisLoaderDegradesToResolveOnly() throws Exception {
+        Files.writeString(new File(projectDir, "gradle.properties").toPath(), String.join("\n",
+                "group_id=com.example",
+                "mod_id=examplemod",
+                "mod_version=1.0.0",
+                "minecraft_version=26.1",
+                "loader=forge",
+                "loader_version=latest"));
+        File lockfile = new File(projectDir, VersionDefaultsCache.LOCKFILE_PATH);
+        lockfile.getParentFile().mkdirs();
+        Files.writeString(lockfile.toPath(), """
+                {"minecraftVersion": "26.1", "fetchedAt": "2026-09-18T12:00:00Z",
+                 "loaders": {"fabric": "0.19.0", "neoforge": null, "forge": null},
+                 "fabricApi": null, "modMenu": null}
+                """);
+        Project project = ProjectBuilder.builder()
+                .withProjectDir(projectDir)
+                .withGradleUserHomeDir(gradleUserHome)
+                .build();
+
+        project.getPluginManager().apply(AllayPlugin.class);
+
+        assertTrue(project.getTasks().getNames().contains("allayResolveVersions"),
+                "a loader that shipped after the lockfile was written must still reach the resolve task");
+        assertFalse(project.getTasks().getNames().contains("patchGameJarForInjection"),
+                "the per-loader chain can't configure without this loader's version");
+    }
 }

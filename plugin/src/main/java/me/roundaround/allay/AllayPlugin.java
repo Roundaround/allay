@@ -357,7 +357,25 @@ public class AllayPlugin implements Plugin<Project> {
             return false;
         }
 
-        return VersionDefaults.get(mc, properties.lockfileText().getOrNull(), properties.allayCacheRoot()) == null;
+        VersionDefaults.VersionPairing pairing = VersionDefaults.get(mc, properties.lockfileText().getOrNull(), properties.allayCacheRoot());
+        if (pairing == null) {
+            return true;
+        }
+
+        // A loader that ships after the lockfile was written leaves a null field in an otherwise present pairing.
+        if (hasSentinelValue(properties.loaderVersion) && loaderVersionOf(pairing, properties.loader.getOrNull()) == null) {
+            return true;
+        }
+        return false;
+    }
+
+    private static String loaderVersionOf(VersionDefaults.VersionPairing pairing, String loader) {
+        return switch (loader == null ? "fabric" : loader) {
+            case "fabric" -> pairing.loaders().fabric();
+            case "neoforge" -> pairing.loaders().neoforge();
+            case "forge" -> pairing.loaders().forge();
+            default -> "";
+        };
     }
 
     /**
