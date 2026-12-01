@@ -5,7 +5,7 @@ package me.roundaround.allay;
  * locations, default versions, dep-string formatters. These are *not* user
  * configuration — they're the universe Allay assumes consumers live in.
  *
- * <p>Lifted from {@code ../roundalib-gradle/.../util/Constants.java} with
+ * <p>Lifted from RoundaLib Gradle's {@code util/Constants.java} with
  * the Loom-coupled constants stripped (the {@code MINECRAFT} configuration,
  * {@code FABRIC_LOOM} plugin id, {@code loom-cache} paths, and the
  * {@code LoomVersions.JETBRAINS_ANNOTATIONS} default).

@@ -19,7 +19,7 @@ public final class Util {
      * Non-alphanumeric runs collapse to a single underscore. Trailing
      * underscores are stripped.
      *
-     * <p>Ported verbatim from {@code ../roundalib-gradle/util/Util.java}.
+     * <p>Ported verbatim from RoundaLib Gradle's {@code util/Util.java}.
      */
     public static String toUpperSnakeCase(String name) {
         if (name == null) {
