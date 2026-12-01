@@ -9,6 +9,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.Writer;
+import java.nio.file.Files;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -135,6 +136,46 @@ class PublishingConfiguratorFunctionalTest {
     }
 
     @Test
+    void pomCarriesMetadataFromTheAllayBlock() throws IOException {
+        writeBuild("""
+                allay {
+                    displayName.set("Test Mod")
+                    description.set("Does test things.")
+                    license.set("Apache-2.0")
+                    authors.set(listOf("Alice", "Bob"))
+                    repository.set("https://example.invalid/testmod")
+                    issues.set("https://example.invalid/testmod/issues")
+                }
+                """);
+        writeGradleProperties("");
+
+        String pom = generatePom();
+        assertTrue(pom.contains("<name>Test Mod</name>"), "name from displayName: " + pom);
+        assertTrue(pom.contains("<description>Does test things.</description>"), "description: " + pom);
+        assertTrue(pom.contains("<url>https://example.invalid/testmod</url>"),
+                "url falls back to repository when homepage is unset: " + pom);
+        assertTrue(pom.contains("<licenses>") && pom.contains("<name>Apache-2.0</name>"), "license: " + pom);
+        assertTrue(pom.contains("<name>Alice</name>") && pom.contains("<name>Bob</name>"),
+                "one developer per author: " + pom);
+        assertTrue(pom.contains("<scm>"), "scm from repository: " + pom);
+        assertTrue(pom.contains("<issueManagement>")
+                        && pom.contains("<url>https://example.invalid/testmod/issues</url>"),
+                "issue tracker from issues: " + pom);
+    }
+
+    @Test
+    void pomLeavesOutUnsetMetadata() throws IOException {
+        writeBuild("");
+        writeGradleProperties("");
+
+        String pom = generatePom();
+        for (String tag : new String[] {"<name>", "<description>", "<url>", "<licenses>",
+                "<developers>", "<scm>", "<issueManagement>"}) {
+            assertFalse(pom.contains(tag), tag + " left out when the allay block doesn't set it: " + pom);
+        }
+    }
+
+    @Test
     void remoteRepoRegisteredWithReleaseMavenUrlAndPasswordCreds() throws IOException {
         writeBuild("""
                 tasks.register("printRepos") {
@@ -207,6 +248,11 @@ class PublishingConfiguratorFunctionalTest {
         String out = run("printRepos").getOutput();
         assertTrue(out.contains("REPO: ReleaseMaven"),
                 "releaseMavenName falls back to the ReleaseMaven default: " + out);
+    }
+
+    private String generatePom() throws IOException {
+        run("generatePomFileForMavenPublication");
+        return Files.readString(projectDir.toPath().resolve("build/publications/maven/pom-default.xml"));
     }
 
     private BuildResult run(String... args) {

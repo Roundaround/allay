@@ -159,20 +159,10 @@ public abstract class AllayExtension {
     }
 
     /**
-     * Free-form description of the mod, written into the loader's manifest
-     * as {@code description} on Fabric and {@code [[mods]].description} on
-     * NeoForge / Forge. Optional: when unset, the loader manifest's
-     * existing description field (if any) is preserved verbatim; an
-     * authored manifest description always wins over the DSL value
-     * (matches the "consumer's choices win" tie-breaking the patchers use
-     * for every other field). The {@code Built with Allay v{version}.}
-     * footer is appended regardless of which source the description came
-     * from.
-     */
-    /**
      * SPDX license identifier for the mod. Written as {@code license}
-     * on Fabric and as top-level {@code license} on NeoForge / Forge.
-     * Defaults to {@code "All Rights Reserved"} when unset.
+     * on Fabric and as top-level {@code license} on NeoForge / Forge
+     * (defaulting to {@code "All Rights Reserved"} there when unset), and
+     * as the Maven POM's license name (left out when unset).
      */
     public Property<String> getLicense() {
         return license;
@@ -180,14 +170,25 @@ public abstract class AllayExtension {
 
     /**
      * Human-readable display name of the mod. Written as {@code name}
-     * on Fabric and as {@code [[mods]].displayName} on NeoForge / Forge.
-     * Defaults to {@code ${modId}} when unset. Optional: when unset, the
-     * loader manifest's existing field is preserved verbatim.
+     * on Fabric, as {@code [[mods]].displayName} on NeoForge / Forge and
+     * as the Maven POM's {@code name}. When unset, the loader manifest's
+     * existing field is preserved verbatim, or defaults to the mod id, and
+     * the POM has no name.
      */
     public Property<String> getDisplayName() {
         return displayName;
     }
 
+    /**
+     * Free-form description of the mod, written into the loader's manifest
+     * as {@code description} on Fabric and {@code [[mods]].description} on
+     * NeoForge / Forge, and into the Maven POM. Optional: when unset, the
+     * loader manifest's existing description field (if any) is preserved
+     * verbatim; an authored manifest description always wins over the DSL
+     * value. The manifests get a {@code Built with Allay v{version}.}
+     * footer regardless of which source the description came from; the
+     * POM does not.
+     */
     public Property<String> getDescription() {
         return description;
     }

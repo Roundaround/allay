@@ -10,9 +10,12 @@ import org.gradle.api.artifacts.repositories.PasswordCredentials;
 import org.gradle.api.plugins.BasePluginExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.publish.PublishingExtension;
+import org.gradle.api.publish.maven.MavenPom;
 import org.gradle.api.publish.maven.MavenPublication;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.bundling.Jar;
+
+import java.util.List;
 
 /**
  * Maven publishing wiring. Owned by this
@@ -23,6 +26,12 @@ import org.gradle.api.tasks.bundling.Jar;
  *       {@code artifactId} = {@code modId}, {@code version} =
  *       {@code {modVersion}+{minecraftVersion}}). Always registered, so a
  *       local publish never needs credentials.</li>
+ *   <li>The publication's POM metadata (name, description, URL, license,
+ *       developers, SCM, issue tracker) from the same {@code allay { }}
+ *       fields that fill the loader manifests: {@code displayName},
+ *       {@code description}, {@code homepage} (else {@code repository}),
+ *       {@code license}, {@code authors}, {@code repository},
+ *       {@code issues}. Unset fields are left out of the POM.</li>
  *   <li>An optional release Maven repository, configured via the
  *       {@code releaseMavenName} / {@code releaseMavenUrl} properties.
  *       Registered only when {@code releaseMavenUrl} and both Maven
@@ -145,6 +154,7 @@ public final class PublishingConfigurator implements Configurator {
             publication.setGroupId(properties.groupId.get());
             publication.setArtifactId(archivesName.get());
             publication.setVersion(properties.fullVersion().get());
+            publication.pom(pom -> applyPomMetadata(pom, extension));
 
             if (useShadow) {
                 // Bundling consumer: the shaded jar IS the primary artifact. We add
@@ -164,6 +174,36 @@ public final class PublishingConfigurator implements Configurator {
                 publication.from(project.getComponents().getByName("java"));
             }
         });
+    }
+
+    private static void applyPomMetadata(MavenPom pom, AllayExtension extension) {
+        pom.getName().set(nonBlank(extension.getDisplayName()));
+        pom.getDescription().set(nonBlank(extension.getDescription()));
+        pom.getUrl().set(nonBlank(extension.getHomepage()).orElse(nonBlank(extension.getRepository())));
+
+        String license = nonBlank(extension.getLicense()).getOrNull();
+        if (license != null) {
+            pom.licenses(licenses -> licenses.license(l -> l.getName().set(license)));
+        }
+        List<String> authors = extension.getAuthors().getOrElse(List.of()).stream()
+                .filter(author -> !author.isBlank())
+                .toList();
+        if (!authors.isEmpty()) {
+            pom.developers(developers -> authors.forEach(author ->
+                    developers.developer(d -> d.getName().set(author))));
+        }
+        String repository = nonBlank(extension.getRepository()).getOrNull();
+        if (repository != null) {
+            pom.scm(scm -> scm.getUrl().set(repository));
+        }
+        String issues = nonBlank(extension.getIssues()).getOrNull();
+        if (issues != null) {
+            pom.issueManagement(tracker -> tracker.getUrl().set(issues));
+        }
+    }
+
+    private static Provider<String> nonBlank(Provider<String> value) {
+        return value.filter(s -> !s.isBlank());
     }
 
     private boolean publishesRelease() {

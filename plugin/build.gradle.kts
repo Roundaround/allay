@@ -141,7 +141,9 @@ publishing {
             artifact(apiSourcesJar)
         }
         pom {
-            url.set("https://src.rnda.dev/Roundaround/allay")
+            name.set("Allay")
+            description.set(gradlePlugin.plugins.getByName("allay").description)
+            url.set("https://github.com/Roundaround/allay")
             licenses {
                 license {
                     name.set("The Apache License, Version 2.0")
@@ -151,13 +153,18 @@ publishing {
             developers {
                 developer {
                     id.set("roundaround")
-                    name.set("Evan Steinkerchner")
+                    name.set("Roundaround")
+                    url.set("https://github.com/Roundaround")
                 }
             }
             scm {
-                url.set("https://src.rnda.dev/Roundaround/allay")
-                connection.set("scm:git:https://src.rnda.dev/Roundaround/allay.git")
-                developerConnection.set("scm:git:ssh://src.rnda.dev/Roundaround/allay.git")
+                url.set("https://github.com/Roundaround/allay")
+                connection.set("scm:git:https://github.com/Roundaround/allay.git")
+                developerConnection.set("scm:git:ssh://git@github.com/Roundaround/allay.git")
+            }
+            issueManagement {
+                system.set("GitHub")
+                url.set("https://github.com/Roundaround/allay/issues")
             }
         }
     }
