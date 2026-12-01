@@ -438,6 +438,46 @@ public class MyModServerSmokeTest extends ServerSmokeTest {}
 
 It has to be your own subclass because the scan only sees your `gametest` sources. Override `runTest(ServerTestContext)` and call `super.runTest(context)` to add your own assertions on top.
 
+### Driving a dev client over MCP
+
+The game-test harness carries an MCP server, the bridge, that lets an agent such as Claude Code drive a running dev client. It stays off until you arm a run:
+
+```sh
+./gradlew :fabric:runClient -Pallay.mcp
+```
+
+`-Pallay.mcp` stages the relocated harness into `run/mods/` for `runClient` and `runClientAuthenticated` and passes the bridge its settings; `runClientGameTests` gets the same settings on top of its test run. The `NoMod` variants and `runServer` are never armed, and the flag does nothing in a library project or one with game tests turned off. Without the flag, no run changes. The bridge listens on loopback:
+
+```
+http://127.0.0.1:25587/mcp
+```
+
+Its settings sit beside `screenshots { … }` and, like them, are set once on a multi-loader umbrella:
+
+```kotlin
+allay {
+    gametest {
+        mcp {
+            port.set(25587)                // the default; 0 takes any free port
+            allowRemoteServers.set(false)  // the default; true lets the agent join non-local servers
+        }
+    }
+}
+```
+
+Every request needs a bearer token, which the bridge writes to `{gradleUserHome}/caches/allay/mcp/token` the first time an armed client starts. Like `auth/` beside it, that directory never goes into a CI cache. Launch an armed client once, then register the server once per machine:
+
+```sh
+claude mcp add --scope user --transport http minecraft http://127.0.0.1:25587/mcp --header "Authorization: Bearer $(cat ~/.gradle/caches/allay/mcp/token)"
+```
+
+A few things worth knowing:
+
+- **The armed run doesn't take the game-test lock**, so a long agent session never holds off `runServerGameTests`. If the port is already in use, the bridge logs it and stays off; the game still starts.
+- **The agent sees the same client tests `runClientGameTests` would run**, honouring `@Only` / `@Disabled` but not `-Pallay.gametest.tests`, and compares screenshots against the same goldens.
+- **`runClientAuthenticated` with `allowRemoteServers` warns before launch**: an agent connected to that client could join public servers as your real account.
+- **Tools your own mod registers** through `META-INF/services` in the `gametest` source set survive the harness's relocation; `gametestShadowJar` merges and relocates service files.
+
 ## DSL reference
 
 Every block lives under `allay { … }`. All blocks are optional.
@@ -501,7 +541,7 @@ Every task Allay registers under one of its seven `allay *` groups. Chain tasks 
 | `processAnnotations` | ASM scan of compiled bytecode for `@Entrypoint` / `@Mixin` / `@MixinEnv` / `@InjectedInterface`. Output → `build/allay/annotations/out.json`. |
 | `populateModResources` | Lang merge + mixin config generation + active-loader manifest patching. Folded into `processResources` with `INCLUDE` duplicates strategy. Disabled in library mode. |
 | `updateInterfaceInjections` | Scan source files (no compilation needed) for `@InjectedInterface` + `@Mixin` and write resolved entries into the source mod manifest. Developer-invoked. |
-| `runClient` | Dev client launch (`JavaExec`). Per-loader main class + `--launchTarget` arg from `LoaderProfile`. Placeholder identity (`--username Player --accessToken 0`). |
+| `runClient` | Dev client launch (`JavaExec`). Per-loader main class + `--launchTarget` arg from `LoaderProfile`. Placeholder identity (`--username Player --accessToken 0`). With `-Pallay.mcp`, also stages the game-test harness with its MCP bridge armed (see [§ Driving a dev client over MCP](#driving-a-dev-client-over-mcp)). |
 | `runServer` | Real **dedicated** server off a client-stripped JAR — Fabric runs `KnotServer` against the vanilla `server.jar`; NeoForge / Forge install + parse the loader's own `--installServer` track (`installProductionLoaderServer` → `parseServerArgs`). Reproduces server-only code paths (and crashes) that a client run with `--nogui` would mask. |
 | `runClientAuthenticated` | Sibling client `JavaExec` that substitutes a real Microsoft / Mojang account identity at task-execution time. Loader-agnostic — registered on every loader. Fails loud with "run `:allayLogin` first" if no credentials are cached. IDE configs emit as Gradle-task wrappers (IntelliJ `GradleRunConfiguration`, Eclipse Buildship launch) so token refresh runs at task time. VS Code launch.json skips the wrapper (use the integrated terminal or vscode-gradle's task picker). |
 | `runClientNoMod` / `runServerNoMod` | `runClient` / `runServer` WITHOUT the consumer's mod loaded — prunes any jar a prior run staged into `run/mods/`. For A/B repros (is the bug the mod's or the loader's/vanilla's?). |
