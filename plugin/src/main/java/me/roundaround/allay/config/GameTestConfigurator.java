@@ -340,6 +340,9 @@ public final class GameTestConfigurator implements Configurator {
             task.getArchiveClassifier().set("gametest");
             task.setDuplicatesStrategy(DuplicatesStrategy.EXCLUDE);
             task.mergeServiceFiles();
+            // EXCLUDE would drop every copy but the first before mergeServiceFiles sees them
+            task.filesMatching("META-INF/services/**",
+                    details -> details.setDuplicatesStrategy(DuplicatesStrategy.INCLUDE));
 
             // doFirst — add one relocate(libPkg -> consumerNamespace.libId) per
             // bundled-library identity, IDENTICAL to the consumer's shipped
