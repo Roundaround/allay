@@ -86,6 +86,7 @@ jobs:
           rm -f ~/.gradle/caches/modules-2/modules-2.lock ~/.gradle/caches/modules-2/gc.properties
           find plugin/build/tmp/functionalTest/work/.gradle-test-kit/caches -name '*.lock' -delete
           rm -rf plugin/build/tmp/functionalTest/work/.gradle-test-kit/caches/allay/auth
+          rm -rf plugin/build/tmp/functionalTest/work/.gradle-test-kit/caches/allay/mcp
       - name: Save toolchain
         if: gitea.event_name != 'pull_request' && steps.toolchain.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -213,8 +214,8 @@ jobs:
           path: ~/.gradle/caches/modules-2
           key: gradle-deps-compat-${{ matrix.minecraft }}-${{ matrix.loader }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-deps-compat-${{ matrix.minecraft }}-${{ matrix.loader }}-
-      # Subdirectories, not the whole directory: allay/auth can hold account
-      # credentials and must never reach the cache server.
+      # Subdirectories, not the whole directory: allay/auth (account credentials)
+      # and allay/mcp (the MCP bridge token) must never reach the cache server.
       - name: Restore Allay shared cache
         id: allay
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
