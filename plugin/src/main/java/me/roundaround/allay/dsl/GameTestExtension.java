@@ -53,10 +53,12 @@ import javax.inject.Inject;
 public abstract class GameTestExtension {
 
     private final ScreenshotsExtension screenshots;
+    private final McpExtension mcp;
 
     @Inject
     public GameTestExtension(ObjectFactory objects) {
         this.screenshots = objects.newInstance(ScreenshotsExtension.class);
+        this.mcp = objects.newInstance(McpExtension.class);
 
         getEnabled().convention(true);
         getEnableClientTests().convention(true);
@@ -102,6 +104,16 @@ public abstract class GameTestExtension {
         action.execute(this.screenshots);
     }
 
+    /** MCP-bridge settings for {@code -Pallay.mcp} runs; see {@link McpExtension}. */
+    public McpExtension getMcp() {
+        return this.mcp;
+    }
+
+    /** DSL entry point for {@code gametest { mcp { … } }}. */
+    public void mcp(Action<? super McpExtension> action) {
+        action.execute(this.mcp);
+    }
+
     /**
      * DSL hoist. Wires this extension's managed Properties to default to
      * {@code parent}'s via {@link Property#convention} so a per-loader
@@ -119,5 +131,6 @@ public abstract class GameTestExtension {
         getTimeoutSeconds().convention(parent.getTimeoutSeconds());
         getGlobalTimeoutSeconds().convention(parent.getGlobalTimeoutSeconds());
         this.screenshots.inheritFrom(parent.getScreenshots());
+        this.mcp.inheritFrom(parent.getMcp());
     }
 }
