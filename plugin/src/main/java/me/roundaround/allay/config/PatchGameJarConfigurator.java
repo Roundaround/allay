@@ -19,6 +19,7 @@ import org.gradle.api.tasks.TaskProvider;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -78,10 +79,10 @@ public final class PatchGameJarConfigurator implements Configurator {
 
         // Every loader compiles against its decompile profile's merged jar: Fabric
         // its stitch merge (@Environment, matching Loom), NeoForge / Forge
-        // installertools' joined jar — never the install's binpatched jar, whose
-        // loader-recompiled classes carry the loader's own line numbers. The
-        // line-mapped twin is patched instead once allaySetup has produced it;
-        // mustRunAfter (not dependsOn) keeps a fresh clone from decompiling.
+        // installertools' joined jar with the classes whose API the loader changes
+        // taken from the install's patched jar (the rest keep the merged jar's line
+        // numbers). The line-mapped twin is patched instead once allaySetup has
+        // produced it; mustRunAfter (not dependsOn) keeps a fresh clone from decompiling.
         DecompileProfile profile = activeLoader != null
                 ? activeLoader.decompileProfile()
                 : DecompileProfile.VANILLA;
@@ -103,6 +104,17 @@ public final class PatchGameJarConfigurator implements Configurator {
                     task.getLinemappedClientJar().from(paths.joinedLinemappedJar(version, profile.id()).toFile());
                     task.getSourceRoots().from(project.provider(() -> userAuthoredSourceDirs(project, main)));
                     task.getPatchedJar().fileValue(outJar);
+                    if (activeLoader != null
+                            && LoaderInstallConfigurator.installProducesPatchedMinecraftJar(activeLoader)) {
+                        String loaderVersion = properties.resolvedLoaderVersion().get();
+                        Path installDir = LoaderInstallConfigurator.installCacheRoot(
+                                project.getGradle().getGradleUserHomeDir().toPath(),
+                                activeLoader.id(), loaderVersion, version);
+                        task.dependsOn(LoaderInstallConfigurator.INSTALL_PRODUCTION_LOADER_CLIENT_TASK);
+                        task.getLoaderPatchedJar().fileValue(installDir.resolve(
+                                LoaderInstallConfigurator.patchedMinecraftJarRelativePath(
+                                        activeLoader, loaderVersion, version)).toFile());
+                    }
                 });
 
         // Auto-detect the consumer's `.classtweaker` source — same

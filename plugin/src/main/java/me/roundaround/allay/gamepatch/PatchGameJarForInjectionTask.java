@@ -6,6 +6,7 @@ import me.roundaround.allay.injections.InterfaceInjectionResolver;
 import me.roundaround.allay.injections.SourceFileScanner;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
+import org.gradle.api.file.RegularFile;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
@@ -24,6 +25,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -35,6 +38,8 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarInputStream;
 import java.util.jar.JarOutputStream;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 /**
  * Walks the raw Mojang client JAR and emits a patched JAR with
@@ -60,13 +65,20 @@ import java.util.stream.Stream;
  * (the runtime loader creates the constant at class load; bytecode-
  * level enum extension is deferred).
  *
+ * <h2>Loader-patched classes</h2>
+ *
+ * On NeoForge / Forge the plan is applied on top of the classes the
+ * loader's binary patches change, taken from
+ * {@link #getLoaderPatchedJar()}: compiling against the merged jar alone
+ * would hide every member the loader adds and every signature it changes.
+ *
  * <h2>Caching</h2>
  *
  * Gradle's standard task caching covers the {@code @InputFile} /
  * {@code @InputFiles} declarations. The expensive operation is the
  * per-class ASM read+write; passthrough of non-{@code .class} entries
- * and unmatched classes is byte-level. A project with no patches at
- * all skips the rewrite and copies the JAR file as-is.
+ * and unmatched classes is byte-level. A project with no patches and
+ * no loader-patched jar skips the rewrite and copies the JAR file as-is.
  */
 public abstract class PatchGameJarForInjectionTask extends DefaultTask {
 
@@ -96,6 +108,18 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
     @InputFiles
     @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getLinemappedClientJar();
+
+    /**
+     * The loader install's patched Minecraft jar (NeoForge / Forge). Every class
+     * whose {@link CompileSurface} differs from the merged jar's, plus every class
+     * only the loader has, is taken from here, so javac sees the members, access
+     * and signatures the loader patches in. Classes the loader leaves alone keep
+     * the merged jar's bytes and with them its line mapping.
+     */
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    @Optional
+    public abstract RegularFileProperty getLoaderPatchedJar();
 
     /**
      * Java source roots to scan for {@code @InjectedInterface} +
@@ -129,8 +153,9 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
                 .orElseGet(() -> getRawClientJar().get().getAsFile().toPath());
         Path outJar = getPatchedJar().get().getAsFile().toPath();
         Files.createDirectories(outJar.getParent());
+        File loaderJar = getLoaderPatchedJar().map(RegularFile::getAsFile).getOrNull();
 
-        if (plan.isEmpty()) {
+        if (plan.isEmpty() && loaderJar == null) {
             // re-deflating the whole Minecraft jar costs seconds for an identical result
             Files.copy(rawJar, outJar, StandardCopyOption.REPLACE_EXISTING);
             getLogger().lifecycle(
@@ -142,9 +167,12 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
         int totalEntries = 0;
         int classEntries = 0;
         int patchedEntries = 0;
+        int loaderEntries = 0;
 
-        try (JarInputStream in = new JarInputStream(Files.newInputStream(rawJar));
+        try (ZipFile loader = loaderJar != null ? new ZipFile(loaderJar) : null;
+             JarInputStream in = new JarInputStream(Files.newInputStream(rawJar));
              JarOutputStream out = new JarOutputStream(Files.newOutputStream(outJar))) {
+            Set<String> classNames = new HashSet<>();
             JarEntry entry;
             while ((entry = in.getNextJarEntry()) != null) {
                 totalEntries++;
@@ -152,12 +180,17 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
                 JarEntry copy = copyEntry(entry);
                 if (name.endsWith(".class")) {
                     classEntries++;
+                    classNames.add(name);
                     byte[] original = in.readAllBytes();
-                    byte[] patched = GameJarPatcher.patch(original, plan);
-                    out.putNextEntry(copy);
-                    out.write(patched);
-                    out.closeEntry();
-                    if (patched != original) {
+                    ZipEntry loaderEntry = loader != null ? loader.getEntry(name) : null;
+                    if (loaderEntry != null) {
+                        byte[] loaderClass = readEntry(loader, loaderEntry);
+                        if (!CompileSurface.same(original, loaderClass)) {
+                            original = loaderClass;
+                            loaderEntries++;
+                        }
+                    }
+                    if (writeClass(out, copy, original, plan)) {
                         patchedEntries++;
                     }
                 } else {
@@ -166,11 +199,44 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
                     out.closeEntry();
                 }
             }
+            if (loader != null) {
+                for (ZipEntry loaderEntry : Collections.list(loader.entries())) {
+                    String name = loaderEntry.getName();
+                    if (name.endsWith(".class") && !classNames.contains(name)) {
+                        totalEntries++;
+                        classEntries++;
+                        loaderEntries++;
+                        if (writeClass(out, copyEntry(loaderEntry), readEntry(loader, loaderEntry), plan)) {
+                            patchedEntries++;
+                        }
+                    }
+                }
+            }
         }
 
+        if (loaderJar != null) {
+            getLogger().lifecycle("Allay: took {} loader-patched classes from {}",
+                    loaderEntries, loaderJar.getName());
+        }
         getLogger().lifecycle(
                 "Allay: patched {} of {} .class entries ({} total entries) — wrote {}",
                 patchedEntries, classEntries, totalEntries, outJar.getFileName());
+    }
+
+    /** Writes {@code classBytes} with the plan applied; true when the plan changed it. */
+    private static boolean writeClass(JarOutputStream out, JarEntry entry, byte[] classBytes,
+                                      GameJarPatcher.PatchPlan plan) throws IOException {
+        byte[] patched = GameJarPatcher.patch(classBytes, plan);
+        out.putNextEntry(entry);
+        out.write(patched);
+        out.closeEntry();
+        return patched != classBytes;
+    }
+
+    private static byte[] readEntry(ZipFile zip, ZipEntry entry) throws IOException {
+        try (InputStream in = zip.getInputStream(entry)) {
+            return in.readAllBytes();
+        }
     }
 
     /**
@@ -215,7 +281,7 @@ public abstract class PatchGameJarForInjectionTask extends DefaultTask {
      * recomputes them, so we let it. Same approach
      * {@code GenPatchedGameSourcesTask} takes.
      */
-    private static JarEntry copyEntry(JarEntry src) {
+    private static JarEntry copyEntry(ZipEntry src) {
         JarEntry out = new JarEntry(src.getName());
         if (src.getLastModifiedTime() != null) {
             out.setLastModifiedTime(src.getLastModifiedTime());

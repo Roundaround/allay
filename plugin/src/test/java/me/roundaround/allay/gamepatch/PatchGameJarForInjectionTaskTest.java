@@ -23,6 +23,7 @@ import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -177,10 +178,123 @@ class PatchGameJarForInjectionTaskTest {
         assertEquals("linemapped", new String(readJar(tempDir.resolve("out.jar")).get("which.txt"), StandardCharsets.UTF_8));
     }
 
-    private static byte[] makeClass(String internalName, int access, String[] interfaces) {
+    @Test
+    void takesClassesWhoseApiTheLoaderChangesFromTheLoaderPatchedJar() throws IOException {
+        byte[] untouched = makeClass("net/minecraft/Untouched", Opcodes.ACC_PUBLIC, new String[0], "tick");
+        byte[] listener = makeClass("net/minecraft/Listener", Opcodes.ACC_PUBLIC, new String[0], "send");
+        byte[] widened = makeClass("net/minecraft/Widened", 0, new String[0]);
+        Path mergedJar = tempDir.resolve("joined.jar");
+        Map<String, byte[]> merged = new LinkedHashMap<>();
+        merged.put("net/minecraft/Untouched.class", untouched);
+        merged.put("net/minecraft/Listener.class", listener);
+        merged.put("net/minecraft/Widened.class", widened);
+        merged.put("assets/minecraft/lang/en_us.json", "{}".getBytes(StandardCharsets.UTF_8));
+        writeJar(mergedJar, merged);
+
+        // The loader recompiled everything: Untouched differs in bytes only.
+        byte[] recompiledUntouched = withSourceFile(
+                makeClass("net/minecraft/Untouched", Opcodes.ACC_PUBLIC, new String[0], "tick"));
+        byte[] patchedListener = makeClass("net/minecraft/Listener", Opcodes.ACC_PUBLIC,
+                new String[]{"net/neoforged/IListenerExtension"}, "send", "getConnection");
+        byte[] patchedWidened = makeClass("net/minecraft/Widened", Opcodes.ACC_PUBLIC, new String[0]);
+        byte[] loaderOnly = makeClass("net/minecraft/Listener$1", 0, new String[0]);
+        Path loaderJar = tempDir.resolve("minecraft-client-patched.jar");
+        Map<String, byte[]> loader = new LinkedHashMap<>();
+        loader.put("net/minecraft/Untouched.class", recompiledUntouched);
+        loader.put("net/minecraft/Listener.class", patchedListener);
+        loader.put("net/minecraft/Widened.class", patchedWidened);
+        loader.put("net/minecraft/Listener$1.class", loaderOnly);
+        writeJar(loaderJar, loader);
+
+        Path srcRoot = tempDir.resolve("src/main/java");
+        Files.createDirectories(srcRoot.resolve("com/example/mod/mixin"));
+        Files.writeString(srcRoot.resolve("com/example/mod/Hookable.java"), """
+                package com.example.mod;
+
+                import me.roundaround.allay.api.InjectedInterface;
+
+                @InjectedInterface
+                public interface Hookable {
+                }
+                """);
+        Files.writeString(srcRoot.resolve("com/example/mod/mixin/ListenerMixin.java"), """
+                package com.example.mod.mixin;
+
+                import com.example.mod.Hookable;
+                import net.minecraft.Listener;
+                import org.spongepowered.asm.mixin.Mixin;
+
+                @Mixin(Listener.class)
+                public class ListenerMixin implements Hookable {
+                }
+                """);
+
+        Path outJar = tempDir.resolve("out.jar");
+        Project project = ProjectBuilder.builder().withProjectDir(tempDir.toFile()).build();
+        PatchGameJarForInjectionTask task = project.getTasks().register(
+                "patchGameJarForInjection", PatchGameJarForInjectionTask.class).get();
+        task.getRawClientJar().set(mergedJar.toFile());
+        task.getLoaderPatchedJar().set(loaderJar.toFile());
+        task.getSourceRoots().from(srcRoot.toFile());
+        task.getPatchedJar().set(outJar.toFile());
+
+        task.patch();
+
+        Map<String, byte[]> out = readJar(outJar);
+        assertArrayEquals(untouched, out.get("net/minecraft/Untouched.class"),
+                "same API: the merged jar's class (and its line mapping) stays");
+        assertArrayEquals(patchedWidened, out.get("net/minecraft/Widened.class"),
+                "access the loader widens comes from the loader jar");
+        assertArrayEquals(loaderOnly, out.get("net/minecraft/Listener$1.class"),
+                "classes only the loader has are added");
+        assertNotNull(out.get("assets/minecraft/lang/en_us.json"), "resources pass through");
+
+        ClassReader listenerOut = new ClassReader(out.get("net/minecraft/Listener.class"));
+        assertEquals(List.of("net/neoforged/IListenerExtension", "com/example/mod/Hookable"),
+                Arrays.asList(listenerOut.getInterfaces()),
+                "the injection plan applies on top of the loader's class");
+        List<String> methods = new java.util.ArrayList<>();
+        listenerOut.accept(new org.objectweb.asm.ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public org.objectweb.asm.MethodVisitor visitMethod(int access, String name, String descriptor,
+                                                               String signature, String[] exceptions) {
+                methods.add(name);
+                return null;
+            }
+        }, ClassReader.SKIP_CODE);
+        assertTrue(methods.contains("getConnection"), "members the loader adds are visible: " + methods);
+    }
+
+    @Test
+    void compileSurfaceIgnoresBytesThatDoNotChangeTheApi() {
+        byte[] original = makeClass("a/Foo", Opcodes.ACC_PUBLIC, new String[0], "bar");
+        assertTrue(CompileSurface.same(original, withSourceFile(original)));
+        assertFalse(CompileSurface.same(original,
+                makeClass("a/Foo", Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, new String[0], "bar")));
+        assertFalse(CompileSurface.same(original,
+                makeClass("a/Foo", Opcodes.ACC_PUBLIC, new String[0], "bar", "baz")));
+    }
+
+    private static byte[] makeClass(String internalName, int access, String[] interfaces, String... methods) {
         ClassWriter w = new ClassWriter(0);
         w.visit(Opcodes.V17, access, internalName, null, "java/lang/Object", interfaces);
+        for (String method : methods) {
+            w.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, method, "()V", null, null).visitEnd();
+        }
         w.visitEnd();
+        return w.toByteArray();
+    }
+
+    private static byte[] withSourceFile(byte[] classBytes) {
+        ClassReader reader = new ClassReader(classBytes);
+        ClassWriter w = new ClassWriter(0);
+        reader.accept(new org.objectweb.asm.ClassVisitor(Opcodes.ASM9, w) {
+            @Override
+            public void visitEnd() {
+                visitSource("Recompiled.java", null);
+                super.visitEnd();
+            }
+        }, 0);
         return w.toByteArray();
     }
 
