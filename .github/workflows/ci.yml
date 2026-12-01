@@ -5,13 +5,10 @@
 # No secrets. Nothing here publishes.
 #
 # ACTION POLICY: actions/checkout and actions/cache only, both pinned by commit
-# SHA. The Gitea runner's go-git cannot resolve some action refs ("Unable to
-# resolve v4: unsupported object type" — hit on actions/setup-java@v4), so
-# anything else is done with plain run steps.
+# SHA. Everything else, the JDKs included, is a plain run step.
 #
-# CACHING: restore/save against the runners' shared cache server. That server
-# does not scope entries by ref, so saves are skipped on pull requests — a PR
-# must never write what main later restores. The Gradle build cache is left out
+# CACHING: restore/save through actions/cache. Saves are skipped on pull
+# requests, so a PR never writes what main later restores. The Gradle build cache is left out
 # on purpose: CI runs the tests rather than replaying FROM-CACHE.
 name: CI
 on:
@@ -54,15 +51,12 @@ jobs:
           path: plugin/build/tmp/functionalTest/work/.gradle-test-kit/caches
           key: testkit-plugin-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml', 'plugin/src/functionalTest/**') }}
           restore-keys: testkit-plugin-
-      # Pulling the JDKs straight from the Adoptium API instead of
-      # actions/setup-java, which does not resolve on the Gitea runner.
+      # The JDKs come straight from the Adoptium API.
       # Gradle runs on 25 because Allay compiles consumers with options.release=25;
       # 17 is Allay's own plugin toolchain.
       - name: JDKs
         run: |
           set -euo pipefail
-          # $HOME, not /opt: the runner image may already be root, in which case
-          # sudo isn't installed.
           for v in 17 25; do
             [ -x "$HOME/jdks/$v/bin/java" ] && continue
             mkdir -p "$HOME/jdks/$v"
@@ -80,7 +74,7 @@ jobs:
         run: |
           find plugin/build/reports/tests -name '*.txt' -print -exec tail -n 60 {} \; 2>/dev/null || true
       - name: Quiesce Gradle before saving
-        if: gitea.event_name != 'pull_request'
+        if: github.event_name != 'pull_request'
         run: |
           ./gradlew --stop
           rm -f ~/.gradle/caches/modules-2/modules-2.lock ~/.gradle/caches/modules-2/gc.properties
@@ -88,7 +82,7 @@ jobs:
           rm -rf plugin/build/tmp/functionalTest/work/.gradle-test-kit/caches/allay/auth
           rm -rf plugin/build/tmp/functionalTest/work/.gradle-test-kit/caches/allay/mcp
       - name: Save toolchain
-        if: gitea.event_name != 'pull_request' && steps.toolchain.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.toolchain.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
@@ -96,13 +90,13 @@ jobs:
             ~/.gradle/wrapper/dists
           key: ${{ steps.toolchain.outputs.cache-primary-key }}
       - name: Save dependencies
-        if: gitea.event_name != 'pull_request' && steps.deps.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.gradle/caches/modules-2
           key: ${{ steps.deps.outputs.cache-primary-key }}
       - name: Save TestKit home
-        if: gitea.event_name != 'pull_request' && steps.testkit.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.testkit.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: plugin/build/tmp/functionalTest/work/.gradle-test-kit/caches
@@ -139,8 +133,6 @@ jobs:
       - name: JDKs
         run: |
           set -euo pipefail
-          # $HOME, not /opt: the runner image may already be root, in which case
-          # sudo isn't installed.
           for v in 17 25; do
             [ -x "$HOME/jdks/$v/bin/java" ] && continue
             mkdir -p "$HOME/jdks/$v"
@@ -164,12 +156,12 @@ jobs:
             --configuration-cache --warning-mode=fail 2>&1 | tee second.log
           grep -q "Reusing configuration cache" second.log
       - name: Quiesce Gradle before saving
-        if: gitea.event_name != 'pull_request'
+        if: github.event_name != 'pull_request'
         run: |
           ./gradlew --stop
           rm -f ~/.gradle/caches/modules-2/modules-2.lock ~/.gradle/caches/modules-2/gc.properties
       - name: Save toolchain
-        if: gitea.event_name != 'pull_request' && steps.toolchain.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.toolchain.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
@@ -177,7 +169,7 @@ jobs:
             ~/.gradle/wrapper/dists
           key: ${{ steps.toolchain.outputs.cache-primary-key }}
       - name: Save dependencies
-        if: gitea.event_name != 'pull_request' && steps.deps.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.gradle/caches/modules-2
@@ -188,7 +180,7 @@ jobs:
     # compat-canary fixture: catches any Minecraft-derived value that has quietly
     # stopped varying with minecraft_version. Downloads real Mojang artifacts, so
     # it is kept off pull requests.
-    if: gitea.event_name != 'pull_request'
+    if: github.event_name != 'pull_request'
     needs: plugin
     runs-on: ubuntu-latest
     strategy:
@@ -215,7 +207,7 @@ jobs:
           key: gradle-deps-compat-${{ matrix.minecraft }}-${{ matrix.loader }}-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-deps-compat-${{ matrix.minecraft }}-${{ matrix.loader }}-
       # Subdirectories, not the whole directory: allay/auth (account credentials)
-      # and allay/mcp (the MCP bridge token) must never reach the cache server.
+      # and allay/mcp (the MCP bridge token) must never reach the cache.
       - name: Restore Allay shared cache
         id: allay
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -229,8 +221,6 @@ jobs:
       - name: JDKs
         run: |
           set -euo pipefail
-          # $HOME, not /opt: the runner image may already be root, in which case
-          # sudo isn't installed.
           for v in 17 25; do
             [ -x "$HOME/jdks/$v/bin/java" ] && continue
             mkdir -p "$HOME/jdks/$v"
@@ -265,12 +255,12 @@ jobs:
         if: always()
         run: cat testProjects/compat-canary/build/allay/verify/derived-versions.txt || true
       - name: Quiesce Gradle before saving
-        if: gitea.event_name != 'pull_request'
+        if: github.event_name != 'pull_request'
         run: |
           ./gradlew --stop
           rm -f ~/.gradle/caches/modules-2/modules-2.lock ~/.gradle/caches/modules-2/gc.properties
       - name: Save toolchain
-        if: gitea.event_name != 'pull_request' && steps.toolchain.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.toolchain.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
@@ -278,13 +268,13 @@ jobs:
             ~/.gradle/wrapper/dists
           key: ${{ steps.toolchain.outputs.cache-primary-key }}
       - name: Save dependencies
-        if: gitea.event_name != 'pull_request' && steps.deps.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.gradle/caches/modules-2
           key: ${{ steps.deps.outputs.cache-primary-key }}
       - name: Save Allay shared cache
-        if: gitea.event_name != 'pull_request' && steps.allay.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.allay.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
