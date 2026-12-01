@@ -1,6 +1,7 @@
 package me.roundaround.allay.config;
 
 import me.roundaround.allay.AllayProperties;
+import me.roundaround.allay.game.FetchVersionMetadataTask;
 import me.roundaround.allay.install.InstallLoaderHeadlessTask;
 import me.roundaround.allay.install.ParseLaunchProfileTask;
 import me.roundaround.allay.install.ParseServerArgsTask;
@@ -122,11 +123,15 @@ public final class LoaderInstallConfigurator implements Configurator {
 
         String profileId = launchProfileId(activeLoader, loaderVersion, mcSegment, mcVersion);
         File parseOutDir = new File(project.getProjectDir(), ".gradle/allay/install");
+        TaskProvider<FetchVersionMetadataTask> fetchVersionMetadata = project.getRootProject().getTasks()
+                .named("fetchVersionMetadata", FetchVersionMetadataTask.class);
         project.getTasks().register(
                 PARSE_LAUNCH_PROFILE_TASK, ParseLaunchProfileTask.class, task -> {
                     task.dependsOn(installTask);
                     task.getInstallDirectory().set(installDir.toFile());
                     task.getLoaderProfileId().set(profileId);
+                    task.getVanillaProfileFile().set(
+                            fetchVersionMetadata.flatMap(FetchVersionMetadataTask::getOutputFile));
                     task.getManifestFile().fileValue(new File(parseOutDir, "launch-profile.json"));
                     task.getClasspathFile().fileValue(new File(parseOutDir, "launch-classpath.txt"));
                 });

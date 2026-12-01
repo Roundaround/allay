@@ -37,7 +37,8 @@ final class LaunchProfileReader {
 
     private LaunchProfileReader() {}
 
-    static LaunchProfile read(Path installDir, String loaderProfileId) throws IOException {
+    static LaunchProfile read(Path installDir, String loaderProfileId, Path vanillaProfile)
+            throws IOException {
         ProfileData loader = readProfile(installDir, loaderProfileId);
 
         ProfileData merged = loader;
@@ -51,17 +52,8 @@ final class LaunchProfileReader {
             vanillaJar = installDir.resolve("versions").resolve(parentId).resolve(parentId + ".jar");
             Path parentJson = installDir.resolve("versions").resolve(parentId).resolve(parentId + ".json");
             if (!Files.isRegularFile(parentJson)) {
-                // Parent profile JSON absent (Forge installer omits the
-                // vanilla profile JSON, keeps only the jar). Stop
-                // walking. The Mojang libraries we'd otherwise pick up
-                // from the parent are provided separately via Allay's
-                // resolveGameLibraries output on the runtime classpath.
-                // Inject the standard vanilla MC game args though —
-                // Minecraft.main requires `--accessToken` / `--version`
-                // and the loader's profile doesn't carry them.
-                ProfileData synthetic = new ProfileData();
-                synthetic.gameArgs.addAll(vanillaGameArgsFallback());
-                merged = mergeChildOntoParent(synthetic, merged);
+                // Fabric + Forge installers skip the vanilla JSON; its libraries come from resolveGameLibraries.
+                merged = mergeChildOntoParent(readVanillaArgs(vanillaProfile, parentId), merged);
                 break;
             }
             ProfileData parent = readProfile(installDir, parentId);
@@ -99,9 +91,28 @@ final class LaunchProfileReader {
             throw new IOException("Launch profile not found: " + profileFile
                     + " (install may be incomplete or profile id is wrong).");
         }
+        return parseProfile(profileFile);
+    }
+
+    private static ProfileData readVanillaArgs(Path vanillaProfile, String parentId) throws IOException {
+        if (!Files.isRegularFile(vanillaProfile)) {
+            throw new IOException("Vanilla launch profile for " + parentId + " not found at "
+                    + vanillaProfile + " (fetchVersionMetadata should have written it).");
+        }
+        ProfileData vanilla = parseProfile(vanillaProfile);
+        if (!parentId.equals(vanilla.id)) {
+            throw new IOException("Vanilla launch profile " + vanillaProfile + " is for "
+                    + vanilla.id + ", but the loader profile inherits from " + parentId + ".");
+        }
+        vanilla.libraries.clear();
+        return vanilla;
+    }
+
+    private static ProfileData parseProfile(Path profileFile) throws IOException {
         JsonObject root = JsonParser.parseString(Files.readString(profileFile)).getAsJsonObject();
 
         ProfileData data = new ProfileData();
+        data.id = root.has("id") ? root.get("id").getAsString() : null;
         data.mainClass = root.has("mainClass") ? root.get("mainClass").getAsString() : null;
         data.inheritsFrom = root.has("inheritsFrom") ? root.get("inheritsFrom").getAsString() : null;
 
@@ -215,30 +226,8 @@ final class LaunchProfileReader {
         return merged;
     }
 
-    /**
-     * Canonical vanilla MC game args (the set Mojang's launcher passes
-     * to {@code net.minecraft.client.main.Main}). Used as a fallback
-     * when the vanilla profile JSON isn't present in the install dir
-     * (Forge's installer is one such case — it ships the vanilla jar
-     * but not the JSON). {@code LaunchProfileArgs} substitutes the
-     * {@code ${variable}} placeholders at task-execution time.
-     */
-    private static List<String> vanillaGameArgsFallback() {
-        return List.of(
-                "--username", "${auth_player_name}",
-                "--version", "${version_name}",
-                "--gameDir", "${game_directory}",
-                "--assetsDir", "${assets_root}",
-                "--assetIndex", "${assets_index_name}",
-                "--uuid", "${auth_uuid}",
-                "--accessToken", "${auth_access_token}",
-                "--clientId", "${clientid}",
-                "--xuid", "${auth_xuid}",
-                "--userType", "${user_type}",
-                "--versionType", "${version_type}");
-    }
-
     private static final class ProfileData {
+        String id;
         String mainClass;
         String inheritsFrom;
         final Map<String, LibraryEntry> libraries = new LinkedHashMap<>();

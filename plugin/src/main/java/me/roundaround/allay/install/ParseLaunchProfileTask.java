@@ -8,6 +8,7 @@ import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputDirectory;
+import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
@@ -61,6 +62,15 @@ public abstract class ParseLaunchProfileTask extends DefaultTask {
     @Input
     public abstract Property<String> getLoaderProfileId();
 
+    /**
+     * Allay's cached vanilla {@code version.json} for the game version.
+     * Source of the vanilla JVM + game args when the installer didn't
+     * write the parent profile JSON (Fabric, Forge).
+     */
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    public abstract RegularFileProperty getVanillaProfileFile();
+
     @OutputFile
     public abstract RegularFileProperty getManifestFile();
 
@@ -72,7 +82,8 @@ public abstract class ParseLaunchProfileTask extends DefaultTask {
         Path installDir = getInstallDirectory().get().getAsFile().toPath();
         String profileId = getLoaderProfileId().get();
 
-        LaunchProfile profile = LaunchProfileReader.read(installDir, profileId);
+        LaunchProfile profile = LaunchProfileReader.read(
+                installDir, profileId, getVanillaProfileFile().get().getAsFile().toPath());
 
         Path manifestPath = getManifestFile().get().getAsFile().toPath();
         Files.createDirectories(manifestPath.getParent());
