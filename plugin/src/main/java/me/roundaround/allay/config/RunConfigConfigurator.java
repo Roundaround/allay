@@ -464,6 +464,12 @@ public final class RunConfigConfigurator implements Configurator {
                 // diverging from what the consumer was compiled against. Keep all
                 // three Fabric stages (compile / decompile / runtime) on one jar.
                 if (activeLoader == LoaderProfile.FABRIC) {
+                    me.roundaround.allay.game.GameCachePaths gamePaths = me.roundaround.allay.game.GameCachePaths.under(
+                            project.getGradle().getGradleUserHomeDir().toPath().resolve("caches/allay/game"));
+                    String mcVersion = properties.minecraftVersion.get();
+                    String fabricProfile = LoaderProfile.FABRIC.decompileProfile().id();
+                    File joinedFabricJar = gamePaths.joinedFabricJar(mcVersion).toFile();
+                    File joinedLinemappedJar = gamePaths.joinedLinemappedJar(mcVersion, fabricProfile).toFile();
                     if (kind == RunConfigSpec.Kind.SERVER) {
                         // Dedicated server runs KnotServer against the raw
                         // (client-stripped) vanilla server jar, NOT the merged
@@ -484,14 +490,10 @@ public final class RunConfigConfigurator implements Configurator {
                                 project.getRootProject().getTasks().named(
                                         "mergeMinecraftJarsFabric",
                                         me.roundaround.allay.game.MergeMinecraftJarsFabricTask.class);
-                        me.roundaround.allay.game.GameCachePaths gamePaths = me.roundaround.allay.game.GameCachePaths.under(
-                                project.getGradle().getGradleUserHomeDir().toPath().resolve("caches/allay/game"));
-                        String mcVersion = properties.minecraftVersion.get();
-                        String fabricProfile = LoaderProfile.FABRIC.decompileProfile().id();
                         task.classpath(project.files(me.roundaround.allay.game.GameJar.preferLinemapped(
                                 project.getProviders(),
-                                gamePaths.joinedFabricJar(mcVersion).toFile(),
-                                gamePaths.joinedLinemappedJar(mcVersion, fabricProfile).toFile())).builtBy(mergeJarsTask));
+                                joinedFabricJar,
+                                joinedLinemappedJar)).builtBy(mergeJarsTask));
                     }
                     // Add Gradle's runtimeClasspath for consumer-declared
                     // deps that aren't part of the loader's install
@@ -568,6 +570,8 @@ public final class RunConfigConfigurator implements Configurator {
                             (excluded, runtimeElements) -> runtimeElements.stream()
                                     .map(FileSystemLocation::getAsFile)
                                     .filter(f -> !excluded.contains(artifactBaseName(f.getName())))
+                                    // MC comes only from the jar chosen above; runtimeOnly's would put client classes on the server
+                                    .filter(f -> !f.equals(joinedFabricJar) && !f.equals(joinedLinemappedJar))
                                     .toList());
                     task.classpath(project.files(runtimeClasspathDedupedProvider));
                 }
