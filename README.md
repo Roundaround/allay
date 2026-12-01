@@ -43,7 +43,7 @@ Rounding out the developer-convenience surface: `prepareDevWorld`, `cleanGameArt
 
 ## Getting started
 
-The fastest path is to copy [`examplemod`](https://github.com/Roundaround/examplemod) — a real multi-loader mod that exercises the whole feature surface — and edit the property values. Below is the manual recipe.
+The fastest path is to copy [`examplemod`](https://github.com/Roundaround/mc-examplemod) — a real multi-loader mod that exercises the whole feature surface — and edit the property values. Below is the manual recipe.
 
 ### `settings.gradle.kts`
 
@@ -250,7 +250,7 @@ dependencies {
 
 Because no loader is on the classpath, one `runData` produces identical assets for Fabric, NeoForge, and Forge. `@DataGen` is found by the build-time ASM scan and never written into a loader manifest.
 
-`trove-datagen` provides the Fabric-style provider base classes you register on the `Pack` — models, tags, recipes, language, and block loot. See [Trove's README — Data generation](https://github.com/Roundaround/trove#data-generation) for the provider API and per-type examples, and [`examplemod`](https://github.com/Roundaround/examplemod) for a worked multi-loader usage. The output directory and an on/off toggle live in the `datagen { }` block — see the [DSL reference](#dsl-reference).
+`trove-datagen` provides the Fabric-style provider base classes you register on the `Pack` — models, tags, recipes, language, and block loot. See [Trove's README — Data generation](https://github.com/Roundaround/trove#data-generation) for the provider API and per-type examples, and [`examplemod`](https://github.com/Roundaround/mc-examplemod) for a worked multi-loader usage. The output directory and an on/off toggle live in the `datagen { }` block — see the [DSL reference](#dsl-reference).
 
 ## Class tweakers
 
@@ -608,7 +608,7 @@ Common optional knobs:
 
 ## Test projects
 
-`testProjects/` holds three small fixtures that exercise Allay's contract end to end. They are **not templates** — they pin an older Minecraft version deliberately, and CI plus [`scripts/maintainer-smoke.md`](scripts/maintainer-smoke.md) drive them. To start a real mod, copy [`examplemod`](https://github.com/Roundaround/examplemod).
+`testProjects/` holds three small fixtures that exercise Allay's contract end to end. They are **not templates** — they pin an older Minecraft version deliberately, and CI plus [`scripts/maintainer-smoke.md`](scripts/maintainer-smoke.md) drive them. To start a real mod, copy [`examplemod`](https://github.com/Roundaround/mc-examplemod).
 
 - [`testProjects/compat-canary/`](testProjects/compat-canary/) — the smallest consumer that still runs the version-derived pipeline; built once per supported (MC × loader) cell and checked with `allayVerifyDerivedVersions`.
 - [`testProjects/sample-library/`](testProjects/sample-library/) — `libraryMode()` and the per-library `@InjectedInterface` source pattern.
