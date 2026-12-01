@@ -92,6 +92,22 @@ class LaunchProfileReaderTest {
     }
 
     @Test
+    void vanillaJarOnlyOnClasspathWhenInstalled() throws IOException {
+        Path installDir = installWithLoaderProfile();
+        Path vanilla = write(tmp.resolve("cache/version.json"), VANILLA_PROFILE);
+        Path vanillaJar = installDir.resolve("versions/26.3/26.3.jar");
+
+        List<Path> without = LaunchProfileReader.read(
+                installDir, "fabric-loader-0.20.1-26.3", vanilla).classpath();
+        assertFalse(without.contains(vanillaJar), "absent jar left off: " + without);
+
+        write(vanillaJar, "");
+        List<Path> with = LaunchProfileReader.read(
+                installDir, "fabric-loader-0.20.1-26.3", vanilla).classpath();
+        assertEquals(vanillaJar, with.get(with.size() - 1));
+    }
+
+    @Test
     void vanillaProfileForOtherVersionIsRejected() throws IOException {
         Path installDir = installWithLoaderProfile();
         Path vanilla = write(tmp.resolve("cache/version.json"),

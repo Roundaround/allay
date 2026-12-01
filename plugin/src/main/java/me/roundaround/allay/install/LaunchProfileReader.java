@@ -75,7 +75,10 @@ final class LaunchProfileReader {
         // win on patched-MC class loading where applicable (NeoForge
         // loads patched MC from libraries/net/neoforged/minecraft-client-patched/…
         // at runtime; vanilla MC jar serves as a fallback).
-        classpath.add(vanillaJar);
+        // Fabric's installer doesn't download it; its runs use Allay's joined-fabric.jar.
+        if (Files.isRegularFile(vanillaJar)) {
+            classpath.add(vanillaJar);
+        }
 
         return new LaunchProfile(
                 merged.mainClass,
