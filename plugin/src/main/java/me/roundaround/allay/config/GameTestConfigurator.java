@@ -12,6 +12,7 @@ import me.roundaround.allay.dsl.AllayExtension;
 import me.roundaround.allay.dsl.BundledLibraryArtifact;
 import me.roundaround.allay.dsl.GameTestExtension;
 import me.roundaround.allay.dsl.LibraryIdentity;
+import me.roundaround.allay.dsl.McpExtension;
 import me.roundaround.allay.runs.LoaderProfile;
 import org.gradle.api.Project;
 import org.gradle.api.UnknownTaskException;
@@ -268,6 +269,15 @@ public final class GameTestConfigurator implements Configurator {
                     enabled && gametest.getEnableClientTests().get(),
                     createSourceSet ? gametestSourceSet : null,
                     scanGameTests, gametestShadowJar, screenshotSettings);
+
+            if (McpBridge.arms(p)) {
+                armMcpBridge(p, gametest.getMcp(), scanResultFile, scanGameTests, gametestShadowJar,
+                        screenshotSettings, gametest.getEnableClientTests().get());
+            } else if (McpBridge.requested(p)) {
+                p.getLogger().warn("[allay] -P{} ignored for {}: its game-test pipeline is off "
+                                + "(gametest.enabled / gametest.createSourceSet), so there is no harness to stage.",
+                        McpBridge.PROPERTY, p.getDisplayName());
+            }
         });
     }
 
@@ -509,24 +519,7 @@ public final class GameTestConfigurator implements Configurator {
             return;
         }
 
-        // Stage the relocated gametest mod jar into the SAME run/mods/
-        // the consumer's main shadowJar is staged into (by RunConfigConfigurator).
-        // Capture only the archive Provider<File> (resolved at task time), never
-        // the Task, for config-cache safety.
-        File modsDir = new File(new File(project.getProjectDir(), "run"), "mods");
-        Provider<File> gametestArchive = gametestShadowJar
-                .flatMap(ShadowJar::getArchiveFile)
-                .map(rf -> rf.getAsFile());
-        // Archive components (CC-safe Strings) so a version bump prunes the prior
-        // gametest jar instead of leaving both in run/mods. The classifier is
-        // "gametest" (set in registerGameTestShadowJar), which keeps this cleanup
-        // from touching the sibling consumer jar staged into the same dir.
-        Provider<String> gametestVersion = gametestShadowJar
-                .flatMap(ShadowJar::getArchiveVersion).orElse("");
-        Provider<String> gametestClassifier = gametestShadowJar
-                .flatMap(ShadowJar::getArchiveClassifier).orElse("");
-        Provider<String> gametestExtension = gametestShadowJar
-                .flatMap(ShadowJar::getArchiveExtension).orElse("jar");
+        File modsDir = modsDir(project);
 
         taskProvider.configure(task -> {
             task.setGroup(AllayTaskGroups.TEST);
@@ -580,10 +573,7 @@ public final class GameTestConfigurator implements Configurator {
             // loads nor shows in the mods list outside the test launches;
             // this doFirst re-stages it for every test run.)
             if (gametestSourceSet != null) {
-                task.dependsOn(gametestShadowJar);
-                task.doFirst("stageGameTestModJar", t -> RunModsStaging.stage(
-                        modsDir, gametestArchive.get(), gametestVersion.get(),
-                        gametestClassifier.get(), gametestExtension.get(), t.getLogger()));
+                stageGameTestModJar(task, modsDir, gametestShadowJar);
             }
             task.getJvmArgumentProviders().add(new GameTestJvmArgs(
                     scanResultFile, scanField, mode, reportDir.getAbsolutePath(),
@@ -643,6 +633,79 @@ public final class GameTestConfigurator implements Configurator {
                 });
             }
         });
+    }
+
+    private static File modsDir(Project project) {
+        return new File(new File(project.getProjectDir(), "run"), "mods");
+    }
+
+    /**
+     * Stage the relocated gametest jar into the run's {@code mods/} (the same dir
+     * the consumer jar is staged into) before launch. Only the archive's CC-safe
+     * components are captured, never the task; its {@code gametest} classifier
+     * keeps the prior-version cleanup off the sibling consumer jar.
+     */
+    private static void stageGameTestModJar(JavaExec task, File modsDir,
+                                            TaskProvider<ShadowJar> gametestShadowJar) {
+        Provider<File> archive = gametestShadowJar.flatMap(ShadowJar::getArchiveFile).map(rf -> rf.getAsFile());
+        Provider<String> version = gametestShadowJar.flatMap(ShadowJar::getArchiveVersion).orElse("");
+        Provider<String> classifier = gametestShadowJar.flatMap(ShadowJar::getArchiveClassifier).orElse("");
+        Provider<String> extension = gametestShadowJar.flatMap(ShadowJar::getArchiveExtension).orElse("jar");
+        task.dependsOn(gametestShadowJar);
+        task.doFirst("stageGameTestModJar", t -> RunModsStaging.stage(
+                modsDir, archive.get(), version.get(), classifier.get(), extension.get(), t.getLogger()));
+    }
+
+    /**
+     * {@code -Pallay.mcp}: {@code runClient} / {@code runClientAuthenticated} stage the
+     * harness jar (RunConfigConfigurator skips their unstage) and get the
+     * {@code -Dtrove.mcp.*} args; {@code runClientGameTests} gets the args on top of its
+     * own. The plain runs take no {@link GameTestLaunchLock} — it would hold off game
+     * tests for the whole session, and a port clash is the bridge's to log.
+     */
+    private static void armMcpBridge(Project project, McpExtension mcp, Provider<File> scanResultFile,
+                                     TaskProvider<ScanGameTestsTask> scanGameTests,
+                                     TaskProvider<ShadowJar> gametestShadowJar,
+                                     ScreenshotJvmSettings screenshotSettings, boolean clientTestsActive) {
+        int port = mcp.getPort().get();
+        boolean allowRemoteServers = mcp.getAllowRemoteServers().get();
+        String tokenFile = McpBridge.tokenFile(project.getGradle().getGradleUserHomeDir().toPath())
+                .toAbsolutePath().toString();
+        String endpoint = port == 0 ? "a free port (see the game log)" : "http://127.0.0.1:" + port + "/mcp";
+        File modsDir = modsDir(project);
+        Set<String> taskNames = project.getTasks().getNames();
+
+        for (String taskName : McpBridge.ARMED_PLAIN_RUNS) {
+            if (!taskNames.contains(taskName)) {
+                continue;
+            }
+            boolean warnRemote = allowRemoteServers && McpBridge.AUTHENTICATED_RUN.equals(taskName);
+            project.getTasks().named(taskName, JavaExec.class).configure(task -> {
+                task.dependsOn(scanGameTests);
+                stageGameTestModJar(task, modsDir, gametestShadowJar);
+                task.getJvmArgumentProviders().add(new McpBridge.McpJvmArgs(scanResultFile,
+                        mcpSettings(task, port, tokenFile, allowRemoteServers), screenshotSettings));
+                task.doFirst("logMcpBridge", t -> t.getLogger().lifecycle(
+                        "[allay] {}: MCP bridge armed on {} (token: {})", taskName, endpoint, tokenFile));
+                if (warnRemote) {
+                    task.doFirst("warnMcpRemoteServers", t -> t.getLogger().warn(
+                            "[allay] {}: gametest.mcp.allowRemoteServers is on, so an agent connected to the "
+                                    + "MCP bridge can join public servers as your real Microsoft account.",
+                            taskName));
+                }
+            });
+        }
+        if (clientTestsActive && taskNames.contains(RUN_CLIENT_GAME_TESTS_TASK)) {
+            project.getTasks().named(RUN_CLIENT_GAME_TESTS_TASK, JavaExec.class).configure(task ->
+                    task.getJvmArgumentProviders().add(new McpBridge.McpJvmArgs(scanResultFile,
+                            mcpSettings(task, port, tokenFile, allowRemoteServers), null)));
+        }
+    }
+
+    private static McpBridge.McpJvmSettings mcpSettings(JavaExec task, int port, String tokenFile,
+                                                        boolean allowRemoteServers) {
+        return new McpBridge.McpJvmSettings(port,
+                new File(task.getWorkingDir(), ".trove-mcp").getAbsolutePath(), tokenFile, allowRemoteServers);
     }
 
     // ----- runIntegrationTests: two-process (server + client) orchestration -----
@@ -943,13 +1006,7 @@ public final class GameTestConfigurator implements Configurator {
                     "-Dtrove.gametest.timeout=" + timeoutSeconds,
                     "-Dtrove.gametest.exitWhenDone=true"));
             if (screenshotSettings != null) {
-                args.add("-Dtrove.gametest.goldenDirs=" + screenshotSettings.goldenDirs());
-                args.add("-Dtrove.gametest.loader=" + screenshotSettings.loaderId());
-                args.add("-Dtrove.gametest.screenshot.window=" + screenshotSettings.windowSpec());
-                args.add("-Dtrove.gametest.screenshot.channelTolerance="
-                        + screenshotSettings.channelTolerance());
-                args.add("-Dtrove.gametest.screenshot.maxDiffPercent="
-                        + screenshotSettings.maxDiffPercent());
+                args.addAll(screenshotSettings.jvmArgs());
                 if (screenshotSettings.updateGoldens()) {
                     args.add("-Dtrove.gametest.updateGoldens=true");
                 }
@@ -1014,6 +1071,16 @@ public final class GameTestConfigurator implements Configurator {
 
         List<String> goldenDirsList() {
             return List.of(goldenDirs.split(","));
+        }
+
+        /** The comparison settings as {@code -Dtrove.gametest.*} args; {@code updateGoldens} is the caller's. */
+        List<String> jvmArgs() {
+            return List.of(
+                    "-Dtrove.gametest.goldenDirs=" + goldenDirs,
+                    "-Dtrove.gametest.loader=" + loaderId,
+                    "-Dtrove.gametest.screenshot.window=" + windowSpec,
+                    "-Dtrove.gametest.screenshot.channelTolerance=" + channelTolerance,
+                    "-Dtrove.gametest.screenshot.maxDiffPercent=" + maxDiffPercent);
         }
     }
 

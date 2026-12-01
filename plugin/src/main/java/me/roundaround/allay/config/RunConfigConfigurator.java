@@ -636,7 +636,8 @@ public final class RunConfigConfigurator implements Configurator {
                     // it on every test launch. A plain run must remove it, or
                     // the loader discovers the leftover test jar as a real mod
                     // and the game-test harness shows up in the mods list.
-                    if (!gameTestRun) {
+                    // An -Pallay.mcp run stages it instead (GameTestConfigurator).
+                    if (!gameTestRun && !McpBridge.armsPlainRun(project, taskName)) {
                         task.doFirst("unstageGameTestModJar", t -> RunModsStaging.unstageGameTestSibling(
                                 modsDir, stagedModArchive.get().getName(), stagedVersion.get(),
                                 stagedClassifier.get(), stagedExtension.get(), t.getLogger()));
