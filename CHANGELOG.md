@@ -2,6 +2,11 @@
 
 Allay is pre-1.0: a minor release may still change the DSL, the property set or the task surface.
 
+## 0.1.9 — 2026-12-01
+
+- `-Pallay.mcp` arms the MCP bridge in Trove's game-test harness for `runClient` and `runClientAuthenticated` (and, on request, `runClientGameTests`), so an agent such as Claude Code can drive a running dev client. Settings live in `gametest { mcp { port, allowRemoteServers } }`. Needs `trove-{loader}-gametest` 1.8.0 or later.
+- `gametestShadowJar` merges every `META-INF/services` file; before, a bundled library's service registrations were dropped before they could be merged.
+
 ## 0.1.8 — 2026-12-01
 
 - Consumer Maven POMs carry the mod's name, description, URL, license, authors, SCM and issue tracker, taken from the `allay { }` fields that already fill the loader manifests. Unset fields are left out.
