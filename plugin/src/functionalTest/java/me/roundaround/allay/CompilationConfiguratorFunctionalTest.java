@@ -515,8 +515,7 @@ class CompilationConfiguratorFunctionalTest {
         // End-to-end POM-hygiene check: generate the actual Maven POM the
         // `maven` publication would publish (from the `java` software
         // component, per PublishingConfigurator.wireArtifacts), and assert
-        // none of the loader / addon coordinates appear. Sets stub Maven
-        // credentials so CorePluginsConfigurator applies maven-publish.
+        // none of the loader / addon coordinates appear.
         writeBuild("""
                 allay {
                     libraryMode()
@@ -526,8 +525,6 @@ class CompilationConfiguratorFunctionalTest {
                 fabric_version=0.100.0
                 mod_menu_version=11.0.0
                 init_loader_testing=true
-                releaseMavenUser=ci-stub
-                releaseMavenPass=ci-stub
                 """);
 
         run("generatePomFileForMavenPublication");

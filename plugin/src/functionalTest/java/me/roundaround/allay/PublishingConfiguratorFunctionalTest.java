@@ -40,15 +40,40 @@ class PublishingConfiguratorFunctionalTest {
     }
 
     @Test
-    void publishingTasksAbsentWithoutCredentials() throws IOException {
+    void publishLocalRegisteredWithoutCredentials() throws IOException {
         writeBuild("");
         writeGradleProperties("");
 
         String out = run("tasks", "--all").getOutput();
-        assertFalse(out.contains("publishLocal "),
-                "publishLocal NOT registered without creds (no publication exists): " + out);
+        assertTrue(out.contains("publishLocal "),
+                "publishLocal registered without creds (a local publish needs none): " + out);
+        assertTrue(out.contains("publishMavenPublicationToMavenLocal"),
+                "the maven publication exists without creds: " + out);
         assertFalse(out.contains("publishRelease "),
                 "publishRelease NOT registered without creds: " + out);
+    }
+
+    @Test
+    void releaseRepoNeedsCredentialsAsWellAsUrl() throws IOException {
+        writeBuild("""
+                tasks.register("printRepos") {
+                    val repoNames = publishing.repositories.map { it.name }
+                    doLast {
+                        println("REPOS: " + repoNames)
+                    }
+                }
+                """);
+        writeGradleProperties("""
+                releaseMavenUrl=https://maven.example.invalid/releases/
+                """);
+
+        String out = run("printRepos", "tasks", "--all").getOutput();
+        assertTrue(out.contains("REPOS: []"),
+                "No release repo registered without creds: " + out);
+        assertFalse(out.contains("publishRelease "),
+                "publishRelease NOT registered without creds: " + out);
+        assertTrue(out.contains("publishLocal "),
+                "publishLocal still registered: " + out);
     }
 
     @Test
@@ -98,10 +123,7 @@ class PublishingConfiguratorFunctionalTest {
                     }
                 }
                 """);
-        writeGradleProperties("""
-                releaseMavenUser=testuser
-                releaseMavenPass=testpass
-                """);
+        writeGradleProperties("");
 
         String out = run("printPub").getOutput();
         assertTrue(out.contains("GROUP: com.example"),

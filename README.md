@@ -365,7 +365,7 @@ Every task Allay registers under one of its seven `allay *` groups. Chain tasks 
 | `renderDescriptions` | Workflow 3, offline — renders the description source to one paste-ready file per platform (`build/release/modrinth-description.md`, `build/release/curseforge-description.md`) and stops. No credentials, no network, no `assemble`. This is the task to run when the goal is a clean file to paste into a web form, which is the only route CurseForge offers. A real cacheable transform, so an unchanged source is `UP-TO-DATE`. |
 | `updateModrinthDescription` / `updateCurseForgeDescription` / `updateDescription` | Workflow 3 — refresh project body from `release.descriptionFile` (else `DESCRIPTION.md`, else `README.md`, each tried in this project then the root). Token expansion + `<!-- modpage:hide -->` / `<!-- modpage:keep -->` trim markers + `<!-- modrinth:only -->` / `<!-- curseforge:hide -->` host scopes + the CurseForge flavor downgrade; `${MOD_NAME}` resolves to `allay.displayName` (else `mod_id`). **Modrinth** uploads via `PATCH /project/{id}`; **CurseForge** has no project-body endpoint, so it stops at the rendered file. Both write their rendered body to `build/release/{host}-description.md` every run. `--preview` prints the post-pipeline body without uploading or writing. The umbrella `updateDescription` is a `dependsOn` aggregator over the two per-host tasks. Does not depend on `assemble`. |
 | `publishMod` | Chains workflows 1 + 3 across all configured platforms. Depends on `assemble`. **From an umbrella root** it runs in every loader subproject (Gradle task-name matching), so `./gradlew publishMod` publishes Fabric + NeoForge + Forge in one command — and the per-loader uploads are sequenced by `allay.publishLoaderOrder` (default `[forge, neoforge, fabric]`, so Fabric uploads last and shows up as the newest version). Same ordering applies to a bare `./gradlew publishToModrinth` / `publishToCurseForge` from the root. |
-| `publishLocal` / `publishRelease` | Aliases for `publishMavenPublicationToMavenLocal` and `publishMavenPublicationTo{releaseMavenName}Repository`. `publishRelease` is only registered when `releaseMavenUrl` is set. |
+| `publishLocal` / `publishRelease` | Aliases for `publishMavenPublicationToMavenLocal` and `publishMavenPublicationTo{releaseMavenName}Repository`. `publishRelease` is only registered when `releaseMavenUrl` and both `releaseMavenUser` / `releaseMavenPass` are set. |
 | `openMavenLocalRepo` | Open the consumer's Maven Local artifact directory in the OS file explorer. |
 | `cleanGameArtifacts` | Wipe the per-Gradle-user-home game cache (`{gradleHome}/caches/allay/game/`). |
 | `cleanAllayCache` | Wipe the per-project Allay cache (`{projectDir}/.gradle/allay/`). |
@@ -403,7 +403,7 @@ Common optional knobs (defaults in parens):
 | `fabric_version` | *(unset)* | Adds `net.fabricmc.fabric-api:fabric-api` (Fabric only). Accepts the literal `latest` to pull the curated value for the current `minecraft_version`. |
 | `mod_menu_version` | *(unset)* | Adds ModMenu (Fabric only). Accepts `latest` — same shape as `fabric_version`. |
 | `init_loader_testing` | `false` | Wires the loader's JUnit harness + flips `test` to JUnit Platform |
-| `releaseMavenUser` / `releaseMavenPass` | *(unset)* | When BOTH set, registers the `maven` publication and the `publishLocal` task |
+| `releaseMavenUser` / `releaseMavenPass` | *(unset)* | When BOTH set (with `releaseMavenUrl`), registers the release repository and `publishRelease`. `publishLocal` needs no credentials. |
 | `releaseMavenName` / `releaseMavenUrl` | `"ReleaseMaven"` / *(unset)* | When URL is set, registers a release Maven (resolution + publish) under the configured name. Without the URL, no release repo is added — the plugin no longer ships with a single-tenant default. Note this only affects *dependency* resolution inside Allay-applied projects; a repository your build needs at plugin-resolution time still belongs in `settings.gradle.kts`, and a repository only some dependencies should come from is better declared in the consumer's own `repositories { … }` block with an `exclusiveContent` filter. |
 | `modrinth_token` / `curseforge_token` | *(unset)* | Required for the corresponding mod-hosting workflows. Recommend storing in `~/.gradle/gradle.properties`. |
 
@@ -506,7 +506,7 @@ From a multi-loader root, `./gradlew publishMod` runs in every loader subproject
 
 ### Maven
 
-`publishLocal` publishes to your Maven Local. `publishRelease` publishes to your release repository and is only registered when `releaseMavenUrl` is set. The Maven publication always includes a sources JAR, independent of `release.sourcesJar`, which only controls whether sources are attached to the Modrinth / CurseForge upload.
+`publishLocal` publishes to your Maven Local. `publishRelease` publishes to your release repository and is only registered when `releaseMavenUrl` and both credentials are set. The Maven publication always includes a sources JAR, independent of `release.sourcesJar`, which only controls whether sources are attached to the Modrinth / CurseForge upload.
 
 ### Credentials
 

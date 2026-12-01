@@ -164,7 +164,7 @@ public class AllayPlugin implements Plugin<Project> {
                             + "skipping every per-loader configurator (manifest emission, "
                             + "mixin pipeline, runConfig, mod-hosting).");
             List<Configurator> neutralConfigurators = List.of(
-                    new CorePluginsConfigurator(properties),
+                    new CorePluginsConfigurator(),
                     new CompilationConfigurator(properties, null),
                     new GameArtifactConfigurator(properties),
                     new AnnotationsConfigurator(properties),
@@ -185,7 +185,7 @@ public class AllayPlugin implements Plugin<Project> {
         LoaderProfile activeLoader = LoaderProfile.byId(properties.loader.get());
 
         List<Configurator> configurators = List.of(
-                new CorePluginsConfigurator(properties),
+                new CorePluginsConfigurator(),
                 new CompilationConfigurator(properties, activeLoader),
                 new CommonSourcesConfigurator(),
                 new GameArtifactConfigurator(properties, activeLoader),

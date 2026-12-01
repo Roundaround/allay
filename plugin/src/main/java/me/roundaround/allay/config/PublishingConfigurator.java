@@ -21,24 +21,21 @@ import org.gradle.api.tasks.bundling.Jar;
  * <ul>
  *   <li>The {@code maven} publication ({@code groupId} = {@link AllayProperties#groupId},
  *       {@code artifactId} = {@code modId}, {@code version} =
- *       {@code {modVersion}+{minecraftVersion}}). Registered only when both
- *       Maven credentials are present (gating already enforced in
- *       {@link CorePluginsConfigurator}, which only applies
- *       {@code maven-publish} in that case).</li>
+ *       {@code {modVersion}+{minecraftVersion}}). Always registered, so a
+ *       local publish never needs credentials.</li>
  *   <li>An optional release Maven repository, configured via the
- *       {@code releaseMavenName} / {@code releaseMavenUrl} properties
- *       Registered only when {@code releaseMavenUrl} is set —
- *       the plugin does not ship with a single-tenant default URL. Carries
- *       {@link PasswordCredentials} pulled from the
+ *       {@code releaseMavenName} / {@code releaseMavenUrl} properties.
+ *       Registered only when {@code releaseMavenUrl} and both Maven
+ *       credentials are set — the plugin does not ship with a single-tenant
+ *       default URL. Carries {@link PasswordCredentials} pulled from the
  *       {@code releaseMavenUser} / {@code releaseMavenPass} properties.</li>
  *   <li>{@code afterEvaluate} primary-artifact wiring: {@code java}
  *       software component for non-bundling consumers and library-mode
  *       projects, the {@code shadowJar} task for consumers that bundle a
  *       library.</li>
- *   <li>{@code publishLocal} (always when creds present) and
- *       {@code publishRelease} (only when the release Maven is also
- *       configured) convenience aliases for the standard maven-publish task
- *       names that the publication generates.</li>
+ *   <li>{@code publishLocal} (always) and {@code publishRelease} (only
+ *       with the release repository) convenience aliases for the standard
+ *       maven-publish task names that the publication generates.</li>
  *   <li>{@link OpenLocalMavenRepoTask} ({@code openMavenLocalRepo}).</li>
  * </ul>
  */
@@ -70,13 +67,6 @@ public final class PublishingConfigurator implements Configurator {
                     task.getFullVersion().set(properties.fullVersion());
                 });
 
-        // The remaining wiring needs maven-publish to be applied. CorePluginsConfigurator
-        // only applies it when creds are present; bail out otherwise — there's no
-        // publication to register and no remote repo to point at.
-        if (!properties.hasMavenCredentials()) {
-            return;
-        }
-
         PublishingExtension publishing =
                 project.getExtensions().getByType(PublishingExtension.class);
 
@@ -92,7 +82,7 @@ public final class PublishingConfigurator implements Configurator {
         publishing.getPublications().register(
                 PUBLICATION_NAME, MavenPublication.class);
 
-        if (properties.hasReleaseMaven()) {
+        if (publishesRelease()) {
             String repoName = properties.releaseMavenName.get();
             String repoUrl = properties.releaseMavenUrl.get();
             publishing.getRepositories().maven(repo -> {
@@ -109,7 +99,7 @@ public final class PublishingConfigurator implements Configurator {
         // the underlying task names from the publication name and repo name —
         // expose simple aliases so consumer build commands stay readable
         // (./gradlew publishLocal vs ./gradlew publishMavenPublicationToMavenLocal).
-        // publishRelease is gated on the release Maven being configured.
+        // publishRelease is gated on the release repository being registered.
         registerPublishAliases(project);
 
         // Primary-artifact wiring depends on DSL state (library opt-in) that's
@@ -131,7 +121,7 @@ public final class PublishingConfigurator implements Configurator {
             task.dependsOn(localTaskName);
         });
 
-        if (properties.hasReleaseMaven()) {
+        if (publishesRelease()) {
             String remoteTaskName = "publish" + capitalize(PUBLICATION_NAME)
                     + "PublicationTo" + properties.releaseMavenName.get() + "Repository";
             project.getTasks().register("publishRelease", task -> {
@@ -174,6 +164,10 @@ public final class PublishingConfigurator implements Configurator {
                 publication.from(project.getComponents().getByName("java"));
             }
         });
+    }
+
+    private boolean publishesRelease() {
+        return properties.hasReleaseMaven() && properties.hasMavenCredentials();
     }
 
     private static String capitalize(String s) {

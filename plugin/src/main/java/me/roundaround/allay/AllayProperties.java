@@ -193,7 +193,8 @@ public final class AllayProperties {
 
     /**
      * Returns {@code true} when both Maven publishing credentials are set —
-     * the precondition for applying maven-publish.
+     * with {@link #hasReleaseMaven()}, the precondition for registering the
+     * release repository and {@code publishRelease}.
      */
     public boolean hasMavenCredentials() {
         return releaseMavenUser.isPresent() && releaseMavenPass.isPresent();
