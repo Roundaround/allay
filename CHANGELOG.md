@@ -2,6 +2,11 @@
 
 Allay is pre-1.0: a minor release may still change the DSL, the property set or the task surface.
 
+## 0.1.10 — 2026-12-04
+
+- `requiredSide` says which side of a multiplayer connection needs the mod: `"both"` (the default), `"server"` or `"client"`. On Forge it is written as the mod's `displayTest` (`IGNORE_SERVER_VERSION` or `IGNORE_ALL_VERSION`), so the server list no longer flags a server-only mod missing from the client, or a client-only mod missing from the server. An authored `displayTest` wins; NeoForge and Fabric have no such check.
+- `extractNatives` leaves native files that are already in place alone, so a dev client launches while another game of the same Minecraft version has them loaded. On Windows the rewrite failed with `AccessDeniedException`.
+
 ## 0.1.9 — 2026-12-01
 
 - `-Pallay.mcp` arms the MCP bridge in Trove's game-test harness for `runClient` and `runClientAuthenticated` (and, on request, `runClientGameTests`), so an agent such as Claude Code can drive a running dev client. Settings live in `gametest { mcp { port, allowRemoteServers } }`. Needs `trove-{loader}-gametest` 1.8.0 or later.
