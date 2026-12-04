@@ -9,6 +9,7 @@ import me.roundaround.allay.util.toml.TomlTable;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -96,6 +97,7 @@ public final class TomlManifestPatcher implements ManifestPatcher {
                 ? context.logoFile() : context.icon();
         applyModsEntryDefaults(modsEntry, context.displayName(), effectiveLogo,
                 context.icon(), loaderDependencyId);
+        applyRequiredSide(modsEntry, context.requiredSide(), loaderDependencyId);
         applyAuthors(modsEntry, context.authors());
         applyRepository(modsEntry, context.repository());
         applyHomepage(modsEntry, context.homepage());
@@ -305,6 +307,27 @@ public final class TomlManifestPatcher implements ManifestPatcher {
             String icon = (iconFile != null && !iconFile.isBlank()) ? iconFile : "assets/${modId}/icon.png";
             modsEntry.set("iconFile", icon);
         }
+    }
+
+    private static void applyRequiredSide(TomlTable modsEntry, String requiredSide, String loaderId) {
+        String displayTest = displayTestFor(requiredSide);
+        // only Forge still reads displayTest; NeoForge dropped it before 26.1
+        if (displayTest != null && "forge".equals(loaderId) && !modsEntry.contains("displayTest")) {
+            modsEntry.set("displayTest", displayTest);
+        }
+    }
+
+    private static String displayTestFor(String requiredSide) {
+        if (requiredSide == null || requiredSide.isBlank()) {
+            return null;
+        }
+        return switch (requiredSide.trim().toLowerCase(Locale.ROOT)) {
+            case "both" -> null;
+            case "server" -> "IGNORE_SERVER_VERSION";
+            case "client" -> "IGNORE_ALL_VERSION";
+            default -> throw new IllegalStateException(
+                    "allay.requiredSide must be \"both\", \"server\" or \"client\", not \"" + requiredSide + "\"");
+        };
     }
 
     /**

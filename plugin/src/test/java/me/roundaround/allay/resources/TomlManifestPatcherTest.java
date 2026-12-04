@@ -527,6 +527,62 @@ class TomlManifestPatcherTest {
         assertEquals("authored.png", modEntry.get("iconFile"));
     }
 
+    @Test
+    void serverRequiredSideIgnoresServerVersionOnForge() {
+        String out = forge.patch(null, ctx().requiredSide("server").build()).manifestContent();
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
+
+        assertEquals("IGNORE_SERVER_VERSION", modEntry.get("displayTest"));
+    }
+
+    @Test
+    void clientRequiredSideIgnoresAllVersionsOnForge() {
+        String out = forge.patch(null, ctx().requiredSide("Client").build()).manifestContent();
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
+
+        assertEquals("IGNORE_ALL_VERSION", modEntry.get("displayTest"));
+    }
+
+    @Test
+    void bothOrUnsetRequiredSideLeavesForgeDefaultDisplayTest() {
+        for (String side : new String[]{null, "both"}) {
+            String out = forge.patch(null, ctx().requiredSide(side).build()).manifestContent();
+            TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
+
+            assertFalse(modEntry.contains("displayTest"), "requiredSide " + side);
+        }
+    }
+
+    @Test
+    void neoforgeGetsNoDisplayTest() {
+        String out = neoforge.patch(null, ctx().requiredSide("server").build()).manifestContent();
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
+
+        assertFalse(modEntry.contains("displayTest"));
+    }
+
+    @Test
+    void authoredDisplayTestWins() {
+        String source = """
+                [[mods]]
+                modId = "testmod"
+                displayTest = "NONE"
+                """;
+        String out = forge.patch(source, ctx().requiredSide("server").build()).manifestContent();
+        TomlTable modEntry = ((List<TomlTable>) parseToml(out).get("mods")).get(0);
+
+        assertEquals("NONE", modEntry.get("displayTest"));
+    }
+
+    @Test
+    void unknownRequiredSideFailsOnEveryLoader() {
+        for (TomlManifestPatcher patcher : new TomlManifestPatcher[]{neoforge, forge}) {
+            IllegalStateException e = assertThrows(IllegalStateException.class,
+                    () -> patcher.patch(null, ctx().requiredSide("servers").build()));
+            assertTrue(e.getMessage().contains("\"servers\""), e.getMessage());
+        }
+    }
+
     private static TomlDocument parseToml(String content) {
         return TomlDocument.parse(content);
     }
@@ -562,6 +618,7 @@ class TomlManifestPatcherTest {
         String repository = null;
         String icon = null;
         String logoFile = null;
+        String requiredSide = null;
 
         CtxBuilder scanResult(ScanResult s) { this.scanResult = s; return this; }
         CtxBuilder mixinConfigFilenames(List<String> f) { this.mixinConfigFilenames = f; return this; }
@@ -571,6 +628,7 @@ class TomlManifestPatcherTest {
         CtxBuilder repository(String r) { this.repository = r; return this; }
         CtxBuilder icon(String i) { this.icon = i; return this; }
         CtxBuilder logoFile(String l) { this.logoFile = l; return this; }
+        CtxBuilder requiredSide(String s) { this.requiredSide = s; return this; }
 
         PatchContext build() {
             return new PatchContext(
@@ -579,7 +637,7 @@ class TomlManifestPatcherTest {
                     minecraftVersion, loaderVersion, allayVersion,
                     fabricApiVersion, scanResult, mixinConfigFilenames,
                     accessTransformsPath, null, null, description, authors,
-                    repository, null, null, icon, logoFile, Map.of());
+                    repository, null, null, icon, logoFile, requiredSide, Map.of());
         }
     }
 }

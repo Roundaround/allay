@@ -74,6 +74,10 @@ import java.util.Map;
  * @param logoFile            DSL-supplied logo path for the NeoForge / Forge mod
  *                            list ({@code [[mods]].logoFile}). Falls back to
  *                            {@code icon} when null.
+ * @param requiredSide        DSL-supplied side that needs the mod in multiplayer
+ *                            ({@code both} / {@code server} / {@code client}).
+ *                            Forge writes it as {@code [[mods]].displayTest}.
+ *                            Null when unset (same as {@code both}).
  * @param libraryEntrypoints  Entrypoint FQNs extracted from each libBundle
  *                            JAR's loader manifest, keyed by Fabric-style
  *                            entrypoint type ({@code main}, {@code client},
@@ -107,6 +111,7 @@ public record PatchContext(
         String issues,
         String icon,
         String logoFile,
+        String requiredSide,
         Map<String, List<String>> libraryEntrypoints
 ) {
     /**
@@ -133,6 +138,6 @@ public record PatchContext(
     ) {
         this(groupId, modId, modVersion, fullVersion, minecraftVersion, loaderVersion,
                 allayVersion, fabricApiVersion, scanResult, mixinConfigFilenames,
-                accessTransformsPath, null, null, description, authors, repository, null, null, null, null, Map.of());
+                accessTransformsPath, null, null, description, authors, repository, null, null, null, null, null, Map.of());
     }
 }

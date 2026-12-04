@@ -56,6 +56,7 @@ public abstract class AllayExtension {
     private final Property<String> issues;
     private final Property<String> icon;
     private final Property<String> logoFile;
+    private final Property<String> requiredSide;
     private final Property<String> archivesSuffix;
     private final Property<String> commonSourcesDir;
     private final ListProperty<String> publishLoaderOrder;
@@ -82,6 +83,7 @@ public abstract class AllayExtension {
         this.issues = objects.property(String.class);
         this.icon = objects.property(String.class);
         this.logoFile = objects.property(String.class);
+        this.requiredSide = objects.property(String.class);
         this.archivesSuffix = objects.property(String.class);
         this.commonSourcesDir = objects.property(String.class);
         this.commonSourcesDir.convention("common");
@@ -275,6 +277,20 @@ public abstract class AllayExtension {
     }
 
     /**
+     * Which side of a multiplayer connection needs the mod: {@code "both"}
+     * (the default), {@code "server"} (players can join without it) or
+     * {@code "client"} (it works on any server). Written as
+     * {@code [[mods]].displayTest} on Forge, as {@code IGNORE_SERVER_VERSION}
+     * or {@code IGNORE_ALL_VERSION}, so Forge's server list doesn't mark a
+     * server incompatible because one side lacks the mod. NeoForge 26.1+ and
+     * Fabric have no such check, so nothing is written there. An authored
+     * {@code displayTest} wins.
+     */
+    public Property<String> getRequiredSide() {
+        return requiredSide;
+    }
+
+    /**
      * Suffix appended to {@code mod_id} when deriving {@code archivesName}
      * and the Maven {@code artifactId}. Convention is the {@code loader}
      * property value for per-loader subprojects (set by
@@ -380,6 +396,7 @@ public abstract class AllayExtension {
         issues.convention(parent.getIssues());
         icon.convention(parent.getIcon());
         logoFile.convention(parent.getLogoFile());
+        requiredSide.convention(parent.getRequiredSide());
         archivesSuffix.convention(parent.getArchivesSuffix());
         commonSourcesDir.convention(parent.getCommonSourcesDir());
     }
