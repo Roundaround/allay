@@ -11,10 +11,13 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -77,6 +80,52 @@ class ExtractNativesTaskTest {
         try (var stream = Files.list(nativesDir)) {
             assertTrue(stream.findAny().isEmpty(), "natives dir is empty");
         }
+    }
+
+    @Test
+    void identicalNativeAlreadyPresentIsNotRewritten() throws Exception {
+        Path nativesDir = tempDir.toPath().resolve("natives");
+        ExtractNativesTask task = taskFor(nativesDir, "fake-binary");
+        task.extract();
+
+        Path extracted = nativesDir.resolve("liblwjgl.so");
+        FileTime stamp = FileTime.fromMillis(1_000_000_000L);
+        Files.setLastModifiedTime(extracted, stamp);
+        // stands in for a DLL a running game holds open, which Windows won't let anyone overwrite
+        assertTrue(extracted.toFile().setWritable(false));
+        try {
+            assertDoesNotThrow(taskFor(nativesDir, "fake-binary")::extract);
+        } finally {
+            extracted.toFile().setWritable(true);
+        }
+        assertEquals(stamp, Files.getLastModifiedTime(extracted));
+    }
+
+    @Test
+    void changedNativeIsReplaced() throws Exception {
+        Path nativesDir = tempDir.toPath().resolve("natives");
+        Files.createDirectories(nativesDir);
+        Files.writeString(nativesDir.resolve("liblwjgl.so"), "stale-binary");
+
+        taskFor(nativesDir, "fake-binary").extract();
+
+        assertArrayEquals("fake-binary".getBytes(StandardCharsets.UTF_8),
+                Files.readAllBytes(nativesDir.resolve("liblwjgl.so")));
+    }
+
+    private ExtractNativesTask taskFor(Path nativesDir, String content) throws IOException {
+        Path libsDir = tempDir.toPath().resolve("libraries");
+        Path nativeJar = libsDir.resolve("com/example/native/1.0/native-1.0-natives-linux.jar");
+        Files.createDirectories(nativeJar.getParent());
+        writeJar(nativeJar, entry("liblwjgl.so", content.getBytes(StandardCharsets.UTF_8)));
+        Path listFile = tempDir.toPath().resolve("natives-list.txt");
+        Files.writeString(listFile, "com/example/native/1.0/native-1.0-natives-linux.jar");
+
+        ExtractNativesTask task = newTask();
+        task.getNativeJarsListFile().set(listFile.toFile());
+        task.getLibrariesDirectory().set(libsDir.toFile());
+        task.getNativesDirectory().set(nativesDir.toFile());
+        return task;
     }
 
     private ExtractNativesTask newTask() {

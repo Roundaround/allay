@@ -13,7 +13,7 @@ import org.gradle.api.tasks.TaskAction;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -92,7 +92,13 @@ public abstract class ExtractNativesTask extends DefaultTask {
                 if (target.getParent() != null) {
                     Files.createDirectories(target.getParent());
                 }
-                Files.copy(zis, target, StandardCopyOption.REPLACE_EXISTING);
+                byte[] bytes = zis.readAllBytes();
+                // the natives dir is shared by every project; Windows refuses to rewrite a DLL a running game has loaded
+                if (Files.exists(target) && Files.size(target) == bytes.length
+                        && Arrays.equals(Files.readAllBytes(target), bytes)) {
+                    continue;
+                }
+                Files.write(target, bytes);
                 count++;
             }
         }
