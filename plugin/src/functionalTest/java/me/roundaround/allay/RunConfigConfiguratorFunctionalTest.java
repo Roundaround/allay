@@ -223,6 +223,7 @@ class RunConfigConfiguratorFunctionalTest {
                         task.taskDependencies.getDependencies(task).forEach { dep ->
                             println("DEP: " + dep.name)
                         }
+                        println("JVM_ARGS: " + task.jvmArgs)
                     }
                 }
                 """);
@@ -240,6 +241,7 @@ class RunConfigConfiguratorFunctionalTest {
                 "runClient dependsOn parseLaunchProfile: " + out);
         assertTrue(out.contains("DEP: installProductionLoaderClient"),
                 "runClient dependsOn installProductionLoaderClient: " + out);
+        assertTrue(out.contains("-Dfml.production=false"), "runClient carries the dev flag: " + out);
     }
 
     private BuildResult run(String... args) {

@@ -968,16 +968,9 @@ public final class RunConfigConfigurator implements Configurator {
         }
 
         task.jvmArgs("-Xmx2G");
-        if (activeLoader == LoaderProfile.FABRIC) {
-            // -Dfabric.development=true flips fabric-loader into dev
-            // mode (loose-classpath discovery, dev mappings,
-            // intermediary fallback). The launch profile does not
-            // carry this — Mojang's launcher doesn't need it.
-            // NeoForge / Forge dev detection is heuristic-based and
-            // works without an analogous JVM arg here today; keep
-            // their path unchanged.
-            task.jvmArgs(activeLoader.developmentJvmArg());
-        }
+        // The launch profile doesn't carry the dev flag. FML ignores -Dfml.production, but mods read it
+        // to tell a dev run, as they do from the IDE run configs.
+        task.jvmArgs(activeLoader.developmentJvmArg());
 
         if (fabricServer) {
             // KnotServer needs none of the client profile's emulated-main JVM
