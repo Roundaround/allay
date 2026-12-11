@@ -36,18 +36,29 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.Serializable;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.jar.Attributes;
+import java.util.jar.Manifest;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Wires the two game-test launch tasks {@code runClientGameTests} and
@@ -117,6 +128,8 @@ public final class GameTestConfigurator implements Configurator {
      */
     static final String TEST_FILTER_PROPERTY = "allay.gametest.tests";
     static final String UPDATE_GOLDENS_PROPERTY = "updateGoldens";
+    /** {@code -Pallay.gametest.handsOff=false}: client test runs may take focus and the real mouse again. */
+    static final String HANDS_OFF_PROPERTY = "allay.gametest.handsOff";
 
     private final AllayProperties properties;
     private final LoaderProfile activeLoader;
@@ -320,6 +333,7 @@ public final class GameTestConfigurator implements Configurator {
             String groupId = properties.groupId.get();
             String modId = properties.modId.get();
             String modManifestPath = activeLoader.modManifestPath();
+            boolean forge = activeLoader == LoaderProfile.FORGE;
 
             // The relocation namespace is keyed off the consumer's libBundle
             // identities (the same trove identity the shipped shadowJar uses).
@@ -373,8 +387,47 @@ public final class GameTestConfigurator implements Configurator {
                 LibraryBundleConfigurator.rewriteLibraryResources(
                         task.getArchiveFile().get().getAsFile(),
                         modManifestPath, groupId, modId, identities);
+                if (forge) {
+                    stampMixinConfigs(task.getArchiveFile().get().getAsFile());
+                }
             });
         });
+    }
+
+    /**
+     * Forge reads mixin configs only from {@code MANIFEST.MF}'s {@code MixinConfigs}, which Shadow's manifest
+     * lacks, so list the jar's root {@code *.mixins.json} there.
+     */
+    static void stampMixinConfigs(File jarFile) {
+        try (FileSystem fs = FileSystems.newFileSystem(
+                URI.create("jar:" + jarFile.toURI()), Map.of())) {
+            List<String> configs;
+            try (Stream<Path> entries = Files.list(fs.getPath("/"))) {
+                configs = entries.map(entry -> entry.getFileName().toString())
+                        .filter(name -> name.endsWith(".mixins.json"))
+                        .sorted()
+                        .toList();
+            }
+            if (configs.isEmpty()) {
+                return;
+            }
+            Path manifestPath = fs.getPath("/META-INF/MANIFEST.MF");
+            Manifest manifest = new Manifest();
+            if (Files.exists(manifestPath)) {
+                try (InputStream in = Files.newInputStream(manifestPath)) {
+                    manifest.read(in);
+                }
+            }
+            Attributes main = manifest.getMainAttributes();
+            main.putIfAbsent(Attributes.Name.MANIFEST_VERSION, "1.0");
+            main.put(new Attributes.Name("MixinConfigs"), String.join(",", configs));
+            Files.createDirectories(manifestPath.getParent());
+            try (OutputStream out = Files.newOutputStream(manifestPath)) {
+                manifest.write(out);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to stamp MixinConfigs into " + jarFile, e);
+        }
     }
 
     /**
@@ -548,8 +601,7 @@ public final class GameTestConfigurator implements Configurator {
             // run hasn't finished in time, so a wedged run never leaves a server
             // idling forever. For runIntegrationTests the stopIntegrationServer
             // finalizer additionally reaps the background server on this failure.
-            // Second loader's server dies with "address already in use" if two launch
-            // at once (org.gradle.parallel + a root-level task) — serialize them all.
+            // One game launch at a time, even for a root-level task under org.gradle.parallel.
             task.usesService(project.getGradle().getSharedServices().registerIfAbsent(
                     GameTestLaunchLock.NAME, GameTestLaunchLock.class,
                     spec -> spec.getMaxParallelUsages().set(1)));
@@ -577,6 +629,13 @@ public final class GameTestConfigurator implements Configurator {
             if ("server".equals(mode)) {
                 // Bind any free port, so server game tests in concurrent builds don't collide on 25565.
                 task.args("--port", "0");
+            } else if (project.getProviders().gradleProperty(HANDS_OFF_PROPERTY).map(v -> !"false".equals(v))
+                    .getOrElse(true)) {
+                // Open the window without focusing it; the environment also reaches NeoForge's early window.
+                task.environment("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0");
+                task.environment("SDL_WINDOW_ACTIVATE_WHEN_RAISED", "0");
+            } else {
+                task.jvmArgs("-Dtrove.gametest.handsOff=false");
             }
             task.getJvmArgumentProviders().add(new GameTestJvmArgs(
                     scanResultFile, scanField, mode, reportDir.getAbsolutePath(),

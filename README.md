@@ -411,11 +411,13 @@ Allay ships a build-time harness. Annotate a class and it is discovered by an AS
 | `@ClientGameTest` | `runClientGameTests` | A real window. Maintainer-local. |
 | `@IntegrationGameTest` | `runIntegrationTests` | Both — experimental, see the task table. |
 
-In a multi-loader project the three tasks take one build-wide lock, so `./gradlew runServerGameTests` at the root runs the loaders one after another: every dedicated server binds port 25565, and a second one launched alongside fails with "address already in use".
+In a multi-loader project the three tasks take one build-wide lock, so `./gradlew runServerGameTests` at the root runs the loaders one after another.
 
 The runtime side (assertions, world building, screenshots) comes from the `trove-{loader}-gametest` library on the `gametestImplementation` configuration. Allay shades it into a separate relocated test-only mod, staged into `run/mods/` for the run and pruned afterwards.
 
 Both run tasks print a pass/fail overview and fail the build on any failure. `scanGameTests` reports what the scanner found — run it when a test you expect isn't executing.
+
+Client test runs leave your mouse and keyboard alone. The window opens without taking focus, and with `trove-gametest` 1.9.3 or later the game ignores real input and never locks or moves the cursor. To watch a run and use it yourself, pass `-Pallay.gametest.handsOff=false`.
 
 ### Selecting what runs
 
