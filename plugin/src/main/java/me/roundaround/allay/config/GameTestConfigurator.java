@@ -45,6 +45,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -98,8 +99,6 @@ public final class GameTestConfigurator implements Configurator {
     static final String STOP_INTEGRATION_SERVER_TASK = "stopIntegrationServer";
     static final String SCAN_GAME_TESTS_TASK = "scanGameTests";
 
-    /** Port the background dedicated server listens on (server.properties default) — the client connects here. */
-    private static final int INTEGRATION_SERVER_PORT = 25565;
     /** How long to wait for the background server to open its port before failing the run. */
     private static final int INTEGRATION_SERVER_READY_TIMEOUT_SECONDS = 180;
 
@@ -575,6 +574,10 @@ public final class GameTestConfigurator implements Configurator {
             if (gametestSourceSet != null) {
                 stageGameTestModJar(task, modsDir, gametestShadowJar);
             }
+            if ("server".equals(mode)) {
+                // Bind any free port, so server game tests in concurrent builds don't collide on 25565.
+                task.args("--port", "0");
+            }
             task.getJvmArgumentProviders().add(new GameTestJvmArgs(
                     scanResultFile, scanField, mode, reportDir.getAbsolutePath(),
                     username, timeoutSeconds, filterSpec, screenshotSettings));
@@ -795,7 +798,7 @@ public final class GameTestConfigurator implements Configurator {
         File integrationDir = new File(runDir, "integration");
         File pidFile = new File(integrationDir, "server.pid");
         File serverLog = new File(integrationDir, "server.log");
-        String serverAddress = "localhost:" + INTEGRATION_SERVER_PORT;
+        AtomicInteger serverPort = new AtomicInteger();
 
         taskProvider.configure(task -> {
             task.notCompatibleWithConfigurationCache(
@@ -805,7 +808,7 @@ public final class GameTestConfigurator implements Configurator {
             task.finalizedBy(STOP_INTEGRATION_SERVER_TASK);
             // Where the client connects (client-integration mode reads this).
             task.getJvmArgumentProviders().add((CommandLineArgumentProvider) () ->
-                    List.of("-Dtrove.gametest.serverAddress=" + serverAddress));
+                    List.of("-Dtrove.gametest.serverAddress=localhost:" + serverPort.get()));
             // Stage the mod + gametest jar, launch the server, wait for its port.
             // Re-stages idempotently so it never races the per-task staging doFirsts
             // (doFirst order is unspecified across configurators).
@@ -821,7 +824,14 @@ public final class GameTestConfigurator implements Configurator {
                     throw new RuntimeException("could not create " + integrationDir);
                 }
                 JavaExec runServer = (JavaExec) t.getProject().getTasks().getByName("runServer");
-                ProcessBuilder builder = new ProcessBuilder(new ArrayList<>(runServer.getCommandLine()))
+                // A free port, not server.properties' 25565, so concurrent builds don't collide.
+                int port = freePort();
+                serverPort.set(port);
+                String serverAddress = "localhost:" + port;
+                List<String> command = new ArrayList<>(runServer.getCommandLine());
+                command.add("--port");
+                command.add(Integer.toString(port));
+                ProcessBuilder builder = new ProcessBuilder(command)
                         .directory(runServer.getWorkingDir())
                         .redirectErrorStream(true)
                         .redirectOutput(serverLog);
@@ -834,7 +844,7 @@ public final class GameTestConfigurator implements Configurator {
                 }
                 t.getLogger().lifecycle("[allay] integration server starting (pid {}); waiting for {} (log: {})",
                         server.pid(), serverAddress, serverLog);
-                if (!waitForServerPort(server, INTEGRATION_SERVER_PORT,
+                if (!waitForServerPort(server, port,
                         INTEGRATION_SERVER_READY_TIMEOUT_SECONDS)) {
                     killProcessTree(server);
                     throw new VerificationException(RUN_INTEGRATION_TESTS_TASK
@@ -868,6 +878,14 @@ public final class GameTestConfigurator implements Configurator {
      * Poll the server's TCP port until it accepts a connection, the server process
      * dies, or the timeout elapses. Returns {@code true} once the port is open.
      */
+    private static int freePort() {
+        try (java.net.ServerSocket socket = new java.net.ServerSocket(0)) {
+            return socket.getLocalPort();
+        } catch (IOException e) {
+            throw new RuntimeException("could not find a free port for the integration server", e);
+        }
+    }
+
     private static boolean waitForServerPort(Process server, int port, int timeoutSeconds) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
         while (System.nanoTime() < deadline) {
