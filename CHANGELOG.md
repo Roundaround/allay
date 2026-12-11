@@ -2,6 +2,12 @@
 
 Allay is pre-1.0: a minor release may still change the DSL, the property set or the task surface.
 
+## 0.1.11 — 2026-12-10
+
+- Minecraft 26.4 works on all three loaders without changes, and the CI compatibility canary covers it.
+- Gradle client runs on NeoForge and Forge pass `-Dfml.production=false`, as the IDE run configs already did, so a mod that reads it can tell a dev run. Fabric runs already passed `-Dfabric.development=true`.
+- `genPatchedGameSources` reads only the source folders you write, not ones another task generates, so `allaySetup build` runs in one invocation. In a multi-loader project, Gradle's task validation used to stop the build.
+
 ## 0.1.10 — 2026-12-04
 
 - `requiredSide` says which side of a multiplayer connection needs the mod: `"both"` (the default), `"server"` or `"client"`. On Forge it is written as the mod's `displayTest` (`IGNORE_SERVER_VERSION` or `IGNORE_ALL_VERSION`), so the server list no longer flags a server-only mod missing from the client, or a client-only mod missing from the server. An authored `displayTest` wins; NeoForge and Fabric have no such check.
