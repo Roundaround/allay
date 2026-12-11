@@ -2,6 +2,11 @@
 
 Allay is pre-1.0: a minor release may still change the DSL, the property set or the task surface.
 
+## 0.1.12 — 2026-12-11
+
+- `populateModResources` clears its output before regenerating it. Deleting a mod's classtweaker used to leave the translated `META-INF/accesstransformer.cfg` and its manifest entry in NeoForge and Forge builds until a `clean`.
+- `runServerGameTests` starts its dedicated server on a free port instead of 25565, and `runIntegrationTests` picks a free port for its server and points the client at it. Game tests in two builds at once no longer fail with "Address already in use".
+
 ## 0.1.11 — 2026-12-10
 
 - Minecraft 26.4 works on all three loaders without changes, and the CI compatibility canary covers it.
