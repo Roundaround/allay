@@ -417,7 +417,7 @@ The runtime side (assertions, world building, screenshots) comes from the `trove
 
 Both run tasks print a pass/fail overview and fail the build on any failure. `scanGameTests` reports what the scanner found — run it when a test you expect isn't executing.
 
-Client test runs leave your mouse and keyboard alone. The window opens without taking focus, and with `trove-gametest` 1.9.3 or later the game ignores real input and never locks or moves the cursor. To watch a run and use it yourself, pass `-Pallay.gametest.handsOff=false`.
+Client test runs leave your mouse and keyboard alone. With `trove-gametest` 1.9.3+26.4 (1.8.6 on 26.1–26.3), the game ignores real input, never locks or moves the cursor, and opens its window without taking focus. On 26.1 and 26.2, NeoForge's and Forge's loading windows can still take focus once at launch. To watch a run and use it yourself, pass `-Pallay.gametest.handsOff=false`.
 
 ### Selecting what runs
 
