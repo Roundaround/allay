@@ -277,6 +277,51 @@ class SourcesConfiguratorFunctionalTest {
                 "no class tweaker found, property left unset: " + out);
     }
 
+    @Test
+    void patchedSourcesScanOnlyUserAuthoredSourceDirs() throws IOException {
+        // Listing generateConstants' outputs (the loader's own and the umbrella's
+        // constants-common) made `allaySetup build` fail Gradle's implicit-dependency check.
+        write(new File(projectDir, "settings.gradle.kts"), """
+                rootProject.name = "allay-sources-test"
+                include("fabric", "neoforge", "forge")
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=0.16.0
+                """);
+        for (String loader : new String[]{"fabric", "neoforge", "forge"}) {
+            File loaderDir = new File(projectDir, loader);
+            assertTrue(loaderDir.mkdirs() || loaderDir.isDirectory());
+            write(new File(loaderDir, "build.gradle.kts"), """
+                    plugins { id("me.roundaround.allay") }
+                    """);
+            write(new File(loaderDir, "gradle.properties"), "loader=" + loader + "\n");
+        }
+        write(new File(projectDir, "build.gradle.kts"), """
+                plugins { id("me.roundaround.allay") }
+
+                tasks.register("printPatchedSourceRoots") {
+                    val task = project(":fabric").tasks.getByName("genPatchedGameSources")
+                            as me.roundaround.allay.sources.GenPatchedGameSourcesTask
+                    doLast {
+                        task.sourceRoots.files.forEach { println("SOURCE_ROOT: " + it.absolutePath) }
+                    }
+                }
+                """);
+
+        BuildResult result = run("printPatchedSourceRoots");
+        String out = result.getOutput();
+        String userRoot = String.join(File.separator, "fabric", "src", "main", "java");
+        String generated = String.join(File.separator, "generated", "sources", "java", "constants");
+        assertTrue(out.lines().anyMatch(l -> l.startsWith("SOURCE_ROOT: ") && l.endsWith(userRoot)),
+                "the loader's own src/main/java is scanned: " + out);
+        assertFalse(out.lines().anyMatch(l -> l.startsWith("SOURCE_ROOT: ") && l.contains(generated)),
+                "generated constants dirs are not inputs: " + out);
+    }
+
     private BuildResult run(String... args) {
         return GradleRunner.create()
                 .forwardOutput()

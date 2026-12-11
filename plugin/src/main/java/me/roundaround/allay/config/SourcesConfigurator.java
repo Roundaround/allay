@@ -275,7 +275,8 @@ public final class SourcesConfigurator implements Configurator {
                     task.setGroup(AllayTaskGroups.SETUP);
                     task.setDescription("Generate patched MC sources JAR with consumer interface injections + class tweaker directives applied.");
                     task.getRawSourcesJar().set(genGameSources.flatMap(GenGameSourcesTask::getSourcesJar));
-                    task.getSourceRoots().from(project.provider(main.getJava()::getSrcDirs));
+                    task.getSourceRoots().from(project.provider(
+                            () -> PatchGameJarConfigurator.userAuthoredSourceDirs(project, main)));
                     task.getPatchedSourcesJar().fileValue(patchedJar);
                     task.getReportDir().set(new File(patchedDir, "report"));
                     task.getStripDistMarkerAnnotations().set(needsDistMarkerStrip);

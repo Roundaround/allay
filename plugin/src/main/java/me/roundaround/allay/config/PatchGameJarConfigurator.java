@@ -160,7 +160,7 @@ public final class PatchGameJarConfigurator implements Configurator {
      * misses it and Gradle's task validator fires
      * ("uses output of task ':generateConstants' without declaring a dep").
      */
-    private static List<File> userAuthoredSourceDirs(Project project, SourceSet main) {
+    static List<File> userAuthoredSourceDirs(Project project, SourceSet main) {
         File subprojectBuildDir = project.getLayout().getBuildDirectory().getAsFile().get();
         File rootBuildDir = project.getRootProject().getLayout().getBuildDirectory().getAsFile().get();
         String subprojectBuildPath = subprojectBuildDir.getAbsolutePath();
