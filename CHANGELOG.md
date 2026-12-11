@@ -2,7 +2,7 @@
 
 Allay is pre-1.0: a minor release may still change the DSL, the property set or the task surface.
 
-## Unreleased
+## 0.1.13 — 2026-12-11
 
 - Client game-test runs on 26.3 and later open the game window without focusing it, on NeoForge's loading window too. `-Pallay.gametest.handsOff=false` turns this off and tells `trove-gametest` to take the real mouse and keyboard again.
 - On Forge, the relocated game-test jar's manifest lists its mixin configs, so a game-test library's own mixins load. Forge reads them nowhere else.
