@@ -186,7 +186,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        minecraft: ["26.1", "26.2", "26.3"]
+        minecraft: ["26.1", "26.2", "26.3", "26.4"]
         loader: [fabric]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
