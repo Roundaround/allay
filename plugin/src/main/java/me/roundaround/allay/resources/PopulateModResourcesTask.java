@@ -278,6 +278,9 @@ public abstract class PopulateModResourcesTask extends DefaultTask {
                 : null;
         Path outputDir = getOutputDirectory().get().getAsFile().toPath();
         String modId = getModId().get();
+        // Every run regenerates the whole dir; a file whose source is gone (a deleted classtweaker's AT) must not survive.
+        LibraryLangExtractor.deleteRecursively(outputDir);
+        Files.createDirectories(outputDir);
 
         // Step 1: lang merging (loader-agnostic) — output to assets/{modId}/lang/.
         // Sources are: (a) project lang files under src/main/resources/assets/{modId}/lang/,

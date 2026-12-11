@@ -580,6 +580,60 @@ class ResourcesConfiguratorFunctionalTest {
     }
 
     @Test
+    void deletedClassTweakerLeavesNoStaleAccessTransformer() throws IOException {
+        File scanFile = new File(projectDir, "stub-scan.json");
+        write(scanFile, "{\"entrypoints\":{},\"mixins\":{},\"injectedInterfaces\":{},"
+                + "\"modAnnotations\":{\"com.example.testmod.TestMod\":\"testmod\"}}");
+
+        File resourcesDir = new File(projectDir, "src/main/resources");
+        resourcesDir.mkdirs();
+        File classTweaker = new File(resourcesDir, "testmod.classtweaker");
+        write(classTweaker, """
+                classTweaker v1 official
+                accessible class net/minecraft/client/gui/screens/Screen
+                """);
+
+        write(new File(projectDir, "settings.gradle.kts"),
+                "rootProject.name = \"allay-ct-stale-at-test\"\n");
+        write(new File(projectDir, "build.gradle.kts"), """
+                import me.roundaround.allay.resources.PopulateModResourcesTask
+
+                plugins {
+                    id("me.roundaround.allay")
+                }
+
+                tasks.named<PopulateModResourcesTask>("populateModResources") {
+                    setDependsOn(emptySet<Any>())
+                    scanResultFile.set(file("stub-scan.json"))
+                }
+                """);
+        write(new File(projectDir, "gradle.properties"), """
+                group_id=com.example
+                mod_id=testmod
+                mod_version=0.1.0
+                minecraft_version=26.1
+                loader_version=21.0.0
+                loader=neoforge
+                """);
+
+        run("processResources");
+        File atFile = new File(projectDir, "build/allay/resources/META-INF/accesstransformer.cfg");
+        File processedAt = new File(projectDir, "build/resources/main/META-INF/accesstransformer.cfg");
+        assertTrue(atFile.exists(), "first run writes the AT: " + atFile);
+        assertTrue(processedAt.exists(), "first run processes the AT: " + processedAt);
+
+        assertTrue(classTweaker.delete());
+        run("processResources");
+
+        assertFalse(atFile.exists(), "AT from the deleted classtweaker is gone: " + atFile);
+        assertFalse(processedAt.exists(), "processed AT is gone too: " + processedAt);
+        String manifest = java.nio.file.Files.readString(new File(projectDir,
+                "build/allay/resources/META-INF/neoforge.mods.toml").toPath());
+        assertFalse(manifest.contains("[[accessTransformers]]"),
+                "manifest no longer names an AT: " + manifest);
+    }
+
+    @Test
     void manifestHookOmittedWhenConsumerDidNotAuthorAwFile() throws IOException {
         // When the consumer didn't ship an AW/AT, the manifest stays
         // free of the accessWidener field (Fabric) — the discovery and
